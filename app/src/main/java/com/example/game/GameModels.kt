@@ -105,6 +105,15 @@ enum class InteriorNpcRole {
     HOMEOWNER,
     CLERK,
     GUARD,
+    BABKA,
+    AUNT,
+    SON_CALLING_MOM,
+}
+
+enum class StrangerPersona {
+    BABKA,
+    AUNT,
+    SON_CALLING_MOM,
 }
 
 enum class EndState {
@@ -124,13 +133,23 @@ enum class RadioStation(
     LUX_FM("Люкс FM", "103.1", "https://lux.radio.tvstitch.com/kyiv/lux_adv_sd", "https://online.hitfm.ua/HitFM_Top"),
     RADIO_ROKS("Radio ROKS", "103.6", "https://online.radioroks.ua/RadioROKS_Ukr", "https://online.radioroks.ua/RadioROKS"),
     KISS_FM("Kiss FM", "106.5", "https://online.kissfm.ua/KissFM_Ukr", "https://online.kissfm.ua/KissFM"),
-    HIT_FM_TOP("Хіт FM Топ", "96.4", "https://online.hitfm.ua/HitFM_Top", "https://online.hitfm.ua/HitFM_HD"),
+    MELODIA_FM("Мелодія FM", "95.2", "https://online.melodiafm.ua/MelodiaFM", "https://online.hitfm.ua/HitFM_HD"),
 }
 
 enum class PickupKind {
     HEALTH,
     ARMOR,
 }
+
+data class PoliceBribeStar(
+    val id: Int,
+    var x: Float,
+    var y: Float = 1.35f,
+    var z: Float,
+    var active: Boolean = true,
+    var respawnTimer: Float = 0f,
+    var spotIndex: Int = 0,
+)
 
 enum class MissionType(val titleUk: String) {
     DELIVERY("Торт для Каріни"),
@@ -191,6 +210,7 @@ data class NpcPedestrian(
     var punchTimer: Float = 0f,
     var punchCooldown: Float = 0f,
     var isAngryOwner: Boolean = false,
+    val isFemale: Boolean = (id % 2 == 0),
 )
 
 data class DroppedLoot(
@@ -319,6 +339,8 @@ data class InteriorNpc(
     var axisX: Boolean = true,
     var scoldCooldown: Float = 0f,
     val scale: Float = 1f,
+    var callingMomTimer: Float = 0f,
+    var chasesPlayer: Boolean = false,
 )
 
 data class RangeTarget(
@@ -542,6 +564,7 @@ enum class BlipKind {
     SHOP,
     MILITARY_BASE,
     CAT,
+    BRIBE_STAR,
 }
 
 data class GameHudState(
@@ -577,6 +600,8 @@ data class GameHudState(
     val activeShop: ShopKind? = null,
     val inInteriorName: String? = null,
     val inInteriorKind: BuildingKind? = null,
+    val inApartmentLobby: Boolean = false,
+    val nearApartmentFlatDoor: Boolean = false,
     val canEnterBuildingLabel: String? = null,
     val lockedBuildingHint: String? = null,
     val nearExitDoor: Boolean = false,
@@ -593,6 +618,7 @@ data class GameHudState(
     val radioTitle: String = "Хіт FM Україна",
     val radioFreq: String = "101.7",
     val radioStatus: String = "Інтернет FM",
+    val radioEverywhere: Boolean = false,
     val speedKmh: Int = 0,
     val nitroPercent: Float = 1f,
     val inVehicle: Boolean = false,

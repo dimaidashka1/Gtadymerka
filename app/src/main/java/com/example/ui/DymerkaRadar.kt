@@ -154,6 +154,10 @@ fun DymerkaRadar(
                         drawCircle(Color(0xFF142410), radius = 2.6f, center = Offset(bx, by))
                     }
                     BlipKind.CAT -> drawCircle(Color(0xFFFFB448), radius = 3.2f, center = Offset(bx, by))
+                    BlipKind.BRIBE_STAR -> {
+                        drawCircle(SunsetGold, radius = 5.4f, center = Offset(bx, by))
+                        drawCircle(SkyBlue, radius = 2.4f, center = Offset(bx, by))
+                    }
                     BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {
                         drawCircle(SunsetGold.copy(alpha = 0.45f), radius = 8.0f, center = Offset(bx, by))

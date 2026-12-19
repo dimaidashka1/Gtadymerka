@@ -241,6 +241,7 @@ class DymerkaRenderer(
             drawBusStops()
             drawProps()
             drawCentralFlags()
+            extraRenderer.drawChristmasTree()
             drawRamps()
             drawTrees()
             drawLamps()
@@ -248,6 +249,7 @@ class DymerkaRenderer(
             drawBankPad()
             drawSavePoint()
             drawPickups()
+            extraRenderer.drawBribeStars(frameSnap)
             extraRenderer.drawDroppedLoot(frameSnap)
             drawCoins()
             drawMissionBeacons()
@@ -619,6 +621,7 @@ class DymerkaRenderer(
                 // Machinist inside cab
                 drawMesh(MeshPrimitives.cube, cx + 5.35f, 2.02f, z, 0.42f, 0.56f, 0.46f, Color.rgb(24, 52, 114))
                 drawMesh(MeshPrimitives.cube, cx + 5.35f, 2.48f, z, 0.38f, 0.38f, 0.38f, Color.rgb(232, 194, 166))
+                drawMesh(MeshPrimitives.frontFaceQuad, cx + 5.548f, 2.48f, z, 0.36f, 0.36f, 1f, Color.WHITE, yaw = 90f, textureId = textures.npcFaceOfficer, unlit = true)
                 drawMesh(MeshPrimitives.cube, cx + 5.35f, 2.72f, z, 0.44f, 0.14f, 0.44f, Color.rgb(24, 52, 114))
             }
 
@@ -930,6 +933,22 @@ class DymerkaRenderer(
         loc(0.36f, 1.08f, rightArmZ, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = rightArmPitch)
         loc(0f, 1.72f, 0f, 0.44f, 0.46f, 0.42f, n.skinColor)
         loc(0f, 1.94f, 0f, 0.48f, 0.16f, 0.46f, n.hairColor)
+        if (!knocked) {
+            val faceTex = if (n.isFemale) textures.npcFaceFemale else textures.npcFaceMale
+            drawMesh(
+                MeshPrimitives.frontFaceQuad,
+                n.x + 0.215f * sinY,
+                n.hopY + 1.72f,
+                n.z + 0.215f * cosY,
+                0.42f,
+                0.44f,
+                1f,
+                Color.WHITE,
+                yaw = drawYaw,
+                textureId = faceTex,
+                unlit = true,
+            )
+        }
     }
 
     private fun drawBankPad() {
@@ -1020,6 +1039,21 @@ class DymerkaRenderer(
             }
         }
         loc(0f, 1.72f, 0f, 0.44f, 0.44f, 0.42f, Color.rgb(232, 194, 166))
+        if (!knocked) {
+            drawMesh(
+                MeshPrimitives.frontFaceQuad,
+                o.x + 0.215f * sinY,
+                1.72f,
+                o.z + 0.215f * cosY,
+                0.42f,
+                0.42f,
+                1f,
+                Color.WHITE,
+                yaw = drawYaw,
+                textureId = textures.npcFaceOfficer,
+                unlit = true,
+            )
+        }
         loc(0f, 1.98f, 0f, 0.50f, 0.16f, 0.48f, uniform)
         loc(0f, 1.92f, 0.26f, 0.48f, 0.07f, 0.20f, darkGear)
     }
@@ -1235,17 +1269,25 @@ class DymerkaRenderer(
         sinY: Float,
         cosY: Float,
     ) {
-        fun loc(ox: Float, oy: Float, oz: Float, sx: Float, sy: Float, sz: Float, col: Int) {
+        fun loc(
+            ox: Float, oy: Float, oz: Float,
+            sx: Float, sy: Float, sz: Float,
+            col: Int,
+            mesh: MeshBuffer = MeshPrimitives.cube,
+            tex: Int = 0,
+            unlit: Boolean = false,
+        ) {
             val ax = lx + ox
             val az = lz + oz
             val wx = v.x + ax * cosY + az * sinY
             val wz = v.z - ax * sinY + az * cosY
-            drawMesh(MeshPrimitives.cube, wx, v.y + seatY + oy, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch)
+            drawMesh(mesh, wx, v.y + seatY + oy, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch, textureId = tex, unlit = unlit)
         }
         loc(0f, 0.32f, 0f, 0.48f, 0.50f, 0.28f, shirtCol)
         loc(-0.30f, 0.40f, 0.18f, 0.15f, 0.16f, 0.40f, shirtCol)
         loc(0.30f, 0.40f, 0.18f, 0.15f, 0.16f, 0.40f, shirtCol)
         loc(0f, 0.74f, 0.02f, 0.40f, 0.40f, 0.38f, Color.rgb(232, 194, 166))
+        loc(0f, 0.74f, 0.215f, 0.38f, 0.38f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = if (hatCol != null) textures.npcFaceOfficer else textures.npcFaceMale, unlit = true)
         loc(0f, 0.94f, 0.02f, 0.44f, 0.14f, 0.42f, hatCol ?: Color.rgb(52, 42, 34))
     }
 

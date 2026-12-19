@@ -110,6 +110,81 @@ class DymerkaExtraRenderer(
         }
     }
 
+    fun drawChristmasTree() {
+        val cx = DymerkaWorldData.CHRISTMAS_TREE_X
+        val cz = DymerkaWorldData.CHRISTMAS_TREE_Z
+        if (!r.isVisible(cx, cz, 230f, 12f)) return
+
+        // Decorative snowy stone podium & wooden railing clear of roads
+        r.drawMesh(MeshPrimitives.cylinder, cx, 0.22f, cz, 6.2f, 0.44f, 6.2f, Color.rgb(212, 220, 230))
+        r.drawMesh(MeshPrimitives.cylinder, cx, 0.46f, cz, 5.4f, 0.12f, 5.4f, Color.rgb(244, 248, 255))
+        for (pIdx in 0 until 8) {
+            val ang = pIdx * (Math.PI.toFloat() / 4f)
+            val px = cx + cos(ang) * 3.1f
+            val pz = cz + sin(ang) * 3.1f
+            r.drawMesh(MeshPrimitives.cylinder, px, 0.78f, pz, 0.16f, 0.85f, 0.16f, Color.rgb(122, 82, 48))
+        }
+
+        // Wrapped festive gifts under the tree
+        r.drawMesh(MeshPrimitives.cube, cx - 1.5f, 0.86f, cz + 1.1f, 0.88f, 0.68f, 0.88f, Color.rgb(228, 48, 62), yaw = 18f)
+        r.drawMesh(MeshPrimitives.cube, cx - 1.5f, 0.88f, cz + 1.1f, 0.92f, 0.72f, 0.18f, Color.rgb(255, 214, 48), yaw = 18f, unlit = true)
+        r.drawMesh(MeshPrimitives.cube, cx + 1.4f, 0.82f, cz + 1.2f, 0.78f, 0.58f, 0.78f, Color.rgb(36, 134, 238), yaw = -24f)
+        r.drawMesh(MeshPrimitives.cube, cx + 1.4f, 0.84f, cz + 1.2f, 0.16f, 0.62f, 0.82f, Color.rgb(255, 214, 48), yaw = -24f, unlit = true)
+        r.drawMesh(MeshPrimitives.cube, cx + 0.2f, 0.80f, cz - 1.6f, 0.82f, 0.54f, 0.76f, Color.rgb(34, 198, 128), yaw = 12f)
+
+        // Tree trunk + 4 tiered pine cones with snowy rims
+        r.drawMesh(MeshPrimitives.cylinder, cx, 1.85f, cz, 0.72f, 2.7f, 0.72f, Color.rgb(98, 62, 36))
+        r.drawMesh(MeshPrimitives.cone, cx, 3.35f, cz, 5.2f, 3.4f, 5.2f, Color.rgb(24, 96, 46))
+        r.drawMesh(MeshPrimitives.cone, cx, 5.10f, cz, 4.1f, 3.0f, 4.1f, Color.rgb(30, 114, 54))
+        r.drawMesh(MeshPrimitives.cone, cx, 6.75f, cz, 3.0f, 2.6f, 3.0f, Color.rgb(36, 128, 62))
+        r.drawMesh(MeshPrimitives.cone, cx, 8.20f, cz, 1.9f, 2.1f, 1.9f, Color.rgb(42, 144, 72))
+
+        // Twinkling colorful garland lights around the tree tiers
+        val orbColors = intArrayOf(
+            Color.rgb(255, 62, 72),
+            Color.rgb(255, 214, 48),
+            Color.rgb(52, 214, 255),
+            Color.rgb(232, 92, 255),
+            Color.rgb(42, 236, 148),
+        )
+        for (tier in 0 until 3) {
+            val ty = 2.6f + tier * 1.9f
+            val tr = 2.15f - tier * 0.52f
+            val count = 8 - tier * 2
+            for (k in 0 until count) {
+                val ang = k * ((Math.PI.toFloat() * 2f) / count) + tier * 0.45f
+                val ox = cx + cos(ang) * tr
+                val oz = cz + sin(ang) * tr
+                val blink = sin(sim.worldTime * 4.2f + k * 1.3f + tier) > -0.25f
+                val oCol = orbColors[(k + tier) % orbColors.size]
+                r.drawMesh(MeshPrimitives.sphereLow, ox, ty, oz, 0.28f, 0.28f, 0.28f, oCol, unlit = blink)
+            }
+        }
+
+        // Golden glowing star topper
+        val starSpin = sim.worldTime * 36f
+        r.drawMesh(MeshPrimitives.cube, cx, 9.55f, cz, 0.85f, 0.85f, 0.26f, Color.rgb(255, 216, 48), yaw = starSpin, roll = 45f, unlit = true)
+        r.drawMesh(MeshPrimitives.cube, cx, 9.55f, cz, 0.85f, 0.85f, 0.26f, Color.rgb(255, 232, 112), yaw = starSpin, unlit = true)
+    }
+
+    fun drawBribeStars(snap: GameSimulation.RenderFrameSnapshot) {
+        val stars = snap.bribeStars
+        val spin = sim.worldTime * 96f
+        for (i in 0 until stars.size) {
+            val st = stars[i]
+            if (!st.active || !r.isVisible(st.x, st.z, 200f, 8f)) continue
+            val bob = sin(sim.worldTime * 3.8f + st.id * 1.2f) * 0.24f
+            val sy = st.y + bob
+            val pulse = 0.92f + sin(sim.worldTime * 4.5f + st.id) * 0.1f
+            // Ground beacon ring
+            r.drawMesh(MeshPrimitives.openCylinder, st.x, 0.16f, st.z, 2.2f * pulse, 0.30f, 2.2f * pulse, Color.rgb(255, 214, 48), alpha = 0.52f, unlit = true)
+            // Classic GTA San Andreas spinning star badge (gold + cyan police emblem)
+            r.drawMesh(MeshPrimitives.cube, st.x, sy, st.z, 1.05f, 1.05f, 0.22f, Color.rgb(255, 214, 42), yaw = spin, roll = 45f, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, st.x, sy, st.z, 1.05f, 1.05f, 0.22f, Color.rgb(255, 234, 112), yaw = spin, unlit = true)
+            r.drawMesh(MeshPrimitives.sphereLow, st.x, sy, st.z, 0.52f, 0.52f, 0.34f, Color.rgb(42, 198, 255), unlit = true)
+        }
+    }
+
     fun drawTrainPlatforms() {
         val platforms = DymerkaWorldData.trainPlatforms
         val ph = DymerkaWorldData.PLATFORM_HEIGHT
@@ -500,6 +575,58 @@ class DymerkaExtraRenderer(
         val hd = sim.interiorRoomHalfD
         val roomH = 4.6f
 
+        if (sim.inApartmentLobby && b.kind == BuildingKind.APARTMENT) {
+            r.drawMesh(MeshPrimitives.flatQuad, 0f, 0f, 0f, hw * 2f, 1f, hd * 2f, Color.rgb(188, 194, 202), specular = 0.32f)
+            r.drawMesh(MeshPrimitives.cube, 0f, roomH + 0.15f, 0f, hw * 2f, 0.3f, hd * 2f, Color.rgb(232, 236, 240))
+            val lobbyWall = Color.rgb(212, 224, 214)
+            r.drawMesh(MeshPrimitives.cube, 0f, roomH * 0.5f, -hd - 0.15f, hw * 2f + 0.6f, roomH, 0.3f, lobbyWall)
+            r.drawMesh(MeshPrimitives.cube, 0f, roomH * 0.5f, hd + 0.15f, hw * 2f + 0.6f, roomH, 0.3f, lobbyWall)
+            r.drawMesh(MeshPrimitives.cube, -hw - 0.15f, roomH * 0.5f, 0f, 0.3f, roomH, hd * 2f + 0.6f, lobbyWall)
+            r.drawMesh(MeshPrimitives.cube, hw + 0.15f, roomH * 0.5f, 0f, 0.3f, roomH, hd * 2f + 0.6f, lobbyWall)
+            // Lower painted wainscot strip around stairwell walls
+            r.drawMesh(MeshPrimitives.cube, 0f, 0.7f, -hd + 0.02f, hw * 2f, 1.4f, 0.08f, Color.rgb(92, 134, 114))
+            r.drawMesh(MeshPrimitives.cube, -hw + 0.02f, 0.7f, 0f, 0.08f, 1.4f, hd * 2f, Color.rgb(92, 134, 114))
+            r.drawMesh(MeshPrimitives.cube, hw - 0.02f, 0.7f, 0f, 0.08f, 1.4f, hd * 2f, Color.rgb(92, 134, 114))
+            // Ceiling lights
+            r.drawMesh(MeshPrimitives.cube, 0f, roomH - 0.05f, -3.5f, 2.4f, 0.1f, 1.2f, Color.rgb(255, 248, 224), unlit = true)
+            r.drawMesh(MeshPrimitives.cube, 0f, roomH - 0.05f, 3.5f, 2.4f, 0.1f, 1.2f, Color.rgb(255, 248, 224), unlit = true)
+            // Street exit door at front (+hd)
+            r.drawMesh(MeshPrimitives.cube, 0f, 1.45f, hd - 0.04f, 2.4f, 2.9f, 0.18f, Color.rgb(66, 74, 88))
+            r.drawMesh(MeshPrimitives.openCylinder, 0f, 0.08f, hd - 1.35f, 2.6f, 0.16f, 2.6f, Color.rgb(34, 229, 139), alpha = 0.55f, unlit = true)
+            // Staircase climbing up along the left wall
+            for (stepIdx in 0 until 7) {
+                r.drawMesh(
+                    MeshPrimitives.cube,
+                    -hw + 2.1f,
+                    0.22f + stepIdx * 0.34f,
+                    2.5f - stepIdx * 0.95f,
+                    3.2f,
+                    0.44f + stepIdx * 0.68f,
+                    0.95f,
+                    Color.rgb(164, 170, 178),
+                )
+            }
+            r.drawMesh(MeshPrimitives.cube, -hw + 3.7f, 1.7f, -0.5f, 0.12f, 1.2f, 6.8f, Color.rgb(52, 58, 68))
+            // Metal mailboxes mounted on right wall
+            r.drawMesh(MeshPrimitives.cube, hw - 0.25f, 1.65f, 0.8f, 0.32f, 1.55f, 3.4f, Color.rgb(66, 92, 138))
+            r.drawMesh(MeshPrimitives.cube, hw - 0.42f, 1.75f, 0.8f, 0.06f, 1.15f, 2.8f, Color.rgb(212, 220, 232))
+            // Steel elevator doors + illuminated call button on back-right
+            r.drawMesh(MeshPrimitives.cube, 4.4f, 1.55f, -hd + 0.18f, 2.3f, 3.1f, 0.22f, Color.rgb(154, 162, 174), shaderMode = 2f, specular = 0.72f)
+            r.drawMesh(MeshPrimitives.cube, 4.4f, 1.55f, -hd + 0.30f, 0.08f, 2.9f, 0.06f, Color.rgb(42, 48, 58))
+            r.drawMesh(MeshPrimitives.cube, 5.9f, 1.45f, -hd + 0.14f, 0.22f, 0.42f, 0.08f, Color.rgb(255, 198, 42), unlit = true)
+            // Apartment door straight ahead (-hd) with bright welcome pad
+            r.drawMesh(MeshPrimitives.cube, 0f, 1.45f, -hd + 0.12f, 2.2f, 2.9f, 0.22f, Color.rgb(112, 66, 38))
+            r.drawMesh(MeshPrimitives.cube, 0.75f, 1.38f, -hd + 0.26f, 0.16f, 0.12f, 0.14f, Color.rgb(255, 214, 52), unlit = true)
+            r.drawMesh(MeshPrimitives.cube, 0f, 2.15f, -hd + 0.25f, 0.55f, 0.25f, 0.06f, Color.rgb(255, 204, 24), unlit = true)
+            r.drawMesh(MeshPrimitives.openCylinder, 0f, 0.09f, -hd + 1.45f, 2.7f, 0.18f, 2.7f, Color.rgb(42, 198, 255), alpha = 0.62f, unlit = true)
+
+            val iNpcs = snap.interiorNpcs
+            for (i in 0 until iNpcs.size) {
+                drawInteriorNpc(iNpcs[i])
+            }
+            return
+        }
+
         val floorCol: Int
         val wallCol: Int
         when (b.kind) {
@@ -508,12 +635,20 @@ class DymerkaExtraRenderer(
             BuildingKind.WEAPON_SHOP -> { floorCol = Color.rgb(74, 78, 84); wallCol = Color.rgb(112, 102, 92) }
             BuildingKind.KOPIEYKA -> { floorCol = Color.rgb(232, 234, 238); wallCol = Color.rgb(250, 240, 238) }
             BuildingKind.AVRORA -> { floorCol = Color.rgb(248, 242, 214); wallCol = Color.rgb(252, 246, 222) }
-            BuildingKind.HOME, BuildingKind.HOUSE -> { floorCol = Color.rgb(184, 138, 92); wallCol = Color.rgb(244, 236, 220) }
+            BuildingKind.HOME, BuildingKind.HOUSE, BuildingKind.APARTMENT -> {
+                floorCol = Color.rgb(184, 138, 92); wallCol = Color.rgb(244, 236, 220)
+            }
+            BuildingKind.BANK -> { floorCol = Color.rgb(222, 226, 234); wallCol = Color.rgb(238, 236, 228) }
+            BuildingKind.POLICE_STATION -> { floorCol = Color.rgb(188, 196, 208); wallCol = Color.rgb(222, 230, 242) }
+            BuildingKind.CHURCH -> { floorCol = Color.rgb(142, 96, 56); wallCol = Color.rgb(248, 242, 226) }
+            BuildingKind.MILITARY_HANGAR, BuildingKind.MILITARY_TOWER -> {
+                floorCol = Color.rgb(92, 98, 90); wallCol = Color.rgb(116, 126, 108)
+            }
             BuildingKind.HOSPITAL, BuildingKind.PHARMACY -> { floorCol = Color.rgb(234, 244, 242); wallCol = Color.rgb(246, 250, 250) }
             else -> { floorCol = Color.rgb(198, 202, 210); wallCol = Color.rgb(232, 236, 242) }
         }
 
-        r.drawMesh(MeshPrimitives.flatQuad, 0f, 0f, 0f, hw * 2f, 1f, hd * 2f, floorCol, specular = 0.25f)
+        r.drawMesh(MeshPrimitives.flatQuad, 0f, 0f, 0f, hw * 2f, 1f, hd * 2f, floorCol, specular = 0.28f)
         r.drawMesh(MeshPrimitives.cube, 0f, roomH + 0.15f, 0f, hw * 2f, 0.3f, hd * 2f, Color.rgb(226, 230, 238))
         r.drawMesh(MeshPrimitives.cube, 0f, roomH * 0.5f, -hd - 0.15f, hw * 2f + 0.6f, roomH, 0.3f, wallCol)
         r.drawMesh(MeshPrimitives.cube, 0f, roomH * 0.5f, hd + 0.15f, hw * 2f + 0.6f, roomH, 0.3f, wallCol)
@@ -590,14 +725,75 @@ class DymerkaExtraRenderer(
                 r.drawMesh(MeshPrimitives.cube, 5.6f, 1.05f, 0.4f, 1.1f, 2.1f, 6.2f, body)
                 r.drawMesh(MeshPrimitives.cube, 5.6f, 1.55f, 0.4f, 1.18f, 0.35f, 6.0f, shelfCol)
             }
-            BuildingKind.HOME, BuildingKind.HOUSE -> {
-                r.drawMesh(MeshPrimitives.flatQuad, 0f, 0.02f, -0.5f, 5.2f, 1f, 4.0f, if (b.kind == BuildingKind.HOME) Color.rgb(42, 134, 186) else Color.rgb(168, 72, 62))
-                r.drawMesh(MeshPrimitives.cube, -3.2f, 0.45f, -1.2f, 1.2f, 0.9f, 3.2f, Color.rgb(122, 86, 62))
-                r.drawMesh(MeshPrimitives.cube, 0f, 0.35f, -1.2f, 1.6f, 0.55f, 1.2f, Color.rgb(142, 94, 52))
-                r.drawMesh(MeshPrimitives.cube, 3.6f, 1.1f, -1.2f, 0.2f, 1.1f, 2.0f, Color.rgb(22, 26, 32))
+            BuildingKind.HOME, BuildingKind.HOUSE, BuildingKind.APARTMENT -> {
+                // Cozy home/apartment living room + bedroom + kitchen
+                val rugCol = if (b.kind == BuildingKind.HOME) Color.rgb(42, 134, 186) else Color.rgb(176, 72, 62)
+                r.drawMesh(MeshPrimitives.flatQuad, 0f, 0.02f, -0.4f, 5.8f, 1f, 4.4f, rugCol)
+                // Sofa & colorful cushions on the left
+                r.drawMesh(MeshPrimitives.cube, -3.2f, 0.42f, -0.6f, 1.3f, 0.65f, 3.4f, Color.rgb(92, 118, 152))
+                r.drawMesh(MeshPrimitives.cube, -3.65f, 0.92f, -0.6f, 0.35f, 0.65f, 3.4f, Color.rgb(74, 96, 128))
+                r.drawMesh(MeshPrimitives.cube, -3.1f, 0.85f, -1.4f, 0.45f, 0.42f, 0.55f, Color.rgb(255, 198, 48))
+                // Coffee table + widescreen TV on right wall
+                r.drawMesh(MeshPrimitives.cube, -1.0f, 0.34f, -0.6f, 1.1f, 0.48f, 1.6f, Color.rgb(142, 94, 52))
+                r.drawMesh(MeshPrimitives.cube, 4.2f, 0.55f, -0.6f, 0.9f, 1.1f, 2.8f, Color.rgb(68, 48, 34))
+                r.drawMesh(MeshPrimitives.cube, 4.4f, 1.62f, -0.6f, 0.16f, 1.15f, 2.1f, Color.rgb(20, 24, 30))
+                r.drawMesh(MeshPrimitives.cube, 4.30f, 1.62f, -0.6f, 0.06f, 0.96f, 1.9f, Color.rgb(52, 146, 224), unlit = true)
+                // Kitchen counter + fridge at back-left
+                r.drawMesh(MeshPrimitives.cube, -4.4f, 0.55f, -hd + 1.2f, 4.2f, 1.1f, 1.2f, Color.rgb(218, 222, 228))
+                r.drawMesh(MeshPrimitives.cube, -4.4f, 1.14f, -hd + 1.2f, 4.26f, 0.12f, 1.26f, Color.rgb(122, 86, 56))
+                r.drawMesh(MeshPrimitives.cube, -7.2f, 1.25f, -hd + 1.2f, 1.2f, 2.5f, 1.2f, Color.rgb(240, 244, 248))
+                // Bed + pillow at back-right + framed painting + sunny window
+                r.drawMesh(MeshPrimitives.cube, 4.6f, 0.40f, -hd + 2.0f, 2.4f, 0.65f, 3.2f, Color.rgb(126, 78, 44))
+                r.drawMesh(MeshPrimitives.cube, 4.6f, 0.72f, -hd + 1.9f, 2.2f, 0.25f, 2.9f, Color.rgb(42, 152, 208))
+                r.drawMesh(MeshPrimitives.cube, 4.6f, 0.92f, -hd + 0.85f, 1.6f, 0.20f, 0.65f, Color.WHITE)
+                r.drawMesh(MeshPrimitives.cube, 0f, 2.3f, -hd + 0.10f, 3.2f, 1.6f, 0.12f, Color.rgb(128, 198, 248), unlit = true)
+            }
+            BuildingKind.BANK -> {
+                r.drawMesh(MeshPrimitives.flatQuad, 0f, 0.02f, 0f, 6.2f, 1f, 7.6f, Color.rgb(162, 174, 192))
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.65f, -1.8f, hw * 1.3f, 1.3f, 0.8f, Color.rgb(104, 72, 46))
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.95f, -hd + 0.45f, 3.8f, 3.4f, 0.65f, Color.rgb(86, 94, 108), shaderMode = 2f, specular = 0.85f)
+                r.drawMesh(MeshPrimitives.cylinder, 0f, 1.95f, -hd + 0.85f, 1.4f, 0.24f, 1.4f, Color.rgb(255, 208, 42), pitch = 90f, shaderMode = 2f, specular = 0.9f)
+                r.drawMesh(MeshPrimitives.cube, -4.2f, 0.45f, -4.5f, 1.4f, 0.9f, 1.2f, Color.rgb(255, 214, 48), shaderMode = 2f, specular = 0.9f)
+            }
+            BuildingKind.POLICE_STATION -> {
+                r.drawMesh(MeshPrimitives.cube, -2.5f, 0.6f, -2.2f, 5.4f, 1.2f, 1.1f, Color.rgb(34, 58, 106))
+                r.drawMesh(MeshPrimitives.cube, 0f, 2.4f, -hd + 0.14f, 3.4f, 1.8f, 0.12f, Color.WHITE, textureId = textures.flagUa, unlit = true)
+                for (bar in 0 until 6) {
+                    r.drawMesh(MeshPrimitives.cylinder, 3.2f + bar * 0.8f, 1.8f, -2.8f, 0.10f, 3.6f, 0.10f, Color.rgb(66, 72, 84))
+                }
+            }
+            BuildingKind.HOSPITAL, BuildingKind.PHARMACY -> {
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.6f, -4.2f, 5.2f, 1.2f, 1.0f, Color.rgb(220, 234, 240))
+                r.drawMesh(MeshPrimitives.cube, -4.5f, 0.48f, -0.8f, 1.5f, 0.72f, 2.6f, Color.rgb(242, 248, 252))
+                r.drawMesh(MeshPrimitives.cube, 4.5f, 0.48f, -0.8f, 1.5f, 0.72f, 2.6f, Color.rgb(242, 248, 252))
+                r.drawMesh(MeshPrimitives.cube, -3.5f, 1.55f, -0.8f, 0.45f, 0.45f, 0.14f, Color.rgb(34, 229, 139), unlit = true)
+                r.drawMesh(MeshPrimitives.cube, 0f, 2.6f, -hd + 0.14f, 1.8f, 0.45f, 0.12f, Color.rgb(232, 34, 46), unlit = true)
+                r.drawMesh(MeshPrimitives.cube, 0f, 2.6f, -hd + 0.14f, 0.45f, 1.8f, 0.12f, Color.rgb(232, 34, 46), unlit = true)
+            }
+            BuildingKind.CHURCH -> {
+                r.drawMesh(MeshPrimitives.flatQuad, 0f, 0.02f, 0f, 2.4f, 1f, hd * 1.6f, Color.rgb(168, 34, 44))
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.75f, -hd + 2.4f, 4.2f, 1.5f, 1.6f, Color.rgb(255, 208, 52), shaderMode = 2f, specular = 0.85f)
+                r.drawMesh(MeshPrimitives.cube, -3.6f, 0.5f, -0.4f, 2.6f, 0.9f, 0.8f, Color.rgb(112, 68, 36))
+                r.drawMesh(MeshPrimitives.cube, 3.6f, 0.5f, -0.4f, 2.6f, 0.9f, 0.8f, Color.rgb(112, 68, 36))
+                r.drawMesh(MeshPrimitives.cube, -3.6f, 0.5f, 2.2f, 2.6f, 0.9f, 0.8f, Color.rgb(112, 68, 36))
+                r.drawMesh(MeshPrimitives.cube, 3.6f, 0.5f, 2.2f, 2.6f, 0.9f, 0.8f, Color.rgb(112, 68, 36))
+            }
+            BuildingKind.MILITARY_HANGAR, BuildingKind.MILITARY_TOWER -> {
+                r.drawMesh(MeshPrimitives.cube, -4.4f, 0.75f, -2.5f, 2.2f, 1.5f, 2.2f, Color.rgb(66, 84, 52))
+                r.drawMesh(MeshPrimitives.cube, 4.2f, 0.65f, -2.5f, 2.4f, 1.3f, 1.8f, Color.rgb(74, 92, 58))
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.4f, -hd + 0.35f, 3.6f, 2.2f, 0.25f, Color.rgb(34, 48, 38))
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.5f, -hd + 0.48f, 3.1f, 1.7f, 0.08f, Color.rgb(34, 229, 139), unlit = true)
+            }
+            BuildingKind.CAFE -> {
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.55f, -4.2f, 6.2f, 1.1f, 1.1f, Color.rgb(116, 72, 42))
+                for (tx in -1..1 step 2) {
+                    r.drawMesh(MeshPrimitives.cylinder, tx * 3.8f, 0.45f, 0.2f, 1.4f, 0.85f, 1.4f, Color.rgb(168, 114, 68))
+                }
             }
             else -> {
                 r.drawMesh(MeshPrimitives.cube, 0f, 0.55f, -3.6f, 6.0f, 1.1f, 1.1f, Color.rgb(138, 96, 58))
+                r.drawMesh(MeshPrimitives.cube, -4.2f, 0.85f, -0.5f, 1.6f, 1.7f, 3.2f, Color.rgb(156, 114, 68))
+                r.drawMesh(MeshPrimitives.cube, 4.2f, 0.85f, -0.5f, 1.6f, 1.7f, 3.2f, Color.rgb(156, 114, 68))
             }
         }
 
@@ -613,14 +809,22 @@ class DymerkaExtraRenderer(
         val rad = n.yaw * DymerkaRenderer.DEG_TO_RAD
         val sinY = sin(rad)
         val cosY = cos(rad)
-        fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, pitch: Float = 0f) {
+        fun loc(
+            lx: Float, ly: Float, lz: Float,
+            sx: Float, sy: Float, sz: Float,
+            col: Int,
+            mesh: MeshBuffer = MeshPrimitives.cube,
+            pitch: Float = 0f,
+            tex: Int = 0,
+            unlit: Boolean = false,
+        ) {
             r.drawMesh(
-                MeshPrimitives.cube,
+                mesh,
                 n.x + lx * cosY * s + lz * sinY * s,
                 ly * s,
                 n.z - lx * sinY * s + lz * cosY * s,
                 sx * s, sy * s, sz * s,
-                col, yaw = n.yaw, pitch = pitch,
+                col, yaw = n.yaw, pitch = pitch, textureId = tex, unlit = unlit,
             )
         }
         r.drawMesh(MeshPrimitives.flatQuad, n.x, 0.04f, n.z, 0.9f * s, 1f, 0.9f * s, Color.BLACK, alpha = 0.24f, unlit = true)
@@ -628,11 +832,40 @@ class DymerkaExtraRenderer(
         loc(0.14f, 0.42f, 0f, 0.2f, 0.68f, 0.22f, n.pantsColor, pitch = -swing)
         loc(0f, 1.08f, 0f, 0.52f, 0.72f, 0.28f, n.shirtColor)
         loc(-0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = -swing)
-        loc(0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = swing)
+        if (n.role == InteriorNpcRole.SON_CALLING_MOM) {
+            // Right arm raised holding phone to ear while panicking
+            loc(0.36f, 1.32f, 0.16f, 0.18f, 0.56f, 0.2f, n.shirtColor, pitch = -115f)
+            loc(0.28f, 1.66f, 0.14f, 0.08f, 0.22f, 0.14f, Color.rgb(34, 178, 255), unlit = true)
+        } else {
+            loc(0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = swing)
+        }
         loc(0f, 1.72f, 0f, 0.44f, 0.46f, 0.42f, n.skinColor)
         loc(0f, 1.94f, 0f, 0.48f, 0.16f, 0.46f, n.hairColor)
-        if (n.role == InteriorNpcRole.STUDENT) {
-            loc(0f, 1.12f, -0.22f, 0.38f, 0.46f, 0.20f, Color.rgb(255, 198, 42))
+
+        val faceTex = when (n.role) {
+            InteriorNpcRole.BABKA -> textures.npcFaceBabka
+            InteriorNpcRole.AUNT -> textures.npcFaceFemale
+            InteriorNpcRole.SON_CALLING_MOM -> textures.npcFaceSon
+            InteriorNpcRole.TEACHER -> textures.npcFaceTeacher
+            InteriorNpcRole.GUARD, InteriorNpcRole.HOMEOWNER -> textures.npcFaceOfficer
+            else -> textures.npcFaceMale
+        }
+        loc(0f, 1.72f, 0.215f, 0.42f, 0.44f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = faceTex, unlit = true)
+
+        when (n.role) {
+            InteriorNpcRole.STUDENT -> {
+                loc(0f, 1.12f, -0.22f, 0.38f, 0.46f, 0.20f, Color.rgb(255, 198, 42))
+            }
+            InteriorNpcRole.BABKA -> {
+                // Festive babka headscarf + broom
+                loc(0f, 1.90f, -0.06f, 0.50f, 0.34f, 0.48f, Color.rgb(198, 52, 74))
+                loc(0.42f, 1.10f, 0.26f, 0.07f, 1.45f, 0.07f, Color.rgb(138, 92, 46), pitch = 22f)
+            }
+            InteriorNpcRole.AUNT -> {
+                // Handbag
+                loc(-0.42f, 0.72f, 0.08f, 0.14f, 0.32f, 0.30f, Color.rgb(168, 42, 92))
+            }
+            else -> {}
         }
     }
 }

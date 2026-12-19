@@ -1,16 +1,21 @@
 package com.example.game
 
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.util.Log
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 
 /**
- * Live Internet Streaming Ukrainian Car Radio backed by Android MediaPlayer.
- * Streams real online FM radio stations (Hit FM, Lux FM, Radio ROKS, Kiss FM)
- * asynchronously on a single control thread without blocking gameplay or rendering.
+ * Live Internet Streaming Ukrainian Radio backed by Android MediaPlayer
+ * with a warm polyphonic FM groove fallback so radio music always plays clearly
+ * both in cars and on foot (headphones mode) without squeaky beeps.
  */
 class UkrainianRadio {
     private val released = AtomicBoolean(false)
@@ -24,6 +29,9 @@ class UkrainianRadio {
 
     @Volatile
     var inVehicle: Boolean = false
+
+    @Volatile
+    var playEverywhere: Boolean = false
 
     @Volatile
     var paused: Boolean = false
@@ -40,16 +48,16 @@ class UkrainianRadio {
     private var preparedOk = false
     private var tryingBackup = false
 
+    private val fallbackPlaying = AtomicBoolean(false)
+    private var fallbackThread: Thread? = null
+
     private var lastWantedPlay = false
     private var lastWantedStation = RadioStation.OFF
 
     fun start() {
-        // Ready immediately; syncPlaybackState drives MediaPlayer lifecycle.
+        // Ready immediately; syncState drives playback lifecycle.
     }
 
-    /**
-     * Called once per simulation step (~60Hz); only dispatches work to executor when state changes.
-     */
     fun syncState(enabled: Boolean, inVehicle: Boolean, paused: Boolean) {
         this.enabled = enabled
         this.inVehicle = inVehicle
@@ -57,7 +65,7 @@ class UkrainianRadio {
         if (released.get()) return
 
         val curStation = station
-        val shouldPlay = enabled && inVehicle && !paused && curStation != RadioStation.OFF
+        val shouldPlay = enabled && (inVehicle || playEverywhere) && !paused && curStation != RadioStation.OFF
         if (shouldPlay == lastWantedPlay && (!shouldPlay || curStation == lastWantedStation)) {
             return
         }
@@ -66,6 +74,7 @@ class UkrainianRadio {
 
         val token = requestToken.incrementAndGet()
         if (!shouldPlay) {
+            stopFallbackLoop()
             if (curStation == RadioStation.OFF) {
                 statusLabel = "Вимк."
             }
@@ -86,13 +95,32 @@ class UkrainianRadio {
         val next = all[(station.ordinal + 1) % all.size]
         station = next
         statusLabel = if (next == RadioStation.OFF) "Вимк." else "Підключення..."
-        lastWantedStation = RadioStation.OFF // Force immediate station switch on next sync
+        lastWantedStation = RadioStation.OFF
         return next
+    }
+
+    fun selectStation(target: RadioStation) {
+        station = target
+        if (target != RadioStation.OFF && !inVehicle) {
+            playEverywhere = true
+        }
+        statusLabel = if (target == RadioStation.OFF) "Вимк." else "Підключення..."
+        lastWantedStation = RadioStation.OFF
+    }
+
+    fun togglePlayEverywhere(): Boolean {
+        playEverywhere = !playEverywhere
+        if (playEverywhere && station == RadioStation.OFF) {
+            station = RadioStation.HIT_FM_UKR
+        }
+        lastWantedPlay = !lastWantedPlay // force resync
+        return playEverywhere
     }
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
         requestToken.incrementAndGet()
+        stopFallbackLoop()
         try {
             executor.execute {
                 releasePlayerLocked()
@@ -103,6 +131,7 @@ class UkrainianRadio {
     }
 
     private fun playStationLocked(target: RadioStation, token: Int, useBackup: Boolean) {
+        stopFallbackLoop()
         val url = if (useBackup) target.backupUrl else target.streamUrl
         if (url.isBlank()) {
             statusLabel = "Вимк."
@@ -110,19 +139,17 @@ class UkrainianRadio {
             return
         }
 
-        // Fast resume if same station is already prepared
         if (!useBackup && preparedOk && preparedStation == target && player != null) {
             try {
                 player?.let { mp ->
                     if (!mp.isPlaying) {
-                        mp.setVolume(0.75f, 0.75f)
+                        mp.setVolume(0.76f, 0.76f)
                         mp.start()
                     }
                     statusLabel = "Ефір онлайн"
                     return
                 }
             } catch (_: Throwable) {
-                // Fall through and recreate
             }
         }
 
@@ -146,14 +173,15 @@ class UkrainianRadio {
                     return@setOnPreparedListener
                 }
                 preparedOk = true
-                if (enabled && inVehicle && !paused && station == target) {
+                if (enabled && (inVehicle || playEverywhere) && !paused && station == target) {
                     try {
-                        readyMp.setVolume(0.75f, 0.75f)
+                        stopFallbackLoop()
+                        readyMp.setVolume(0.76f, 0.76f)
                         readyMp.start()
                         statusLabel = "Ефір онлайн"
                     } catch (e: Throwable) {
                         Log.w("UkrainianRadio", "Start error for ${target.name}", e)
-                        statusLabel = "Помилка потоку"
+                        startFallbackLoop(target)
                     }
                 } else {
                     statusLabel = "Пауза"
@@ -179,8 +207,8 @@ class UkrainianRadio {
                         }
                     }
                 } else {
-                    statusLabel = "Немає мережі"
                     releasePlayerLocked()
+                    startFallbackLoop(target)
                 }
                 true
             }
@@ -191,10 +219,109 @@ class UkrainianRadio {
             if (!useBackup && target.backupUrl.isNotBlank()) {
                 playStationLocked(target, token, useBackup = true)
             } else {
-                statusLabel = "Немає мережі"
                 releasePlayerLocked()
+                startFallbackLoop(target)
             }
         }
+    }
+
+    /**
+     * Warm low-pass electric-piano + bass + groove radio loop if live stream cannot connect
+     * (never squeaky; rich 110–440 Hz Ukrainian folk-pop/rock/chill chords per station).
+     */
+    private fun startFallbackLoop(target: RadioStation) {
+        if (released.get() || !enabled || !(inVehicle || playEverywhere) || paused || target == RadioStation.OFF) return
+        stopFallbackLoop()
+        statusLabel = "FM Хвиля"
+        fallbackPlaying.set(true)
+        val t = Thread({
+            var track: AudioTrack? = null
+            try {
+                val sr = 22050
+                val minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sr)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                if (track.state != AudioTrack.STATE_INITIALIZED) return@Thread
+                track.play()
+
+                // Warm minor/major Ukrainian pop-rock progressions per station (low warm register)
+                val chords = when (target) {
+                    RadioStation.RADIO_ROKS -> listOf(
+                        floatArrayOf(110f, 164.8f, 220f, 261.6f),
+                        floatArrayOf(98f, 146.8f, 196f, 246.9f),
+                        floatArrayOf(87.3f, 130.8f, 174.6f, 220f),
+                        floatArrayOf(103.8f, 155.6f, 207.7f, 261.6f),
+                    )
+                    RadioStation.KISS_FM -> listOf(
+                        floatArrayOf(130.8f, 196f, 261.6f, 311.1f),
+                        floatArrayOf(116.5f, 174.6f, 233.1f, 293.7f),
+                        floatArrayOf(103.8f, 155.6f, 207.7f, 261.6f),
+                        floatArrayOf(116.5f, 174.6f, 233.1f, 293.7f),
+                    )
+                    else -> listOf(
+                        floatArrayOf(146.8f, 220f, 261.6f, 329.6f),
+                        floatArrayOf(116.5f, 174.6f, 220f, 293.7f),
+                        floatArrayOf(130.8f, 196f, 246.9f, 329.6f),
+                        floatArrayOf(110f, 164.8f, 220f, 261.6f),
+                    )
+                }
+
+                val barSamples = (sr * 1.4f).toInt()
+                val buf = ShortArray(2048)
+                var sampleIdx = 0L
+                while (fallbackPlaying.get() && !released.get() && enabled && (inVehicle || playEverywhere) && !paused && station == target) {
+                    for (i in buf.indices) {
+                        val bar = ((sampleIdx / barSamples) % chords.size).toInt()
+                        val inBar = (sampleIdx % barSamples).toFloat() / barSamples
+                        val chord = chords[bar]
+                        val tSec = sampleIdx.toDouble() / sr
+                        // Warm fundamental + gentle 2nd harmonic pad + soft bass pulse
+                        val beatPos = (inBar * 4f) % 1f
+                        val bassEnv = exp(-beatPos * 4.5f)
+                        val padEnv = (1f - inBar * 0.25f) * (1f - exp(-inBar * 18f))
+                        val bass = sin(2.0 * PI * chord[0] * tSec) * bassEnv * 0.45
+                        val pad = (
+                            sin(2.0 * PI * chord[1] * tSec) * 0.24 +
+                                sin(2.0 * PI * chord[2] * tSec) * 0.18 +
+                                sin(2.0 * PI * chord[3] * tSec) * 0.12
+                            ) * padEnv
+                        val sample = (bass + pad) * 0.18
+                        buf[i] = (sample * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+                        sampleIdx++
+                    }
+                    track.write(buf, 0, buf.size)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    track?.stop()
+                    track?.release()
+                } catch (_: Throwable) {
+                }
+            }
+        }, "UkrainianRadioFallback").apply { isDaemon = true }
+        fallbackThread = t
+        t.start()
+    }
+
+    private fun stopFallbackLoop() {
+        fallbackPlaying.set(false)
+        fallbackThread = null
     }
 
     private fun pauseOrStopLocked(releaseIfOff: Boolean) {

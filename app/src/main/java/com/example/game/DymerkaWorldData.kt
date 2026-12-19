@@ -89,11 +89,37 @@ object DymerkaWorldData {
     const val MILITARY_SPAWN_X = 165f
     const val MILITARY_SPAWN_Z = -14175f
 
-    // Flagpoles at Central Square
+    // Flagpoles & Festive Central Christmas Tree (Ялинка) — safely off the main roads!
+    const val CHRISTMAS_TREE_X = -16.8f
+    const val CHRISTMAS_TREE_Z = 16.8f
+    const val CHRISTMAS_TREE_RADIUS = 3.2f
+
     val flagPositions: List<Pair<Float, Float>> = listOf(
         -7.5f to -7.5f,
         7.5f to -7.5f,
         0f to -30f,
+    )
+
+    // 18 distinct well-separated locations for up to 6 random Police Bribe Stars (never clustered together)
+    val bribeStarSpots: List<Pair<Float, Float>> = listOf(
+        -19.5f to -19.5f,
+        36f to -36f,
+        -60f to -28f,
+        58f to 36f,
+        -38f to 42f,
+        74f to -28f,
+        -96f to -48f,
+        104f to 42f,
+        -134f to -64f,
+        142f to -44f,
+        -220f to 16f,
+        220f to -16f,
+        18f to -210f,
+        -18f to 210f,
+        340f to 28f,
+        -340f to -28f,
+        -4790f to 52f,
+        -12790f to 44f,
     )
 
     // Golden Ukrainian wheat fields surrounding the village across the 12 km² zone
@@ -337,16 +363,16 @@ object DymerkaWorldData {
     }
 
     val busStops: List<Pair<Float, Float>> = listOf(
-        18f to -10.5f,
-        -28f to 10.5f,
-        180f to -10.5f,
-        -180f to 10.5f,
-        -10.5f to -180f,
-        10.5f to 180f,
-        680f to -10.5f,
-        -680f to 10.5f,
-        1180f to -10.5f,
-        -1180f to 10.5f,
+        19f to -11.4f,
+        -28f to 11.4f,
+        180f to -11.4f,
+        -180f to 11.4f,
+        -11.4f to -180f,
+        11.4f to 180f,
+        680f to -11.4f,
+        -680f to 11.4f,
+        1180f to -11.4f,
+        -1180f to 11.4f,
     )
 
     val props: List<WorldProp> = buildList {
@@ -582,24 +608,7 @@ object DymerkaWorldData {
 
     private fun hypot(a: Float, b: Float): Float = kotlin.math.hypot(a, b)
 
-    fun isBuildingEnterable(kind: BuildingKind): Boolean = when (kind) {
-        BuildingKind.SCHOOL,
-        BuildingKind.SENSEI,
-        BuildingKind.WEAPON_SHOP,
-        BuildingKind.KOPIEYKA,
-        BuildingKind.AVRORA,
-        BuildingKind.FORA,
-        BuildingKind.CAFE,
-        BuildingKind.PHARMACY,
-        BuildingKind.NOVA_POSHTA,
-        BuildingKind.BANK,
-        BuildingKind.POLICE_STATION,
-        BuildingKind.HOSPITAL,
-        BuildingKind.TOWN_HALL,
-        BuildingKind.HOME,
-        BuildingKind.HOUSE -> true
-        else -> false
-    }
+    fun isBuildingEnterable(kind: BuildingKind): Boolean = true
 
     fun shopKindForBuilding(kind: BuildingKind): ShopKind? = when (kind) {
         BuildingKind.SENSEI -> ShopKind.SENSEI
@@ -619,7 +628,10 @@ object DymerkaWorldData {
             BuildingKind.HOSPITAL,
             BuildingKind.HOME,
             BuildingKind.SENSEI,
-            BuildingKind.WEAPON_SHOP -> true
+            BuildingKind.WEAPON_SHOP,
+            BuildingKind.CHURCH,
+            BuildingKind.MILITARY_HANGAR,
+            BuildingKind.MILITARY_TOWER -> true
             BuildingKind.AVRORA,
             BuildingKind.KOPIEYKA -> b.z < 0f
             BuildingKind.BANK,
@@ -706,12 +718,12 @@ object DymerkaWorldData {
         VehicleState(4, VehicleType.SUV, 34f, 0f, -11f, 90f, color = Color.rgb(42, 118, 78)),
         VehicleState(5, VehicleType.SCOOTER, 18f, 0f, 14f, -45f, color = Color.rgb(42, 214, 158)),
 
-        // Lively moving AI traffic across Velyka Dymerka streets!
-        VehicleState(2, VehicleType.MINIBUS, 34f, 0f, -3.5f, -90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 1),
+        // Lively moving AI traffic across Velyka Dymerka streets (buses keep clear in dedicated lanes)
+        VehicleState(2, VehicleType.MINIBUS, 44f, 0f, -4.4f, -90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 1),
         VehicleState(6, VehicleType.CLASSIC, -26f, 0f, 64f, 90f, color = Color.rgb(48, 156, 232), isTrafficAi = true, aiTargetIndex = 2, aiRouteId = 2),
         VehicleState(9, VehicleType.SUV, 68f, 0f, 22f, 180f, color = Color.rgb(232, 238, 244), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 2),
         VehicleState(10, VehicleType.SPORT, 140f, 0f, 3.5f, 90f, color = Color.rgb(255, 62, 112), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 1),
-        VehicleState(11, VehicleType.MINIBUS, -150f, 0f, -3.5f, 90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 1),
+        VehicleState(11, VehicleType.MINIBUS, -150f, 0f, -4.4f, 90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 1),
         VehicleState(22, VehicleType.CLASSIC, -95f, 0f, 3.5f, 90f, color = Color.rgb(66, 178, 112), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 1),
         VehicleState(23, VehicleType.SUV, 88f, 0f, -3.5f, -90f, color = Color.rgb(52, 82, 138), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 1),
         VehicleState(24, VehicleType.CLASSIC, -40f, 0f, -56f, 90f, color = Color.rgb(228, 118, 42), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 2),

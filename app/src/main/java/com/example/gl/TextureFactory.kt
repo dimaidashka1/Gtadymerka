@@ -19,6 +19,12 @@ class TextureFactory(private val context: Context) {
     var hero1Face = 0
     var hero2Face = 0
     var hero3Face = 0
+    var npcFaceMale = 0
+    var npcFaceFemale = 0
+    var npcFaceBabka = 0
+    var npcFaceSon = 0
+    var npcFaceOfficer = 0
+    var npcFaceTeacher = 0
     var roadH = 0
     var roadV = 0
     var grass = 0
@@ -54,6 +60,13 @@ class TextureFactory(private val context: Context) {
         hero1Face = loadDrawable(R.drawable.hero_1_face, Color.rgb(180, 150, 130))
         hero2Face = loadDrawable(R.drawable.hero_2_face, Color.rgb(190, 145, 130))
         hero3Face = loadDrawable(R.drawable.hero_3_face, Color.rgb(224, 184, 166))
+        npcFaceMale = uploadAndRecycle(makeFaceTexture(kind = 0), repeat = false)
+        npcFaceFemale = uploadAndRecycle(makeFaceTexture(kind = 1), repeat = false)
+        npcFaceBabka = uploadAndRecycle(makeFaceTexture(kind = 2), repeat = false)
+        npcFaceSon = uploadAndRecycle(makeFaceTexture(kind = 3), repeat = false)
+        npcFaceOfficer = uploadAndRecycle(makeFaceTexture(kind = 4), repeat = false)
+        npcFaceTeacher = uploadAndRecycle(makeFaceTexture(kind = 5), repeat = false)
+
         roadH = uploadAndRecycle(makeRoad(horizontal = true), repeat = true)
         roadV = uploadAndRecycle(makeRoad(horizontal = false), repeat = true)
         grass = uploadAndRecycle(makeGrass(), repeat = true)
@@ -81,9 +94,157 @@ class TextureFactory(private val context: Context) {
         signHospital = uploadAndRecycle(makeSign("ЛІКАРНЯ", "ШВИДКА ДОПОМОГА 103", Color.rgb(246, 248, 252), Color.rgb(214, 34, 44), Color.rgb(214, 34, 44)), repeat = false)
         signHome = uploadAndRecycle(makeSign("ДІМ ГЕРОЇВ", "БАЗА • ЗБЕРЕЖЕННЯ", Color.rgb(24, 118, 72), Color.WHITE, Color.rgb(255, 214, 48)), repeat = false)
         signSave = uploadAndRecycle(makeSign("ЗБЕРЕГТИ", "ТОЧКА ЗБЕРЕЖЕННЯ", Color.rgb(34, 88, 168), Color.WHITE, Color.rgb(34, 229, 139)), repeat = false)
-        wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(62, 96, 134)), repeat = true)
-        wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(58, 92, 128)), repeat = false)
-        wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(74, 112, 146)), repeat = false)
+        wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(52, 86, 128)), repeat = true)
+        wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(48, 84, 124)), repeat = false)
+        wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(66, 108, 146)), repeat = false)
+    }
+
+    /**
+     * Crisp 256x256 painted expressive faces for NPCs, Police, Babka, Aunt, Son, & Teachers.
+     * kind: 0 = Male, 1 = Female/Aunt, 2 = Babka, 3 = Son/Student, 4 = Officer, 5 = Teacher
+     */
+    private fun makeFaceTexture(kind: Int): Bitmap {
+        val s = 256
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val skin = when (kind) {
+            2 -> Color.rgb(232, 198, 174)
+            3 -> Color.rgb(244, 208, 184)
+            4 -> Color.rgb(226, 188, 160)
+            else -> Color.rgb(236, 198, 170)
+        }
+        c.drawColor(skin)
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Subtle forehead & cheek shading for depth
+        p.shader = LinearGradient(0f, 0f, 0f, s.toFloat(), Color.argb(36, 140, 90, 60), Color.argb(28, 120, 70, 50), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, s.toFloat(), s.toFloat(), p)
+        p.shader = null
+
+        // Rosy cheeks
+        p.color = Color.argb(if (kind == 1 || kind == 3) 68 else 40, 232, 102, 108)
+        c.drawOval(RectF(36f, 134f, 82f, 164f), p)
+        c.drawOval(RectF(174f, 134f, 220f, 164f), p)
+
+        // Babka headscarf / bangs framing
+        if (kind == 2) {
+            p.color = Color.rgb(168, 46, 58)
+            c.drawRect(0f, 0f, s.toFloat(), 44f, p)
+            c.drawRect(0f, 0f, 28f, s.toFloat(), p)
+            c.drawRect(s - 28f, 0f, s.toFloat(), s.toFloat(), p)
+            // Wrinkle lines
+            p.color = Color.argb(85, 132, 92, 72)
+            p.strokeWidth = 3f
+            c.drawLine(72f, 58f, 184f, 58f, p)
+            c.drawLine(84f, 70f, 172f, 70f, p)
+        } else if (kind == 1 || kind == 5) {
+            // Soft hair bangs
+            p.color = if (kind == 5) Color.rgb(108, 66, 44) else Color.rgb(78, 46, 28)
+            c.drawOval(RectF(-10f, -18f, 140f, 56f), p)
+            c.drawOval(RectF(116f, -18f, 266f, 56f), p)
+        }
+
+        // Eyes (or Officer sunglasses)
+        if (kind == 4) {
+            // Cool police aviators
+            p.color = Color.rgb(18, 22, 32)
+            c.drawRoundRect(RectF(42f, 86f, 114f, 134f), 14f, 14f, p)
+            c.drawRoundRect(RectF(142f, 86f, 214f, 134f), 14f, 14f, p)
+            p.strokeWidth = 7f
+            c.drawLine(112f, 98f, 144f, 98f, p)
+            // Lens reflection highlight
+            p.color = Color.argb(120, 120, 200, 255)
+            p.strokeWidth = 5f
+            c.drawLine(56f, 96f, 82f, 122f, p)
+            c.drawLine(156f, 96f, 182f, 122f, p)
+        } else {
+            val eyeY = 108f
+            val lx = 78f
+            val rx = 178f
+            // Sclera
+            p.color = Color.WHITE
+            c.drawOval(RectF(lx - 24f, eyeY - 16f, lx + 24f, eyeY + 16f), p)
+            c.drawOval(RectF(rx - 24f, eyeY - 16f, rx + 24f, eyeY + 16f), p)
+            // Iris
+            p.color = when (kind) {
+                1, 3 -> Color.rgb(48, 122, 186)
+                2, 5 -> Color.rgb(74, 118, 78)
+                else -> Color.rgb(86, 60, 40)
+            }
+            c.drawCircle(lx, eyeY, 11f, p)
+            c.drawCircle(rx, eyeY, 11f, p)
+            // Pupil + specular catchlight
+            p.color = Color.rgb(18, 20, 26)
+            c.drawCircle(lx, eyeY, 6f, p)
+            c.drawCircle(rx, eyeY, 6f, p)
+            p.color = Color.WHITE
+            c.drawCircle(lx - 4f, eyeY - 4f, 3f, p)
+            c.drawCircle(rx - 4f, eyeY - 4f, 3f, p)
+
+            // Eyelashes for female/aunt
+            if (kind == 1) {
+                p.color = Color.rgb(24, 20, 22)
+                p.strokeWidth = 4f
+                c.drawLine(lx - 24f, eyeY - 10f, lx + 24f, eyeY - 14f, p)
+                c.drawLine(rx - 24f, eyeY - 14f, rx + 24f, eyeY - 10f, p)
+            }
+        }
+
+        // Eyebrows (expressive!)
+        p.color = if (kind == 2) Color.rgb(172, 174, 180) else Color.rgb(54, 36, 24)
+        p.strokeWidth = 7f
+        p.strokeCap = Paint.Cap.ROUND
+        if (kind == 2 || kind == 5 || kind == 4) {
+            // Stern/focused brow
+            c.drawLine(50f, 74f, 106f, 84f, p)
+            c.drawLine(150f, 84f, 206f, 74f, p)
+        } else {
+            c.drawLine(52f, 80f, 104f, 76f, p)
+            c.drawLine(152f, 76f, 204f, 80f, p)
+        }
+
+        // Babka / Teacher glasses
+        if (kind == 2 || kind == 5) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 5f
+            p.color = Color.rgb(44, 48, 58)
+            c.drawRoundRect(RectF(48f, 88f, 108f, 128f), 12f, 12f, p)
+            c.drawRoundRect(RectF(148f, 88f, 208f, 128f), 12f, 12f, p)
+            c.drawLine(108f, 106f, 148f, 106f, p)
+            p.style = Paint.Style.FILL
+        }
+
+        // Nose shading
+        p.color = Color.argb(95, 168, 112, 86)
+        p.strokeWidth = 5f
+        c.drawLine(128f, 114f, 124f, 152f, p)
+        c.drawLine(118f, 154f, 138f, 154f, p)
+
+        // Mouth (open shouting for Son / stern for Babka / warm smile for Male/Female)
+        when (kind) {
+            3 -> {
+                // Shouting open mouth ("МАМО!!")
+                p.color = Color.rgb(156, 46, 52)
+                c.drawOval(RectF(104f, 178f, 152f, 212f), p)
+                p.color = Color.WHITE
+                c.drawRect(112f, 180f, 144f, 188f, p)
+            }
+            2, 5 -> {
+                // Stern mouth
+                p.color = Color.rgb(158, 72, 76)
+                p.strokeWidth = 6f
+                c.drawLine(102f, 194f, 154f, 190f, p)
+            }
+            else -> {
+                // Natural smile
+                p.color = if (kind == 1) Color.rgb(204, 62, 84) else Color.rgb(174, 86, 82)
+                p.strokeWidth = 6f
+                p.style = Paint.Style.STROKE
+                c.drawArc(RectF(96f, 168f, 160f, 204f), 16f, 148f, false, p)
+                p.style = Paint.Style.FILL
+            }
+        }
+        return bmp
     }
 
     private fun loadDrawable(resId: Int, fallbackColor: Int): Int {
@@ -96,7 +257,6 @@ class TextureFactory(private val context: Context) {
             if (raw == null) {
                 uploadAndRecycle(makeSolid(fallbackColor), repeat = false)
             } else {
-                // Scale to exact power-of-two (256x256) so GL ES 2.0 handles it safely on all GPUs
                 val pot = Bitmap.createScaledBitmap(raw, 256, 256, true)
                 if (pot !== raw) raw.recycle()
                 uploadAndRecycle(pot, repeat = false)
@@ -122,7 +282,6 @@ class TextureFactory(private val context: Context) {
                 return 0
             }
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
-            // Use GL_LINEAR instead of GL_LINEAR_MIPMAP_LINEAR to avoid NPOT mipmap driver crashes
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
             val wrap = if (repeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
@@ -139,62 +298,83 @@ class TextureFactory(private val context: Context) {
     }
 
     private fun makeRoad(horizontal: Boolean): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(52, 56, 66))
+        c.drawColor(Color.rgb(46, 50, 60))
 
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (i in 0 until 200) {
+        // Rich asphalt grain & tire track wear
+        for (i in 0 until 650) {
             val gx = (i * 73) % size
             val gy = (i * 139) % size
-            val v = 42 + (i % 24)
+            val v = 38 + (i % 26)
             p.color = Color.rgb(v, v + 2, v + 6)
-            c.drawRect(gx.toFloat(), gy.toFloat(), (gx + 6).toFloat(), (gy + 6).toFloat(), p)
+            c.drawRect(gx.toFloat(), gy.toFloat(), (gx + 5).toFloat(), (gy + 5).toFloat(), p)
         }
 
-        p.color = Color.rgb(218, 222, 232)
+        // Raised stone curbs & Crisp Ukrainian road markings
         if (horizontal) {
-            c.drawRect(0f, 10f, size.toFloat(), 18f, p)
-            c.drawRect(0f, size - 18f, size.toFloat(), size - 10f, p)
-            p.color = Color.rgb(252, 204, 42)
-            c.drawRect(18f, size / 2f - 5f, 110f, size / 2f + 5f, p)
-            c.drawRect(148f, size / 2f - 5f, 240f, size / 2f + 5f, p)
+            p.color = Color.rgb(122, 128, 138)
+            c.drawRect(0f, 0f, size.toFloat(), 14f, p)
+            c.drawRect(0f, size - 14f, size.toFloat(), size.toFloat(), p)
+            p.color = Color.rgb(228, 232, 240)
+            c.drawRect(0f, 20f, size.toFloat(), 32f, p)
+            c.drawRect(0f, size - 32f, size.toFloat(), size - 20f, p)
+            p.color = Color.rgb(252, 206, 38)
+            c.drawRect(24f, size / 2f - 7f, 210f, size / 2f + 7f, p)
+            c.drawRect(284f, size / 2f - 7f, 472f, size / 2f + 7f, p)
         } else {
-            c.drawRect(10f, 0f, 18f, size.toFloat(), p)
-            c.drawRect(size - 18f, 0f, size - 10f, size.toFloat(), p)
-            p.color = Color.rgb(252, 204, 42)
-            c.drawRect(size / 2f - 5f, 18f, size / 2f + 5f, 110f, p)
-            c.drawRect(size / 2f - 5f, 148f, size / 2f + 5f, 240f, p)
+            p.color = Color.rgb(122, 128, 138)
+            c.drawRect(0f, 0f, 14f, size.toFloat(), p)
+            c.drawRect(size - 14f, 0f, size.toFloat(), size.toFloat(), p)
+            p.color = Color.rgb(228, 232, 240)
+            c.drawRect(20f, 0f, 32f, size.toFloat(), p)
+            c.drawRect(size - 32f, 0f, size - 20f, size.toFloat(), p)
+            p.color = Color.rgb(252, 206, 38)
+            c.drawRect(size / 2f - 7f, 24f, size / 2f + 7f, 210f, p)
+            c.drawRect(size / 2f - 7f, 284f, size / 2f + 7f, 472f, p)
         }
         return bmp
     }
 
     private fun makeGrass(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(86, 152, 74))
-        val p = Paint()
-        for (i in 0 until 200) {
+        c.drawColor(Color.rgb(78, 148, 68))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0 until 600) {
             val x = (i * 53) % size
             val y = (i * 97) % size
-            p.color = if (i % 2 == 0) Color.rgb(98, 166, 82) else Color.rgb(72, 134, 62)
-            c.drawRect(x.toFloat(), y.toFloat(), (x + 22).toFloat(), (y + 18).toFloat(), p)
+            p.color = when (i % 3) {
+                0 -> Color.rgb(94, 166, 78)
+                1 -> Color.rgb(66, 128, 58)
+                else -> Color.rgb(86, 156, 72)
+            }
+            c.drawRect(x.toFloat(), y.toFloat(), (x + 18).toFloat(), (y + 14).toFloat(), p)
+            if (i % 37 == 0) {
+                p.color = if (i % 2 == 0) Color.rgb(248, 214, 72) else Color.rgb(244, 246, 250)
+                c.drawCircle(x + 6f, y + 6f, 3.2f, p)
+            }
         }
         return bmp
     }
 
     private fun makePlaza(): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(192, 184, 170))
+        c.drawColor(Color.rgb(168, 162, 150))
         val p = Paint()
         val tile = 64
-        for (row in 0 until 4) {
-            for (col in 0 until 4) {
-                p.color = if ((row + col) % 2 == 0) Color.rgb(206, 198, 182) else Color.rgb(184, 176, 162)
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                p.color = when {
+                    (row + col) % 4 == 0 -> Color.rgb(198, 190, 176)
+                    (row + col) % 2 == 0 -> Color.rgb(212, 204, 190)
+                    else -> Color.rgb(184, 176, 164)
+                }
                 c.drawRect(
                     (col * tile + 2).toFloat(),
                     (row * tile + 2).toFloat(),
@@ -214,12 +394,12 @@ class TextureFactory(private val context: Context) {
         val p = Paint()
         p.shader = LinearGradient(
             0f, 0f, size.toFloat(), size.toFloat(),
-            Color.rgb(34, 132, 208), Color.rgb(42, 172, 224),
+            Color.rgb(28, 124, 204), Color.rgb(44, 178, 230),
             Shader.TileMode.MIRROR,
         )
         c.drawRect(0f, 0f, size.toFloat(), size.toFloat(), p)
         p.shader = null
-        p.color = Color.argb(72, 255, 255, 255)
+        p.color = Color.argb(82, 255, 255, 255)
         for (y in 20 until size step 36) {
             c.drawRoundRect(RectF(14f, y.toFloat(), 110f, y + 6f), 4f, 4f, p)
             c.drawRoundRect(RectF(142f, y + 14f, 240f, y + 20f), 4f, 4f, p)
@@ -228,7 +408,6 @@ class TextureFactory(private val context: Context) {
     }
 
     private fun makeUaFlag(): Bitmap {
-        // Exact Power-Of-Two (256x128)
         val bmp = Bitmap.createBitmap(256, 128, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint()
@@ -259,7 +438,6 @@ class TextureFactory(private val context: Context) {
         titleColor: Int,
         accentColor: Int,
     ): Bitmap {
-        // Exact Power-Of-Two (512x128)
         val bmp = Bitmap.createBitmap(512, 128, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(bgColor)
@@ -281,23 +459,31 @@ class TextureFactory(private val context: Context) {
     }
 
     private fun makeWindows(wallColor: Int, cols: Int, rows: Int, glassColor: Int): Bitmap {
-        val size = 256
+        val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(wallColor)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        val cellW = size.toFloat() / cols
+        // Architectural floor-ledge horizontal lines
+        p.color = Color.argb(38, 30, 35, 45)
         val cellH = size.toFloat() / rows
+        for (r in 1 until rows) {
+            c.drawRect(0f, r * cellH - 3f, size.toFloat(), r * cellH + 3f, p)
+        }
+        val cellW = size.toFloat() / cols
         for (r in 0 until rows) {
             for (col in 0 until cols) {
-                val left = col * cellW + cellW * 0.2f
-                val right = (col + 1) * cellW - cellW * 0.2f
-                val top = r * cellH + cellH * 0.2f
-                val bottom = (r + 1) * cellH - cellH * 0.2f
-                p.color = Color.rgb(248, 248, 250)
-                c.drawRect(left - 3f, top - 3f, right + 3f, bottom + 3f, p)
-                p.color = if ((r + col) % 5 == 0) Color.rgb(252, 224, 142) else glassColor
+                val left = col * cellW + cellW * 0.18f
+                val right = (col + 1) * cellW - cellW * 0.18f
+                val top = r * cellH + cellH * 0.18f
+                val bottom = (r + 1) * cellH - cellH * 0.18f
+                p.color = Color.rgb(246, 246, 250)
+                c.drawRect(left - 5f, top - 5f, right + 5f, bottom + 7f, p)
+                p.color = if ((r + col) % 4 == 0) Color.rgb(255, 226, 138) else glassColor
                 c.drawRect(left, top, right, bottom, p)
+                // Window crossbar mullion
+                p.color = Color.rgb(242, 242, 246)
+                c.drawRect((left + right) * 0.5f - 2f, top, (left + right) * 0.5f + 2f, bottom, p)
             }
         }
         return bmp

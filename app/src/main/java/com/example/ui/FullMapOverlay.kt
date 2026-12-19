@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.Upload
@@ -308,6 +309,10 @@ fun FullMapOverlay(
                                         drawCircle(Color(0xFF182A12), radius = 5.2f, center = Offset(bx, by))
                                     }
                                     BlipKind.CAT -> if (!worldZoomOut) drawCircle(Color(0xFFFFB448), radius = 4.2f, center = Offset(bx, by))
+                                    BlipKind.BRIBE_STAR -> {
+                                        drawCircle(SunsetGold, radius = if (worldZoomOut) 6.5f else 8.0f, center = Offset(bx, by))
+                                        drawCircle(SkyBlue, radius = if (worldZoomOut) 3.0f else 3.8f, center = Offset(bx, by))
+                                    }
                                     BlipKind.NPC -> {}
                                 }
                             }
@@ -365,6 +370,7 @@ fun FullMapOverlay(
                         LegendRow(Icons.Filled.Storefront, SunsetGold, "Магазини і Ліцей", "Sensei, Тир, Копієчка, Аврора")
                         LegendRow(Icons.Filled.Security, Color(0xFF7EC84E), "Військова база", "Танк, вертоліт, літак (північ)")
                         LegendRow(Icons.Filled.Pets, Color(0xFFFFB448), "Коти", "Рідко з'являються у дворах")
+                        LegendRow(Icons.Filled.Star, SunsetGold, "Зірки хабара (6)", "Мінус 1 ★ розшуку як у GTA SA")
 
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
