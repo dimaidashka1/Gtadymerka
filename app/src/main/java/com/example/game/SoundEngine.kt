@@ -21,6 +21,8 @@ class SoundEngine {
 
     fun playCoin() = playToneSeq(listOf(880f to 0.06f, 1320f to 0.11f), 0.24f)
 
+    fun playStep() = playSweep(95f, 155f, 0.12f, 0.11f)
+
     fun playHorn() = playDualTone(392f, 494f, 0.26f, 0.22f)
 
     fun playSwitchHero() = playSweep(280f, 640f, 0.18f, 0.18f)
@@ -30,6 +32,8 @@ class SoundEngine {
     fun playJump() = playSweep(220f, 520f, 0.14f, 0.16f)
 
     fun playBump() = playSweep(130f, 52f, 0.12f, 0.25f)
+
+    fun playStep() = playSweep(95f, 155f, 0.16f, 0.13f)
 
     fun playPunch() = playSweep(190f, 60f, 0.11f, 0.3f)
 
