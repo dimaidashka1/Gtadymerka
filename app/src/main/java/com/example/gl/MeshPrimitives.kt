@@ -20,23 +20,28 @@ class MeshBuffer(data: FloatArray) {
         }
 
     fun draw(shader: ShaderProgram) {
-        buffer.position(0)
-        GLES20.glVertexAttribPointer(shader.aPosition, 3, GLES20.GL_FLOAT, false, 32, buffer)
-        GLES20.glEnableVertexAttribArray(shader.aPosition)
-
-        buffer.position(3)
-        GLES20.glVertexAttribPointer(shader.aNormal, 3, GLES20.GL_FLOAT, false, 32, buffer)
-        GLES20.glEnableVertexAttribArray(shader.aNormal)
-
-        buffer.position(6)
-        GLES20.glVertexAttribPointer(shader.aTexCoord, 2, GLES20.GL_FLOAT, false, 32, buffer)
-        GLES20.glEnableVertexAttribArray(shader.aTexCoord)
-
+        if (shader.aPosition >= 0) {
+            buffer.position(0)
+            GLES20.glVertexAttribPointer(shader.aPosition, 3, GLES20.GL_FLOAT, false, 32, buffer)
+            GLES20.glEnableVertexAttribArray(shader.aPosition)
+        }
+        if (shader.aNormal >= 0) {
+            buffer.position(3)
+            GLES20.glVertexAttribPointer(shader.aNormal, 3, GLES20.GL_FLOAT, false, 32, buffer)
+            GLES20.glEnableVertexAttribArray(shader.aNormal)
+        }
+        if (shader.aTexCoord >= 0) {
+            buffer.position(6)
+            GLES20.glVertexAttribPointer(shader.aTexCoord, 2, GLES20.GL_FLOAT, false, 32, buffer)
+            GLES20.glEnableVertexAttribArray(shader.aTexCoord)
+        }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
     }
 }
 
 object MeshPrimitives {
+    @Volatile var isReady: Boolean = false
+        private set
     lateinit var cube: MeshBuffer
     lateinit var frontFaceQuad: MeshBuffer
     lateinit var flatQuad: MeshBuffer
@@ -57,6 +62,7 @@ object MeshPrimitives {
         gableRoof = buildGableRoof()
         rampWedge = buildRampWedge()
         sphereLow = buildSphere(10, 7)
+        isReady = true
     }
 
     private fun MutableList<Float>.vert(

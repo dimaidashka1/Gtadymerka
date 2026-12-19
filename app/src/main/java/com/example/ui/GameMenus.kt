@@ -115,7 +115,7 @@ fun TitleScreenOverlay(
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
-                        text = "3.0 КМ² • 1-ША ОСОБА • NPC • 6★",
+                        text = "12 КМ² • BMX СТАНТ • ЗАЧЕП • 6★",
                         color = DeepNight,
                         style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontSize = 12.sp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -385,6 +385,7 @@ fun GarageOverlay(
     var selectedPaint by remember { mutableStateOf(paintColors.first()) }
 
     val availableCars = listOf(
+        VehicleType.BICYCLE,
         VehicleType.CLASSIC,
         VehicleType.SCOOTER,
         VehicleType.MINIBUS,

@@ -2,6 +2,10 @@ package com.example
 
 import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.util.Log
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -36,7 +40,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        hideSystemBars()
 
         soundEngine = SoundEngine()
         simulation = GameSimulation(soundEngine)
@@ -49,6 +52,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        window.decorView.post {
+            hideSystemBars()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -57,27 +63,43 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } catch (t: Throwable) {
+            Log.w("MainActivity", "hideSystemBars skipped", t)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        hideSystemBars()
-        glView?.onResume()
+        window.decorView.post { hideSystemBars() }
+        try {
+            glView?.onResume()
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "glView.onResume failed", t)
+        }
     }
 
     override fun onPause() {
         simulation.resetInput()
-        glView?.onPause()
+        try {
+            glView?.onPause()
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "glView.onPause failed", t)
+        }
         super.onPause()
     }
 
     override fun onDestroy() {
-        soundEngine.release()
+        try {
+            soundEngine.release()
+        } catch (t: Throwable) {
+            Log.w("MainActivity", "soundEngine.release failed", t)
+        }
         super.onDestroy()
     }
 }
@@ -112,14 +134,16 @@ private fun DymerkaGameRoot(
             factory = { ctx ->
                 GLSurfaceView(ctx).apply {
                     setEGLContextClientVersion(2)
-                    setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+                    setEGLConfigChooser(SafeEglConfigChooser())
                     preserveEGLContextOnPause = true
                     setRenderer(
                         DymerkaRenderer(
                             context = ctx,
                             sim = sim,
                             onHudUpdate = { snapshot ->
-                                post { hud = snapshot }
+                                if (isAttachedToWindow) {
+                                    post { hud = snapshot }
+                                }
                             },
                         ),
                     )
@@ -241,5 +265,57 @@ private fun DymerkaGameRoot(
                 },
             )
         }
+    }
+}
+
+private class SafeEglConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val candidates = arrayOf(
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE,
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE,
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 5,
+                EGL10.EGL_GREEN_SIZE, 6,
+                EGL10.EGL_BLUE_SIZE, 5,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE,
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_NONE,
+            ),
+        )
+        val numConfigs = IntArray(1)
+        for (spec in candidates) {
+            if (egl.eglChooseConfig(display, spec, null, 0, numConfigs) && numConfigs[0] > 0) {
+                val configs = arrayOfNulls<EGLConfig>(numConfigs[0])
+                if (egl.eglChooseConfig(display, spec, configs, numConfigs[0], numConfigs)) {
+                    val chosen = configs.firstOrNull { it != null }
+                    if (chosen != null) return chosen
+                }
+            }
+        }
+        val allCount = IntArray(1)
+        egl.eglGetConfigs(display, null, 0, allCount)
+        val fallbackConfigs = arrayOfNulls<EGLConfig>(allCount[0].coerceAtLeast(1))
+        egl.eglGetConfigs(display, fallbackConfigs, fallbackConfigs.size, allCount)
+        return fallbackConfigs.firstOrNull { it != null }
+            ?: throw IllegalStateException("No EGL configs available on this device")
     }
 }

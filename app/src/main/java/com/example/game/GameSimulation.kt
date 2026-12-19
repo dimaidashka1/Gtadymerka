@@ -12,9 +12,9 @@ import kotlin.math.sin
 class GameSimulation(private val sound: SoundEngine) {
     private val lock = Any()
 
-    var phase: GamePhase = GamePhase.TITLE
-    var timeOfDay: TimeOfDay = TimeOfDay.SUNSET
-    var cameraMode: CameraMode = CameraMode.FIRST_PERSON
+    @Volatile var phase: GamePhase = GamePhase.TITLE
+    @Volatile var timeOfDay: TimeOfDay = TimeOfDay.SUNSET
+    @Volatile var cameraMode: CameraMode = CameraMode.FIRST_PERSON
 
     val heroes: List<HeroState> = listOf(
         HeroState(
@@ -37,7 +37,7 @@ class GameSimulation(private val sound: SoundEngine) {
         ),
     )
 
-    var activeHeroId: Int = 0
+    @Volatile var activeHeroId: Int = 0
     val vehicles: MutableList<VehicleState> = DymerkaWorldData.createInitialVehicles()
     val npcs: MutableList<NpcPedestrian> = DymerkaWorldData.createInitialNpcs()
     val coins: MutableList<CoinProp> = DymerkaWorldData.createInitialCoins()
@@ -45,20 +45,27 @@ class GameSimulation(private val sound: SoundEngine) {
 
     var cash: Int = 500
     var score: Int = 0
-    var wantedStars: Int = 0
+    @Volatile var wantedStars: Int = 0
     private var wantedCooldown: Float = 0f
     private var wantedMaxCooldown: Float = 22f
     private var peakWantedReached: Int = 0
     private var sirenTimer: Float = 0f
     private var bumpCooldown: Float = 0f
     private var gasCooldown: Float = 0f
+    private var trainBonusTimer: Float = 0f
+    private var trainBonusCash: Int = 0
+    private var trainSurfTotalTime: Float = 0f
+    private var trainAlertTriggered: Boolean = false
+    private var wheelieBonusTimer: Float = 0f
+    private var wheelieComboCash: Int = 0
+    private var lastPunchHitTimer: Float = 0f
 
-    var activeMission: ActiveMission? = null
+    @Volatile var activeMission: ActiveMission? = null
     var showGarage: Boolean = false
         private set
     var speedUpgradeLevel: Int = 1
     var nitroUpgradeLevel: Int = 1
-    val unlockedVehicles: MutableSet<VehicleType> = mutableSetOf(VehicleType.CLASSIC)
+    val unlockedVehicles: MutableSet<VehicleType> = mutableSetOf(VehicleType.CLASSIC, VehicleType.BICYCLE)
 
     var bannerText: String? = null
     var bannerColorHex: Long = 0xFFFFB800L
@@ -67,19 +74,19 @@ class GameSimulation(private val sound: SoundEngine) {
     val input = ControlInput()
 
     // Smooth camera state (yaw = 180 looks North towards -Z)
-    var camX = 0f
-    var camY = 12f
-    var camZ = 28f
-    var camLookX = 0f
-    var camLookY = 2f
-    var camLookZ = 0f
-    var lookYaw = 180f
+    @Volatile var camX = 0f
+    @Volatile var camY = 12f
+    @Volatile var camZ = 28f
+    @Volatile var camLookX = 0f
+    @Volatile var camLookY = 2f
+    @Volatile var camLookZ = 0f
+    @Volatile var lookYaw = 180f
     var lookPitch = 2f
     var thirdPersonYawOffset = 0f
     var thirdPersonPitch = 16f
-    var worldTime = 0f
+    @Volatile var worldTime = 0f
 
-    var trainX = -180f
+    @Volatile var trainX = -32f
 
     private var nextVehicleId = 40
     private var nextMissionIndex = 0
@@ -87,11 +94,7 @@ class GameSimulation(private val sound: SoundEngine) {
     val activeHero: HeroState get() = heroes[activeHeroId]
     val buddyHero: HeroState get() = heroes[1 - activeHeroId]
 
-    private val gasPads = listOf(
-        DymerkaWorldData.GAS_PAD_X to DymerkaWorldData.GAS_PAD_Z,
-        360f to 21f,
-        -360f to -21f,
-    )
+    private val gasPads = DymerkaWorldData.gasPads
 
     fun activeVehicle(): VehicleState? {
         val vid = activeHero.inVehicleId ?: return null
@@ -103,10 +106,13 @@ class GameSimulation(private val sound: SoundEngine) {
         input.moveY = 0f
         input.sprint = false
         input.jumpPressed = false
+        input.punchPressed = false
+        input.trainGrabPressed = false
         input.throttle = 0f
         input.brake = 0f
         input.steer = 0f
         input.nitro = false
+        input.wheelieHeld = false
         input.handbrake = false
         input.hornPressed = false
         input.cameraYawDelta = 0f
@@ -117,7 +123,7 @@ class GameSimulation(private val sound: SoundEngine) {
         phase = GamePhase.PLAYING
         lookYaw = activeHero.yaw
         lookPitch = 2f
-        showBanner("Велика Димерка 3.0 км² • ${cameraMode.labelUk} особа", 0xFFFFB800L, 2.8f)
+        showBanner("Велика Димерка 12 км² • BMX • ЗАЧЕП • 6★", 0xFFFFB800L, 2.8f)
     }
 
     fun toggleCameraMode() = synchronized(lock) {
@@ -147,6 +153,7 @@ class GameSimulation(private val sound: SoundEngine) {
 
     fun returnToTitle() = synchronized(lock) {
         resetInput()
+        activeHero.attachedToTrain = false
         showGarage = false
         phase = GamePhase.TITLE
     }
@@ -288,6 +295,7 @@ class GameSimulation(private val sound: SoundEngine) {
         }
 
         val nearest = findNearestVehicle(7.5f) ?: return@synchronized
+        activeHero.attachedToTrain = false
         nearest.isTrafficAi = false
         nearest.isChaseSpawn = false
         activeHero.inVehicleId = nearest.id
@@ -295,6 +303,8 @@ class GameSimulation(private val sound: SoundEngine) {
         activeHero.z = nearest.z
         activeHero.y = nearest.y
         buddyHero.inVehicleId = nearest.id
+        wheelieComboCash = 0
+        wheelieBonusTimer = 0f
         thirdPersonYawOffset = 0f
         resetInput()
         sound.playEnterCar()
@@ -423,8 +433,11 @@ class GameSimulation(private val sound: SoundEngine) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
 
-        trainX += dt * 13f
-        if (trainX > 780f) trainX = -780f
+        // Train crosses the entire 12 km² map and slows gently near Central Station for easy grabbing!
+        val nearStation = trainX > -72f && trainX < 38f
+        val trainSpeed = if (nearStation) 7.5f else 15.5f
+        trainX += dt * trainSpeed
+        if (trainX > 1680f) trainX = -1680f
 
         if (phase == GamePhase.TITLE) {
             updateTitleCamera()
@@ -442,6 +455,10 @@ class GameSimulation(private val sound: SoundEngine) {
         }
         if (bumpCooldown > 0f) bumpCooldown -= dt
         if (gasCooldown > 0f) gasCooldown -= dt
+        if (lastPunchHitTimer > 0f) lastPunchHitTimer -= dt
+        if (activeHero.punchTimer > 0f) {
+            activeHero.punchTimer = (activeHero.punchTimer - dt).coerceAtLeast(0f)
+        }
 
         // Apply intuitive camera look-drag globally (Right drag = look right, Up drag = look up)
         if (abs(input.cameraYawDelta) > 0.001f || abs(input.cameraPitchDelta) > 0.001f) {
@@ -465,7 +482,7 @@ class GameSimulation(private val sound: SoundEngine) {
             spawnBurst(pos.first, 1.8f, pos.second, Color.rgb(255, 224, 62), 6)
             // Nearby NPCs react to the horn!
             for (npc in npcs) {
-                if (hypot(npc.x - pos.first, npc.z - pos.second) < 16f) {
+                if (npc.knockdownTimer <= 0f && hypot(npc.x - pos.first, npc.z - pos.second) < 16f) {
                     npc.panicTimer = 3.5f
                 }
             }
@@ -483,7 +500,15 @@ class GameSimulation(private val sound: SoundEngine) {
             buddyHero.z = currentVeh.z
             buddyHero.yaw = currentVeh.yaw
         } else {
-            updateActiveHeroOnFoot(dt)
+            if (input.trainGrabPressed) {
+                input.trainGrabPressed = false
+                toggleTrainGrab()
+            }
+            if (activeHero.attachedToTrain) {
+                updateTrainSurfing(dt)
+            } else {
+                updateActiveHeroOnFoot(dt)
+            }
             updateBuddyHeroOnFoot(dt)
         }
 
@@ -499,6 +524,8 @@ class GameSimulation(private val sound: SoundEngine) {
         input.cameraYawDelta = 0f
         input.cameraPitchDelta = 0f
         input.jumpPressed = false
+        input.punchPressed = false
+        input.trainGrabPressed = false
     }
 
     private fun updateTitleCamera() {
@@ -551,6 +578,10 @@ class GameSimulation(private val sound: SoundEngine) {
             if (cameraMode == CameraMode.FIRST_PERSON) h.yaw = lookYaw
         }
 
+        if (input.punchPressed && activeHero.punchTimer <= 0.08f) {
+            performPunch()
+        }
+
         if (input.jumpPressed && h.grounded) {
             h.vy = 8.8f
             h.grounded = false
@@ -568,6 +599,169 @@ class GameSimulation(private val sound: SoundEngine) {
         val lim = DymerkaWorldData.WORLD_HALF - 10f
         h.x = h.x.coerceIn(-lim, lim)
         h.z = h.z.coerceIn(-lim, lim)
+    }
+
+    private fun performPunch() {
+        val h = activeHero
+        h.punchTimer = 0.28f
+        h.punchHand = 1 - h.punchHand
+        sound.playPunch()
+
+        val yawRad = Math.toRadians(h.yaw.toDouble()).toFloat()
+        val fx = sin(yawRad)
+        val fz = cos(yawRad)
+
+        val target = npcs
+            .filter { it.knockdownTimer <= 0f }
+            .map { it to hypot(it.x - h.x, it.z - h.z) }
+            .filter { (npc, dist) ->
+                if (dist > 3.9f) return@filter false
+                if (dist < 1.9f) return@filter true
+                val dot = ((npc.x - h.x) / dist) * fx + ((npc.z - h.z) / dist) * fz
+                dot > 0.25f
+            }
+            .minByOrNull { it.second }
+            ?.first
+
+        if (target != null) {
+            val dx = target.x - h.x
+            val dz = target.z - h.z
+            val d = hypot(dx, dz).coerceAtLeast(0.1f)
+            val pushX = (dx / d) * 1.45f
+            val pushZ = (dz / d) * 1.45f
+            if (!collidesWorld(target.x + pushX, target.z, 0.45f)) target.x += pushX
+            if (!collidesWorld(target.x, target.z + pushZ, 0.45f)) target.z += pushZ
+
+            target.hitFlash = 0.18f
+            target.hp -= 1
+            target.hopY = 0.45f
+            lastPunchHitTimer = 0.5f
+            spawnBurst(target.x, 1.35f, target.z, Color.rgb(255, 214, 72), 8)
+
+            if (target.hp <= 0) {
+                target.knockdownTimer = 4.6f
+                target.knockedYaw = h.yaw
+                target.panicTimer = 0f
+                val bonus = 30 + (Math.random() * 35).toInt()
+                if (!target.droppedCash) {
+                    target.droppedCash = true
+                    cash += bonus
+                    score += bonus
+                    sound.playCoin()
+                    showBanner("НОКАУТ! +$bonus ₴", 0xFFFFB800L, 1.8f)
+                } else {
+                    showBanner("ЗБИВ ПЕРЕХОЖОГО!", 0xFFFF4757L, 1.5f)
+                }
+                if (wantedStars < 2 || bumpCooldown <= 0f) {
+                    raiseWantedStar("Бійка з перехожим!")
+                    bumpCooldown = 3.2f
+                }
+            } else {
+                target.panicTimer = 4.0f
+                spawnBurst(target.x, 1.5f, target.z, Color.WHITE, 5)
+                if (wantedStars == 0 && bumpCooldown <= 0f) {
+                    raiseWantedStar("Напад на перехожого!")
+                    bumpCooldown = 3.5f
+                }
+            }
+        } else {
+            // Subtle air whiff spark
+            spawnBurst(h.x + fx * 1.1f, h.y + 1.4f, h.z + fz * 1.1f, Color.rgb(220, 228, 240), 2)
+        }
+    }
+
+    private fun isNearTrain(): Boolean {
+        val h = activeHero
+        if (h.inVehicleId != null || h.attachedToTrain) return false
+        val withinX = h.x >= trainX - DymerkaWorldData.TRAIN_LENGTH_BACK - 3f &&
+            h.x <= trainX + DymerkaWorldData.TRAIN_LENGTH_FRONT + 3f
+        val withinZ = abs(h.z - DymerkaWorldData.RAIL_Z) < 6.4f
+        return withinX && withinZ
+    }
+
+    fun toggleTrainGrab() = synchronized(lock) {
+        val h = activeHero
+        if (h.attachedToTrain) {
+            // Jump safely off train side
+            h.attachedToTrain = false
+            h.onTrainRoof = false
+            h.z = DymerkaWorldData.RAIL_Z + (if (h.trainSideZ < 0f) -4.2f else 4.2f)
+            h.y = 1.6f
+            h.vy = 5.4f
+            h.grounded = false
+            if (trainBonusCash > 0) {
+                showBanner("Зіскочив! Бонус зачепу: +$trainBonusCash ₴", 0xFF22E58BL, 2.2f)
+            } else {
+                showBanner("Зіскочив з електрички!", 0xFF29A8FFL, 1.6f)
+            }
+            trainBonusCash = 0
+            trainSurfTotalTime = 0f
+            trainAlertTriggered = false
+            sound.playJump()
+            return@synchronized
+        }
+        if (isNearTrain()) {
+            h.attachedToTrain = true
+            h.onTrainRoof = false
+            h.grounded = true
+            h.vy = 0f
+            h.trainOffsetX = (h.x - trainX).coerceIn(-52f, 5.2f)
+            h.trainSideZ = if (h.z < DymerkaWorldData.RAIL_Z) -1.95f else 1.95f
+            h.yaw = 90f
+            lookYaw = 90f
+            trainBonusCash = 0
+            trainBonusTimer = 0f
+            trainSurfTotalTime = 0f
+            trainAlertTriggered = false
+            sound.playTrainGrab()
+            spawnBurst(h.x, 1.4f, h.z, Color.rgb(42, 198, 255), 8)
+            showBanner("ЗАЧЕП! Вгору — на дах, Вліво/Вправо — по вагонах", 0xFF22E58BL, 2.8f)
+        }
+    }
+
+    private fun updateTrainSurfing(dt: Float) {
+        val h = activeHero
+        // Move along train cars with joystick horizontal axis
+        if (abs(input.moveX) > 0.15f) {
+            h.trainOffsetX = (h.trainOffsetX + input.moveX * 8.5f * dt).coerceIn(-52.5f, 5.5f)
+        }
+        // Hop up onto the roof or back down to the side rail
+        if (input.moveY > 0.65f && !h.onTrainRoof) {
+            h.onTrainRoof = true
+            sound.playJump()
+            showBanner("На даху електрички!", 0xFFFFB800L, 1.6f)
+        } else if (input.moveY < -0.65f && h.onTrainRoof) {
+            h.onTrainRoof = false
+            sound.playTrainGrab()
+        }
+
+        if (input.jumpPressed) {
+            toggleTrainGrab()
+            return
+        }
+
+        h.x = trainX + h.trainOffsetX
+        h.z = DymerkaWorldData.RAIL_Z + (if (h.onTrainRoof) 0f else h.trainSideZ)
+        h.y = if (h.onTrainRoof) 3.72f else 1.05f
+        h.yaw = 90f
+        h.speed = 15.5f
+        h.walkPhase += dt * 4f
+
+        // Award continuous adrenaline bonus cash for train surfing!
+        trainBonusTimer += dt
+        trainSurfTotalTime += dt
+        if (trainBonusTimer >= 1.2f) {
+            trainBonusTimer = 0f
+            cash += 20
+            score += 25
+            trainBonusCash += 20
+            sound.playCoin()
+            spawnBurst(h.x, h.y + 0.5f, h.z, Color.rgb(255, 204, 42), 4)
+        }
+        if (trainSurfTotalTime > 4.5f && !trainAlertTriggered && wantedStars == 0) {
+            trainAlertTriggered = true
+            raiseWantedStar("Зачеп на електричці!")
+        }
     }
 
     private fun updateBuddyHeroOnFoot(dt: Float) {
@@ -703,17 +897,63 @@ class GameSimulation(private val sound: SoundEngine) {
             }
         }
 
+        val isTwoWheeler = v.type == VehicleType.BICYCLE || v.type == VehicleType.SCOOTER
+        if (isTwoWheeler && input.jumpPressed && v.grounded) {
+            v.vy = 7.4f
+            v.grounded = false
+            v.airTime = 0f
+            sound.playJump()
+        }
+
+        // Wheelie / Стантік mechanic on Bicycle & Scooter!
+        val wantsWheelie = isTwoWheeler && input.wheelieHeld
+        val targetWheelie = when {
+            wantsWheelie && abs(v.speed) > 2.2f -> if (boosting) 42f else 36f
+            wantsWheelie -> 14f
+            else -> 0f
+        }
+        v.wheelieAngle += (targetWheelie - v.wheelieAngle) * (dt * 7.5f).coerceAtMost(1f)
+        if (v.wheelieAngle > 18f && v.grounded && abs(v.speed) > 3f) {
+            v.wheelieTime += dt
+            wheelieBonusTimer += dt
+            score += 1
+            if (v.driftSmokeTimer <= 0f) {
+                spawnDriftSmoke(v)
+                v.driftSmokeTimer = 0.085f
+            }
+            if (wheelieBonusTimer >= 1.4f) {
+                wheelieBonusTimer = 0f
+                val reward = if (v.type == VehicleType.BICYCLE) 45 else 35
+                cash += reward
+                score += reward
+                wheelieComboCash += reward
+                sound.playWheelie()
+                spawnBurst(v.x, v.y + 0.4f, v.z, Color.rgb(255, 214, 42), 6)
+                showBanner("СТАНТ НА ЗАДНЬОМУ! +$reward ₴", 0xFFFFB800L, 1.5f)
+            }
+        } else {
+            if (v.wheelieTime > 1.0f && wheelieComboCash > 0) {
+                wheelieComboCash = 0
+            }
+            v.wheelieTime = 0f
+            wheelieBonusTimer = 0f
+        }
+
         if (!v.grounded || v.y > rampH + 0.05f) {
             v.vy -= 18.5f * dt
             v.y += v.vy * dt
             v.airTime += dt
-            v.pitch = (v.vy * 1.4f).coerceIn(-16f, 22f)
+            v.pitch = (v.vy * 1.4f - v.wheelieAngle).coerceIn(-46f, 22f)
             if (v.y <= rampH) {
-                if (v.airTime > 0.45f) {
-                    val bonus = (v.airTime * 120f).toInt()
+                if (v.airTime > 0.42f) {
+                    val bonus = (v.airTime * (if (v.type == VehicleType.BICYCLE) 160f else 120f)).toInt()
                     cash += bonus
                     score += bonus
-                    showBanner("СУПЕР СТРИБОК! +$bonus ₴", 0xFFFFB800L, 2.2f)
+                    showBanner(
+                        if (v.type == VehicleType.BICYCLE) "BMX СУПЕР СТРИБОК! +$bonus ₴" else "СУПЕР СТРИБОК! +$bonus ₴",
+                        0xFFFFB800L,
+                        2.2f,
+                    )
                     sound.playCoin()
                     spawnBurst(v.x, 0.8f, v.z, Color.rgb(255, 204, 42), 12)
                 }
@@ -721,11 +961,12 @@ class GameSimulation(private val sound: SoundEngine) {
                 v.vy = 0f
                 v.grounded = true
                 v.airTime = 0f
-                v.pitch = 0f
+                v.pitch = -v.wheelieAngle
             }
         } else {
             v.y = rampH
-            v.pitch = if (onRamp) 14f else 0f
+            // Negative pitch raises the front (+Z) nose upward for authentic wheelie tilt!
+            v.pitch = (if (onRamp) -14f else 0f) - v.wheelieAngle
         }
 
         v.wheelSpin += v.speed * dt * 160f
@@ -770,15 +1011,27 @@ class GameSimulation(private val sound: SoundEngine) {
         val speedAbs = abs(driving?.speed ?: 0f)
 
         for (npc in npcs) {
+            if (npc.hitFlash > 0f) npc.hitFlash = (npc.hitFlash - dt).coerceAtLeast(0f)
+
             // Only full physics for NPCs within 260m for ultra-high FPS
             val dxP = npc.x - pos.first
             val dzP = npc.z - pos.second
             if (abs(dxP) > 260f || abs(dzP) > 260f) continue
 
+            if (npc.knockdownTimer > 0f) {
+                npc.knockdownTimer -= dt
+                npc.hopY = (npc.hopY - dt * 2.5f).coerceAtLeast(0f)
+                if (npc.knockdownTimer <= 0f) {
+                    npc.hp = 3
+                    npc.panicTimer = 5.5f
+                    npc.droppedCash = false
+                }
+                continue
+            }
+
             val distP = hypot(dxP, dzP)
             if (npc.panicTimer > 0f) {
                 npc.panicTimer -= dt
-                // Sprint away from player
                 val len = distP.coerceAtLeast(0.1f)
                 val sx = (dxP / len) * 6.2f
                 val sz = (dzP / len) * 6.2f
@@ -802,13 +1055,15 @@ class GameSimulation(private val sound: SoundEngine) {
                 npc.hopY = 0f
             }
 
-            // Friendly arcade reaction if player car bumps near an NPC -> scatter + wanted star!
-            if (driving != null && distP < 2.2f && speedAbs > 6f && npc.panicTimer <= 0.1f) {
-                npc.panicTimer = 4.5f
+            // Friendly arcade reaction if player car bumps near an NPC -> knockdown + wanted star!
+            if (driving != null && distP < 2.3f && speedAbs > 6f && npc.knockdownTimer <= 0f) {
+                npc.knockdownTimer = 3.8f
+                npc.knockedYaw = driving.yaw
                 npc.hopY = 0.8f
-                spawnBurst(npc.x, 1.2f, npc.z, Color.rgb(255, 224, 92), 6)
+                spawnBurst(npc.x, 1.2f, npc.z, Color.rgb(255, 224, 92), 8)
+                sound.playPunch()
                 if (bumpCooldown <= 0f) {
-                    raiseWantedStar("Лякаєш перехожих!")
+                    raiseWantedStar("Наїзд на перехожого!")
                     bumpCooldown = 2.8f
                 }
             }
@@ -988,22 +1243,25 @@ class GameSimulation(private val sound: SoundEngine) {
         if (cameraMode == CameraMode.FIRST_PERSON) {
             val pRad = Math.toRadians(lookPitch.toDouble()).toFloat()
             if (veh != null) {
-                // Inside car cockpit looking straight over the hood
+                val isBike = veh.type == VehicleType.BICYCLE || veh.type == VehicleType.SCOOTER
                 val vRad = Math.toRadians(veh.yaw.toDouble()).toFloat()
-                val eyeHeight = veh.y + 0.42f + veh.type.bodyHeight + veh.type.cabinHeight * 0.62f
-                camX = veh.x + sin(vRad) * 0.25f
+                val eyeHeight = if (isBike) {
+                    veh.y + 1.92f + (veh.wheelieAngle / 42f) * 0.25f
+                } else {
+                    veh.y + 0.42f + veh.type.bodyHeight + veh.type.cabinHeight * 0.62f
+                }
+                camX = veh.x + sin(vRad) * (if (isBike) 0.1f else 0.25f)
                 camY = eyeHeight
-                camZ = veh.z + cos(vRad) * 0.25f
+                camZ = veh.z + cos(vRad) * (if (isBike) 0.1f else 0.25f)
 
-                // Allow looking gently around cockpit + forward with vehicle yaw
                 val totalYaw = Math.toRadians((veh.yaw + thirdPersonYawOffset).toDouble()).toFloat()
-                // Smoothly recenter horizontal glance inside car when driving
                 if (abs(veh.speed) > 2f) {
                     thirdPersonYawOffset *= (1f - dt * 2.5f).coerceAtLeast(0f)
                 }
-                val cosP = cos(pRad)
+                val vehPitchRad = Math.toRadians((lookPitch + veh.wheelieAngle * 0.36f).coerceIn(-42f, 58f).toDouble()).toFloat()
+                val cosP = cos(vehPitchRad)
                 camLookX = camX + sin(totalYaw) * cosP * 20f
-                camLookY = camY + sin(pRad) * 20f
+                camLookY = camY + sin(vehPitchRad) * 20f
                 camLookZ = camZ + cos(totalYaw) * cosP * 20f
             } else {
                 // On-foot true 1st-person eye camera with gentle walk bob
@@ -1186,8 +1444,9 @@ class GameSimulation(private val sound: SoundEngine) {
                 }
             }
             val m = activeMission
-            if (m?.currentTarget != null) {
-                add(RadarBlip(m.currentTarget!!.x, m.currentTarget!!.z, BlipKind.MISSION, Color.rgb(255, 184, 0)))
+            val target = m?.currentTarget
+            if (target != null) {
+                add(RadarBlip(target.x, target.z, BlipKind.MISSION, Color.rgb(255, 184, 0)))
             } else {
                 for (ms in DymerkaWorldData.missionStarts) {
                     add(RadarBlip(ms.x, ms.z, BlipKind.MISSION_START, Color.rgb(255, 184, 0)))
@@ -1196,6 +1455,9 @@ class GameSimulation(private val sound: SoundEngine) {
         }
 
         val camFwdYaw = Math.toDegrees(atan2((camLookX - camX).toDouble(), (camLookZ - camZ).toDouble())).toFloat()
+        val npcInPunchRange = v == null && !activeHero.attachedToTrain && npcs.any {
+            it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f
+        }
 
         GameHudState(
             phase = phase,
@@ -1208,11 +1470,18 @@ class GameSimulation(private val sound: SoundEngine) {
             score = score,
             wantedStars = wantedStars,
             wantedCooldownProgress = if (wantedStars > 0) (wantedCooldown / wantedMaxCooldown).coerceIn(0f, 1f) else 0f,
-            speedKmh = ((abs(v?.speed ?: 0f) * 3.8f).toInt()),
+            speedKmh = ((abs(v?.speed ?: (if (activeHero.attachedToTrain) 15.5f else 0f)) * 3.8f).toInt()),
             nitroPercent = (v?.nitro ?: 100f) / 100f,
             inVehicle = v != null,
+            isBicycleOrScooter = v != null && (v.type == VehicleType.BICYCLE || v.type == VehicleType.SCOOTER),
+            isWheelieActive = v != null && v.wheelieAngle > 16f,
+            wheelieComboCash = wheelieComboCash,
+            canGrabTrain = isNearTrain(),
+            isOnTrain = activeHero.attachedToTrain,
+            trainBonusCash = trainBonusCash,
+            nearbyNpcInPunchRange = npcInPunchRange,
             currentVehicleName = v?.type?.displayName ?: "",
-            canEnterVehicle = nearestVeh != null,
+            canEnterVehicle = nearestVeh != null && !activeHero.attachedToTrain,
             nearbyVehicleName = nearestVeh?.type?.displayName ?: "",
             nearestLandmark = landmark,
             districtLabel = DymerkaWorldData.districtName(pos.first, pos.second),

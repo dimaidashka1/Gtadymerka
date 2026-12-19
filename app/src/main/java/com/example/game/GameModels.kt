@@ -29,6 +29,7 @@ enum class VehicleType(
     val price: Int,
 ) {
     CLASSIC("Класика ВАЗ", 28f, 17f, 2.5f, 1.05f, 2.2f, 0.7f, 0.6f, 0),
+    BICYCLE("BMX Велик", 22f, 18f, 3.65f, 0.36f, 1.08f, 0.42f, 0.25f, 0),
     MINIBUS("Маршрутка", 24f, 13f, 2.0f, 1.25f, 3.2f, 1.05f, 1.15f, 500),
     SPORT("Спорткар", 40f, 26f, 2.95f, 1.1f, 2.35f, 0.58f, 0.48f, 1200),
     SUV("Позашляховик", 30f, 18f, 2.25f, 1.22f, 2.55f, 0.85f, 0.72f, 800),
@@ -104,6 +105,11 @@ data class NpcPedestrian(
     var dir: Float = 1f,
     var panicTimer: Float = 0f,
     var hopY: Float = 0f,
+    var hp: Int = 3,
+    var knockdownTimer: Float = 0f,
+    var knockedYaw: Float = 0f,
+    var hitFlash: Float = 0f,
+    var droppedCash: Boolean = false,
 )
 
 data class HeroState(
@@ -123,6 +129,12 @@ data class HeroState(
     var walkPhase: Float = 0f,
     var inVehicleId: Int? = null,
     var grounded: Boolean = true,
+    var punchTimer: Float = 0f,
+    var punchHand: Int = 0,
+    var attachedToTrain: Boolean = false,
+    var trainOffsetX: Float = 0f,
+    var trainSideZ: Float = -1.9f,
+    var onTrainRoof: Boolean = false,
 )
 
 data class VehicleState(
@@ -148,6 +160,8 @@ data class VehicleState(
     var sirenPhase: Float = 0f,
     var airTime: Float = 0f,
     var health: Float = 100f,
+    var wheelieAngle: Float = 0f,
+    var wheelieTime: Float = 0f,
 )
 
 data class Building(
@@ -243,18 +257,21 @@ data class WorldLandmark(
 )
 
 data class ControlInput(
-    var moveX: Float = 0f,
-    var moveY: Float = 0f,
-    var sprint: Boolean = false,
-    var jumpPressed: Boolean = false,
-    var throttle: Float = 0f,
-    var brake: Float = 0f,
-    var steer: Float = 0f,
-    var nitro: Boolean = false,
-    var handbrake: Boolean = false,
-    var hornPressed: Boolean = false,
-    var cameraYawDelta: Float = 0f,
-    var cameraPitchDelta: Float = 0f,
+    @Volatile var moveX: Float = 0f,
+    @Volatile var moveY: Float = 0f,
+    @Volatile var sprint: Boolean = false,
+    @Volatile var jumpPressed: Boolean = false,
+    @Volatile var punchPressed: Boolean = false,
+    @Volatile var trainGrabPressed: Boolean = false,
+    @Volatile var throttle: Float = 0f,
+    @Volatile var brake: Float = 0f,
+    @Volatile var steer: Float = 0f,
+    @Volatile var nitro: Boolean = false,
+    @Volatile var wheelieHeld: Boolean = false,
+    @Volatile var handbrake: Boolean = false,
+    @Volatile var hornPressed: Boolean = false,
+    @Volatile var cameraYawDelta: Float = 0f,
+    @Volatile var cameraPitchDelta: Float = 0f,
 )
 
 data class RadarBlip(
@@ -282,18 +299,25 @@ data class GameHudState(
     val activeHeroId: Int = 0,
     val hero1Name: String = "Артем",
     val hero2Name: String = "Макс",
-    val cash: Int = 350,
+    val cash: Int = 500,
     val score: Int = 0,
     val wantedStars: Int = 0,
     val wantedCooldownProgress: Float = 0f,
     val speedKmh: Int = 0,
     val nitroPercent: Float = 1f,
     val inVehicle: Boolean = false,
+    val isBicycleOrScooter: Boolean = false,
+    val isWheelieActive: Boolean = false,
+    val wheelieComboCash: Int = 0,
+    val canGrabTrain: Boolean = false,
+    val isOnTrain: Boolean = false,
+    val trainBonusCash: Int = 0,
+    val nearbyNpcInPunchRange: Boolean = false,
     val currentVehicleName: String = "",
     val canEnterVehicle: Boolean = false,
     val nearbyVehicleName: String = "",
     val nearestLandmark: String = "Центральна площа",
-    val districtLabel: String = "Центр • 3.0 км²",
+    val districtLabel: String = "Центр • 12 км²",
     val activeMissionTitle: String? = null,
     val activeMissionStep: String? = null,
     val activeMissionTimeLeft: Int = 0,
@@ -305,7 +329,7 @@ data class GameHudState(
     val showGarage: Boolean = false,
     val speedUpgradeLevel: Int = 1,
     val nitroUpgradeLevel: Int = 1,
-    val unlockedVehicles: Set<VehicleType> = setOf(VehicleType.CLASSIC),
+    val unlockedVehicles: Set<VehicleType> = setOf(VehicleType.CLASSIC, VehicleType.BICYCLE),
     val playerX: Float = 0f,
     val playerZ: Float = 0f,
     val playerYaw: Float = 0f,

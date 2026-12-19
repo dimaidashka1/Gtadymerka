@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.util.Log
 import com.example.game.Building
 import com.example.game.BuildingKind
 import com.example.game.CameraMode
@@ -49,19 +50,29 @@ class DymerkaRenderer(
     private var camFwdZ = -1f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        shader.init()
-        MeshPrimitives.init()
-        textures.init()
-        lastFrameNanos = System.nanoTime()
+        try {
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            shader.init()
+            MeshPrimitives.init()
+            textures.init()
+            lastFrameNanos = System.nanoTime()
+        } catch (t: Throwable) {
+            Log.e("DymerkaRenderer", "onSurfaceCreated failed", t)
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES20.glViewport(0, 0, width, height)
-        val aspect = width.toFloat() / height.coerceAtLeast(1).toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 62f, aspect, 0.35f, 380f)
+        try {
+            val safeW = width.coerceAtLeast(1)
+            val safeH = height.coerceAtLeast(1)
+            GLES20.glViewport(0, 0, safeW, safeH)
+            val aspect = safeW.toFloat() / safeH.toFloat()
+            Matrix.perspectiveM(projMatrix, 0, 62f, aspect, 0.35f, 650f)
+        } catch (t: Throwable) {
+            Log.e("DymerkaRenderer", "onSurfaceChanged failed", t)
+        }
     }
 
     private fun isVisible(x: Float, z: Float, maxDist: Float, pad: Float = 18f): Boolean {
@@ -79,101 +90,113 @@ class DymerkaRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val now = System.nanoTime()
-        val dt = ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-        lastFrameNanos = now
+        try {
+            val now = System.nanoTime()
+            val dt = ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastFrameNanos = now
 
-        sim.step(dt)
-        hudTimer += dt
-        if (hudTimer >= 0.06f) {
-            hudTimer = 0f
-            onHudUpdate(sim.buildHudSnapshot())
-        }
-
-        // Update cached camera forward vector for fast culling
-        val fdx = sim.camLookX - sim.camX
-        val fdz = sim.camLookZ - sim.camZ
-        val flen = hypot(fdx, fdz).coerceAtLeast(0.001f)
-        camFwdX = fdx / flen
-        camFwdZ = fdz / flen
-
-        val nightFactor = when (sim.timeOfDay) {
-            TimeOfDay.DAY -> 0f
-            TimeOfDay.SUNSET -> 0.22f
-            TimeOfDay.NIGHT -> 1f
-        }
-        val (skyTopR, skyTopG, skyTopB) = when (sim.timeOfDay) {
-            TimeOfDay.SUNSET -> Triple(0.28f, 0.34f, 0.62f)
-            TimeOfDay.DAY -> Triple(0.22f, 0.58f, 0.94f)
-            TimeOfDay.NIGHT -> Triple(0.03f, 0.05f, 0.13f)
-        }
-        val (horR, horG, horB) = when (sim.timeOfDay) {
-            TimeOfDay.SUNSET -> Triple(0.98f, 0.58f, 0.34f)
-            TimeOfDay.DAY -> Triple(0.76f, 0.88f, 0.98f)
-            TimeOfDay.NIGHT -> Triple(0.10f, 0.14f, 0.26f)
-        }
-
-        GLES20.glClearColor(horR, horG, horB, 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-
-        Matrix.setLookAtM(
-            viewMatrix, 0,
-            sim.camX, sim.camY, sim.camZ,
-            sim.camLookX, sim.camLookY, sim.camLookZ,
-            0f, 1f, 0f,
-        )
-        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
-
-        shader.use()
-        GLES20.glUniform3f(shader.uCameraPos, sim.camX, sim.camY, sim.camZ)
-        GLES20.glUniform3f(shader.uFogColor, skyTopR, skyTopG, skyTopB)
-        GLES20.glUniform3f(shader.uFogHorizonColor, horR, horG, horB)
-        GLES20.glUniform1f(shader.uFogStart, 118f)
-        GLES20.glUniform1f(shader.uFogEnd, 245f)
-        GLES20.glUniform1f(shader.uTime, sim.worldTime)
-        GLES20.glUniform1f(shader.uNightFactor, nightFactor)
-
-        when (sim.timeOfDay) {
-            TimeOfDay.SUNSET -> {
-                GLES20.glUniform3f(shader.uLightDir, 0.72f, 0.34f, 0.55f)
-                GLES20.glUniform3f(shader.uSkyAmbient, 0.52f, 0.42f, 0.46f)
-                GLES20.glUniform3f(shader.uGroundAmbient, 0.30f, 0.22f, 0.18f)
-                GLES20.glUniform3f(shader.uLightColor, 1.0f, 0.76f, 0.46f)
+            sim.step(dt)
+            hudTimer += dt
+            if (hudTimer >= 0.06f) {
+                hudTimer = 0f
+                onHudUpdate(sim.buildHudSnapshot())
             }
-            TimeOfDay.DAY -> {
-                GLES20.glUniform3f(shader.uLightDir, 0.45f, 0.85f, 0.35f)
-                GLES20.glUniform3f(shader.uSkyAmbient, 0.58f, 0.64f, 0.74f)
-                GLES20.glUniform3f(shader.uGroundAmbient, 0.36f, 0.36f, 0.32f)
-                GLES20.glUniform3f(shader.uLightColor, 1.0f, 0.96f, 0.88f)
-            }
-            TimeOfDay.NIGHT -> {
-                GLES20.glUniform3f(shader.uLightDir, -0.35f, 0.75f, 0.4f)
-                GLES20.glUniform3f(shader.uSkyAmbient, 0.24f, 0.30f, 0.46f)
-                GLES20.glUniform3f(shader.uGroundAmbient, 0.12f, 0.14f, 0.22f)
-                GLES20.glUniform3f(shader.uLightColor, 0.54f, 0.66f, 0.94f)
-            }
-        }
 
-        drawSkyDome()
-        drawGroundAndRoads()
-        drawWheatFields()
-        drawFootballPitch()
-        drawLakeAndPier()
-        drawRailwayAndTrain()
-        drawBuildings()
-        drawBusStops()
-        drawProps()
-        drawCentralFlags()
-        drawRamps()
-        drawTrees()
-        drawLamps()
-        drawGasPads()
-        drawCoins()
-        drawMissionBeacons()
-        drawNpcs()
-        drawVehicles()
-        drawHeroes()
-        drawParticles()
+            if (shader.programId == 0 || !MeshPrimitives.isReady) {
+                GLES20.glClearColor(0.18f, 0.24f, 0.36f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+                return
+            }
+
+            // Update cached camera forward vector for fast culling
+            val fdx = sim.camLookX - sim.camX
+            val fdz = sim.camLookZ - sim.camZ
+            val flen = hypot(fdx, fdz).coerceAtLeast(0.001f)
+            camFwdX = fdx / flen
+            camFwdZ = fdz / flen
+
+            val tod = sim.timeOfDay
+            val nightFactor = when (tod) {
+                TimeOfDay.DAY -> 0f
+                TimeOfDay.SUNSET -> 0.22f
+                TimeOfDay.NIGHT -> 1f
+            }
+            val (skyTopR, skyTopG, skyTopB) = when (tod) {
+                TimeOfDay.SUNSET -> Triple(0.28f, 0.34f, 0.62f)
+                TimeOfDay.DAY -> Triple(0.22f, 0.58f, 0.94f)
+                TimeOfDay.NIGHT -> Triple(0.03f, 0.05f, 0.13f)
+            }
+            val (horR, horG, horB) = when (tod) {
+                TimeOfDay.SUNSET -> Triple(0.98f, 0.58f, 0.34f)
+                TimeOfDay.DAY -> Triple(0.76f, 0.88f, 0.98f)
+                TimeOfDay.NIGHT -> Triple(0.10f, 0.14f, 0.26f)
+            }
+
+            GLES20.glClearColor(horR, horG, horB, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+            Matrix.setLookAtM(
+                viewMatrix, 0,
+                sim.camX, sim.camY, sim.camZ,
+                sim.camLookX, sim.camLookY, sim.camLookZ,
+                0f, 1f, 0f,
+            )
+            Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+            shader.use()
+            shader.set3f(shader.uCameraPos, sim.camX, sim.camY, sim.camZ)
+            shader.set3f(shader.uFogColor, skyTopR, skyTopG, skyTopB)
+            shader.set3f(shader.uFogHorizonColor, horR, horG, horB)
+            shader.set1f(shader.uFogStart, 118f)
+            shader.set1f(shader.uFogEnd, 245f)
+            shader.set1f(shader.uTime, sim.worldTime)
+            shader.set1f(shader.uNightFactor, nightFactor)
+
+            when (tod) {
+                TimeOfDay.SUNSET -> {
+                    shader.set3f(shader.uLightDir, 0.72f, 0.34f, 0.55f)
+                    shader.set3f(shader.uSkyAmbient, 0.52f, 0.42f, 0.46f)
+                    shader.set3f(shader.uGroundAmbient, 0.30f, 0.22f, 0.18f)
+                    shader.set3f(shader.uLightColor, 1.0f, 0.76f, 0.46f)
+                }
+                TimeOfDay.DAY -> {
+                    shader.set3f(shader.uLightDir, 0.45f, 0.85f, 0.35f)
+                    shader.set3f(shader.uSkyAmbient, 0.58f, 0.64f, 0.74f)
+                    shader.set3f(shader.uGroundAmbient, 0.36f, 0.36f, 0.32f)
+                    shader.set3f(shader.uLightColor, 1.0f, 0.96f, 0.88f)
+                }
+                TimeOfDay.NIGHT -> {
+                    shader.set3f(shader.uLightDir, -0.35f, 0.75f, 0.4f)
+                    shader.set3f(shader.uSkyAmbient, 0.24f, 0.30f, 0.46f)
+                    shader.set3f(shader.uGroundAmbient, 0.12f, 0.14f, 0.22f)
+                    shader.set3f(shader.uLightColor, 0.54f, 0.66f, 0.94f)
+                }
+            }
+
+            drawSkyDome()
+            drawGroundAndRoads()
+            drawWheatFields()
+            drawFootballPitch()
+            drawLakeAndPier()
+            drawRailwayAndTrain()
+            drawBuildings()
+            drawBusStops()
+            drawProps()
+            drawCentralFlags()
+            drawRamps()
+            drawTrees()
+            drawLamps()
+            drawGasPads()
+            drawCoins()
+            drawMissionBeacons()
+            drawNpcs()
+            drawVehicles()
+            drawHeroes()
+            drawFirstPersonFist()
+            drawParticles()
+        } catch (t: Throwable) {
+            Log.e("DymerkaRenderer", "onDrawFrame failed", t)
+        }
     }
 
     private fun drawMesh(
@@ -198,41 +221,43 @@ class DymerkaRenderer(
         Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
 
-        GLES20.glUniformMatrix4fv(shader.uModelMatrix, 1, false, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(shader.uMvpMatrix, 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(
+        shader.setMat4(shader.uModelMatrix, modelMatrix)
+        shader.setMat4(shader.uMvpMatrix, mvpMatrix)
+        shader.set4f(
             shader.uColor,
             Color.red(color) / 255f,
             Color.green(color) / 255f,
             Color.blue(color) / 255f,
             alpha,
         )
-        GLES20.glUniform1f(shader.uUnlit, if (unlit) 1f else 0f)
-        GLES20.glUniform1f(shader.uShaderMode, shaderMode)
-        GLES20.glUniform1f(shader.uSpecular, specular)
+        shader.set1f(shader.uUnlit, if (unlit) 1f else 0f)
+        shader.set1f(shader.uShaderMode, shaderMode)
+        shader.set1f(shader.uSpecular, specular)
         if (textureId != 0) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-            GLES20.glUniform1i(shader.uTexture, 0)
-            GLES20.glUniform1f(shader.uUseTexture, 1f)
+            shader.set1i(shader.uTexture, 0)
+            shader.set1f(shader.uUseTexture, 1f)
         } else {
-            GLES20.glUniform1f(shader.uUseTexture, 0f)
+            shader.set1f(shader.uUseTexture, 0f)
         }
         mesh.draw(shader)
     }
 
     private fun drawSkyDome() {
         GLES20.glDepthMask(false)
-        drawMesh(MeshPrimitives.sphereLow, sim.camX, sim.camY, sim.camZ, 480f, 480f, 480f, Color.WHITE, unlit = true, shaderMode = 4f)
+        drawMesh(MeshPrimitives.sphereLow, sim.camX, sim.camY, sim.camZ, 380f, 380f, 380f, Color.WHITE, unlit = true, shaderMode = 4f)
         GLES20.glDepthMask(true)
     }
 
     private fun drawGroundAndRoads() {
-        // Huge 3 km² lush ground meadow following camera softly so horizon is endless
+        // Endless 12 km² lush ground meadow centered softly on the camera so horizon never clips
+        val gx = (sim.camX / 200f).toInt() * 200f
+        val gz = (sim.camZ / 200f).toInt() * 200f
         drawMesh(
             MeshPrimitives.flatQuad,
-            0f, -0.02f, 0f,
-            1900f, 1f, 1900f,
+            gx, -0.02f, gz,
+            2600f, 1f, 2600f,
             Color.WHITE,
             textureId = textures.grass,
             specular = 0.02f,
@@ -382,6 +407,11 @@ class DymerkaRenderer(
             drawMesh(MeshPrimitives.cube, cx, 1.55f, z, 14.08f, 0.55f, 3.16f, Color.rgb(22, 106, 198))
             drawMesh(MeshPrimitives.cube, cx, 1.15f, z, 14.08f, 0.28f, 3.16f, Color.rgb(255, 204, 24))
             drawMesh(MeshPrimitives.cube, cx, 3.55f, z, 13.8f, 0.3f, 3.0f, Color.rgb(88, 96, 108))
+            // Grab ladders / side rails indicating where you can do "ЗАЧЕП"!
+            drawMesh(MeshPrimitives.cube, cx - 5.2f, 1.95f, z - 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
+            drawMesh(MeshPrimitives.cube, cx - 5.2f, 1.95f, z + 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
+            drawMesh(MeshPrimitives.cube, cx + 5.2f, 1.95f, z - 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
+            drawMesh(MeshPrimitives.cube, cx + 5.2f, 1.95f, z + 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
             if (i == 0) {
                 drawMesh(MeshPrimitives.cube, cx + 7.05f, 1.6f, z, 0.2f, 0.55f, 0.9f, Color.rgb(255, 242, 172), unlit = true)
             }
@@ -540,12 +570,7 @@ class DymerkaRenderer(
 
     private fun drawGasPads() {
         val pulse = 0.9f + sin(sim.worldTime * 3.5f) * 0.1f
-        val pads = listOf(
-            DymerkaWorldData.GAS_PAD_X to DymerkaWorldData.GAS_PAD_Z,
-            360f to 21f,
-            -360f to -21f,
-        )
-        for ((gx, gz) in pads) {
+        for ((gx, gz) in DymerkaWorldData.gasPads) {
             if (!isVisible(gx, gz, 210f, 14f)) continue
             drawMesh(MeshPrimitives.openCylinder, gx, 0.15f, gz, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, 0.35f, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, Color.rgb(42, 178, 255), alpha = 0.45f, unlit = true)
         }
@@ -562,8 +587,8 @@ class DymerkaRenderer(
 
     private fun drawMissionBeacons() {
         val m = sim.activeMission
-        if (m?.currentTarget != null) {
-            val t = m.currentTarget!!
+        val t = m?.currentTarget
+        if (t != null) {
             val pulse = 0.92f + sin(sim.worldTime * 5f) * 0.12f
             drawMesh(MeshPrimitives.openCylinder, t.x, 8f, t.z, 6.8f * pulse, 16.0f, 6.8f * pulse, Color.rgb(255, 196, 24), alpha = 0.36f, unlit = true)
             drawMesh(MeshPrimitives.openCylinder, t.x, 0.3f, t.z, 7.6f * pulse, 0.5f, 7.6f * pulse, Color.rgb(34, 229, 139), alpha = 0.78f, unlit = true)
@@ -584,12 +609,22 @@ class DymerkaRenderer(
     }
 
     private fun drawNpc(n: NpcPedestrian) {
-        val swing = sin(n.walkPhase) * 26f
-        drawMesh(MeshPrimitives.flatQuad, n.x, 0.06f, n.z, 0.95f, 1f, 0.95f, Color.BLACK, alpha = 0.25f, unlit = true)
-        val rad = Math.toRadians(n.yaw.toDouble()).toFloat()
+        val flash = n.hitFlash > 0f
+        val knocked = n.knockdownTimer > 0f
+        val swing = if (knocked) 0f else sin(n.walkPhase) * 26f
+        val drawYaw = if (knocked) n.knockedYaw else n.yaw
+        drawMesh(MeshPrimitives.flatQuad, n.x, 0.06f, n.z, if (knocked) 1.6f else 0.95f, 1f, if (knocked) 1.6f else 0.95f, Color.BLACK, alpha = 0.25f, unlit = true)
+
+        val rad = Math.toRadians(drawYaw.toDouble()).toFloat()
         val sinY = sin(rad); val cosY = cos(rad)
         fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, pitch: Float = 0f) {
-            drawMesh(MeshPrimitives.cube, n.x + lx * cosY + lz * sinY, n.hopY + ly, n.z - lx * sinY + lz * cosY, sx, sy, sz, col, yaw = n.yaw, pitch = pitch)
+            val useCol = if (flash) Color.rgb(255, 224, 150) else col
+            if (knocked) {
+                // Rotate NPC body horizontally onto the ground when knocked out!
+                drawMesh(MeshPrimitives.cube, n.x + lx * cosY + (ly - 0.9f) * sinY, 0.26f + n.hopY, n.z - lx * sinY + (ly - 0.9f) * cosY, sx, sy, sz, useCol, yaw = drawYaw, pitch = 90f, unlit = flash)
+            } else {
+                drawMesh(MeshPrimitives.cube, n.x + lx * cosY + lz * sinY, n.hopY + ly, n.z - lx * sinY + lz * cosY, sx, sy, sz, useCol, yaw = drawYaw, pitch = pitch, unlit = flash)
+            }
         }
         loc(-0.14f, 0.42f, 0f, 0.2f, 0.68f, 0.22f, n.pantsColor, pitch = swing)
         loc(0.14f, 0.42f, 0f, 0.2f, 0.68f, 0.22f, n.pantsColor, pitch = -swing)
@@ -623,6 +658,48 @@ class DymerkaRenderer(
             val wx = v.x + lx * cosY + lz * sinY
             val wz = v.z - lx * sinY + lz * cosY
             drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + extraPitch, roll = roll, unlit = unlit, shaderMode = mode, specular = spec, alpha = alpha)
+        }
+
+        // Dedicated BMX Stunt Bicycle rendering (pivots around rear wheel during wheelies!)
+        if (v.type == VehicleType.BICYCLE) {
+            val pitchRad = Math.toRadians(v.pitch.toDouble()).toFloat()
+            val pivotLz = -0.68f
+            val pivotLy = 0.42f
+            fun bikePart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, extraPitch: Float = 0f, roll: Float = 0f, spec: Float = 0.6f) {
+                // Rotate around rear wheel pivot so the front lifts realistically!
+                val dy = ly - pivotLy
+                val dz = lz - pivotLz
+                val ry = pivotLy + dy * cos(pitchRad) - dz * sin(pitchRad)
+                val rz = pivotLz + dy * sin(pitchRad) + dz * cos(pitchRad)
+                val wx = v.x + lx * cosY + rz * sinY
+                val wz = v.z - lx * sinY + rz * cosY
+                drawMesh(mesh, wx, v.y + ry, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + extraPitch, roll = roll, shaderMode = 2f, specular = spec)
+            }
+            // Rear & Front spoked tires
+            bikePart(0f, 0.42f, -0.68f, 0.14f, 0.84f, 0.84f, Color.rgb(26, 28, 34), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.25f)
+            bikePart(0f, 0.42f, 0.68f, 0.14f, 0.84f, 0.84f, Color.rgb(26, 28, 34), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.25f)
+            // Tire rims
+            bikePart(0f, 0.42f, -0.68f, 0.10f, 0.66f, 0.66f, Color.rgb(220, 224, 232), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.9f)
+            bikePart(0f, 0.42f, 0.68f, 0.10f, 0.66f, 0.66f, Color.rgb(220, 224, 232), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.9f)
+            // BMX frame tubes
+            bikePart(0f, 0.68f, 0.0f, 0.10f, 0.10f, 1.0f, v.color)
+            bikePart(0f, 0.92f, -0.05f, 0.10f, 0.10f, 0.82f, v.color)
+            bikePart(0f, 0.72f, -0.35f, 0.10f, 0.68f, 0.10f, v.color, extraPitch = -14f)
+            bikePart(0f, 0.78f, 0.54f, 0.11f, 0.88f, 0.11f, v.color, extraPitch = 16f)
+            // Saddle seat
+            bikePart(0f, 1.06f, -0.44f, 0.26f, 0.11f, 0.42f, Color.rgb(34, 36, 42))
+            // Handlebars + grips (clearly visible in 1st-person wheelies!)
+            bikePart(0f, 1.24f, 0.52f, 0.96f, 0.09f, 0.09f, Color.rgb(34, 38, 46))
+            bikePart(-0.46f, 1.24f, 0.50f, 0.18f, 0.11f, 0.11f, Color.rgb(255, 82, 62))
+            bikePart(0.46f, 1.24f, 0.50f, 0.18f, 0.11f, 0.11f, Color.rgb(255, 82, 62))
+            // If 1st-person riding on bike, keep handlebars slightly lower/closer so view is super crisp!
+            if (isPlayerCockpit) {
+                return
+            }
+            // Rear wheel hub peg for stunts
+            bikePart(0.22f, 0.42f, -0.68f, 0.26f, 0.09f, 0.09f, Color.rgb(220, 224, 232))
+            bikePart(-0.22f, 0.42f, -0.68f, 0.26f, 0.09f, 0.09f, Color.rgb(220, 224, 232))
+            return
         }
 
         // Main lower body (visible as hood in 1st person!)
@@ -721,8 +798,12 @@ class DymerkaRenderer(
         drawLocal(0.18f, 0.1f, 0.06f, 0.26f, 0.18f, 0.36f, h.shoeColor, pitch = -swing)
 
         drawLocal(0f, 1.16f, 0f, 0.62f, 0.76f, 0.34f, h.shirtColor)
-        drawLocal(-0.44f, 1.16f, 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = -swing)
-        drawLocal(0.44f, 1.16f, 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = swing)
+        val punchProgress = (h.punchTimer / 0.28f).coerceIn(0f, 1f)
+        val punchExtend = sin(punchProgress * Math.PI.toFloat())
+        val leftArmPitch = if (h.punchTimer > 0f && h.punchHand == 0) -90f * punchExtend else -swing
+        val rightArmPitch = if (h.punchTimer > 0f && h.punchHand == 1) -90f * punchExtend else swing
+        drawLocal(-0.44f, 1.16f, if (h.punchTimer > 0f && h.punchHand == 0) 0.38f * punchExtend else 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = leftArmPitch)
+        drawLocal(0.44f, 1.16f, if (h.punchTimer > 0f && h.punchHand == 1) 0.38f * punchExtend else 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = rightArmPitch)
 
         drawLocal(0f, 1.88f, 0f, 0.62f, 0.62f, 0.56f, Color.rgb(228, 192, 168))
         drawLocal(0f, 2.15f, -0.02f, 0.65f, 0.18f, 0.60f, h.hairColor)
@@ -733,6 +814,25 @@ class DymerkaRenderer(
             val bob = sin(sim.worldTime * 4.5f) * 0.1f
             drawLocal(0f, 2.65f + bob, 0f, 0.42f, 0.32f, 0.42f, Color.rgb(255, 196, 24), mesh = MeshPrimitives.cone, pitch = 180f, unlit = true)
         }
+    }
+
+    private fun drawFirstPersonFist() {
+        val h = sim.activeHero
+        if (sim.cameraMode != CameraMode.FIRST_PERSON || sim.phase != GamePhase.PLAYING || h.inVehicleId != null || h.punchTimer <= 0f) return
+        val p = (h.punchTimer / 0.28f).coerceIn(0f, 1f)
+        val thrust = sin(p * Math.PI.toFloat())
+        val yawRad = Math.toRadians(sim.lookYaw.toDouble()).toFloat()
+        val fx = sin(yawRad)
+        val fz = cos(yawRad)
+        val rx = -fz
+        val rz = fx
+        val side = if (h.punchHand == 0) -0.34f else 0.34f
+        val dist = 0.58f + thrust * 0.72f
+        val fistX = sim.camX + fx * dist + rx * side * (1f - thrust * 0.45f)
+        val fistY = sim.camY - 0.26f + thrust * 0.16f
+        val fistZ = sim.camZ + fz * dist + rz * side * (1f - thrust * 0.45f)
+        drawMesh(MeshPrimitives.cube, fistX, fistY, fistZ, 0.22f, 0.20f, 0.42f, h.sleeveColor, yaw = sim.lookYaw)
+        drawMesh(MeshPrimitives.sphereLow, fistX + fx * 0.22f, fistY + 0.02f, fistZ + fz * 0.22f, 0.24f, 0.22f, 0.24f, Color.rgb(232, 192, 166))
     }
 
     private fun drawParticles() {

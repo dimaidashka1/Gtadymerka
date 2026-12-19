@@ -46,6 +46,7 @@ fun DymerkaRadar(
             .border(2.dp, borderColor, shape),
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            if (this.size.width <= 12f || this.size.height <= 12f) return@Canvas
             val scale = this.size.width / 230f
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f

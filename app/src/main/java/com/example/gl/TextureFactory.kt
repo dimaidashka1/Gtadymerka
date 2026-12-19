@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.opengl.GLES20
 import android.opengl.GLUtils
+import android.util.Log
 import com.example.R
 
 class TextureFactory(private val context: Context) {
@@ -40,51 +41,81 @@ class TextureFactory(private val context: Context) {
     var wallHouse = 0
 
     fun init() {
-        hero1Face = loadDrawable(R.drawable.hero_1_face)
-        hero2Face = loadDrawable(R.drawable.hero_2_face)
-        roadH = uploadBitmap(makeRoad(horizontal = true), repeat = true)
-        roadV = uploadBitmap(makeRoad(horizontal = false), repeat = true)
-        grass = uploadBitmap(makeGrass(), repeat = true)
-        plaza = uploadBitmap(makePlaza(), repeat = true)
-        water = uploadBitmap(makeWater(), repeat = true)
-        flagUa = uploadBitmap(makeUaFlag(), repeat = false)
-        rampStripes = uploadBitmap(makeRampStripes(), repeat = true)
-        signFora = uploadBitmap(makeSign("ФОРА", "СУПЕРМАРКЕТ", Color.rgb(24, 146, 76), Color.WHITE, Color.rgb(255, 224, 62)), repeat = false)
-        signAtb = uploadBitmap(makeSign("АТБ", "МАРКЕТ", Color.rgb(18, 62, 146), Color.WHITE, Color.rgb(232, 42, 48)), repeat = false)
-        signNovaPoshta = uploadBitmap(makeSign("НОВА ПОШТА", "ВІДДІЛЕННЯ №1", Color.rgb(220, 32, 42), Color.WHITE, Color.rgb(255, 224, 224)), repeat = false)
-        signTownHall = uploadBitmap(makeSign("СЕЛИЩНА РАДА", "ВЕЛИКА ДИМЕРКА", Color.rgb(24, 66, 134), Color.rgb(255, 218, 52), Color.WHITE), repeat = false)
-        signPharmacy = uploadBitmap(makeSign("АПТЕКА", "ЦІЛОДОБОВО", Color.rgb(240, 248, 244), Color.rgb(24, 152, 76), Color.rgb(24, 152, 76)), repeat = false)
-        signBusStop = uploadBitmap(makeSign("ЗУПИНКА", "БРОВАРИ — В. ДИМЕРКА", Color.rgb(24, 52, 96), Color.rgb(255, 212, 42), Color.WHITE), repeat = false)
-        signSchool = uploadBitmap(makeSign("ЛІЦЕЙ", "ВЕЛИКА ДИМЕРКА", Color.rgb(32, 92, 168), Color.WHITE, Color.rgb(255, 212, 58)), repeat = false)
-        signCafe = uploadBitmap(makeSign("КАФЕ", "СВІЖА ВИПІЧКА", Color.rgb(186, 68, 32), Color.rgb(255, 244, 214), Color.rgb(255, 198, 72)), repeat = false)
-        signGas = uploadBitmap(makeSign("АЗС", "РЕМОНТ • НІТРО", Color.rgb(18, 118, 212), Color.WHITE, Color.rgb(255, 212, 42)), repeat = false)
-        signStation = uploadBitmap(makeSign("СТАНЦІЯ", "ВЕЛИКА ДИМЕРКА", Color.rgb(34, 62, 118), Color.WHITE, Color.rgb(142, 218, 255)), repeat = false)
-        signDymerka = uploadBitmap(makeSign("ВЕЛИКА", "ДИМЕРКА", Color.rgb(20, 42, 86), Color.rgb(255, 212, 42), Color.rgb(62, 178, 255)), repeat = false)
-        wallWindows = uploadBitmap(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(62, 96, 134)), repeat = true)
-        wallSchool = uploadBitmap(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(58, 92, 128)), repeat = false)
-        wallHouse = uploadBitmap(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(74, 112, 146)), repeat = false)
+        hero1Face = loadDrawable(R.drawable.hero_1_face, Color.rgb(180, 150, 130))
+        hero2Face = loadDrawable(R.drawable.hero_2_face, Color.rgb(190, 145, 130))
+        roadH = uploadAndRecycle(makeRoad(horizontal = true), repeat = true)
+        roadV = uploadAndRecycle(makeRoad(horizontal = false), repeat = true)
+        grass = uploadAndRecycle(makeGrass(), repeat = true)
+        plaza = uploadAndRecycle(makePlaza(), repeat = true)
+        water = uploadAndRecycle(makeWater(), repeat = true)
+        flagUa = uploadAndRecycle(makeUaFlag(), repeat = false)
+        rampStripes = uploadAndRecycle(makeRampStripes(), repeat = true)
+        signFora = uploadAndRecycle(makeSign("ФОРА", "СУПЕРМАРКЕТ", Color.rgb(24, 146, 76), Color.WHITE, Color.rgb(255, 224, 62)), repeat = false)
+        signAtb = uploadAndRecycle(makeSign("АТБ", "МАРКЕТ", Color.rgb(18, 62, 146), Color.WHITE, Color.rgb(232, 42, 48)), repeat = false)
+        signNovaPoshta = uploadAndRecycle(makeSign("НОВА ПОШТА", "ВІДДІЛЕННЯ №1", Color.rgb(220, 32, 42), Color.WHITE, Color.rgb(255, 224, 224)), repeat = false)
+        signTownHall = uploadAndRecycle(makeSign("СЕЛИЩНА РАДА", "ВЕЛИКА ДИМЕРКА", Color.rgb(24, 66, 134), Color.rgb(255, 218, 52), Color.WHITE), repeat = false)
+        signPharmacy = uploadAndRecycle(makeSign("АПТЕКА", "ЦІЛОДОБОВО", Color.rgb(240, 248, 244), Color.rgb(24, 152, 76), Color.rgb(24, 152, 76)), repeat = false)
+        signBusStop = uploadAndRecycle(makeSign("ЗУПИНКА", "БРОВАРИ — В. ДИМЕРКА", Color.rgb(24, 52, 96), Color.rgb(255, 212, 42), Color.WHITE), repeat = false)
+        signSchool = uploadAndRecycle(makeSign("ЛІЦЕЙ", "ВЕЛИКА ДИМЕРКА", Color.rgb(32, 92, 168), Color.WHITE, Color.rgb(255, 212, 58)), repeat = false)
+        signCafe = uploadAndRecycle(makeSign("КАФЕ", "СВІЖА ВИПІЧКА", Color.rgb(186, 68, 32), Color.rgb(255, 244, 214), Color.rgb(255, 198, 72)), repeat = false)
+        signGas = uploadAndRecycle(makeSign("АЗС", "РЕМОНТ • НІТРО", Color.rgb(18, 118, 212), Color.WHITE, Color.rgb(255, 212, 42)), repeat = false)
+        signStation = uploadAndRecycle(makeSign("СТАНЦІЯ", "ВЕЛИКА ДИМЕРКА", Color.rgb(34, 62, 118), Color.WHITE, Color.rgb(142, 218, 255)), repeat = false)
+        signDymerka = uploadAndRecycle(makeSign("ВЕЛИКА", "ДИМЕРКА", Color.rgb(20, 42, 86), Color.rgb(255, 212, 42), Color.rgb(62, 178, 255)), repeat = false)
+        wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(62, 96, 134)), repeat = true)
+        wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(58, 92, 128)), repeat = false)
+        wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(74, 112, 146)), repeat = false)
     }
 
-    private fun loadDrawable(resId: Int): Int {
-        val opts = BitmapFactory.Options().apply { inScaled = false }
-        val bmp = BitmapFactory.decodeResource(context.resources, resId, opts)
-        val id = uploadBitmap(bmp, repeat = false)
-        bmp.recycle()
-        return id
+    private fun loadDrawable(resId: Int, fallbackColor: Int): Int {
+        return try {
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = BitmapFactory.decodeResource(context.resources, resId, opts)
+            if (raw == null) {
+                uploadAndRecycle(makeSolid(fallbackColor), repeat = false)
+            } else {
+                // Scale to exact power-of-two (256x256) so GL ES 2.0 handles it safely on all GPUs
+                val pot = Bitmap.createScaledBitmap(raw, 256, 256, true)
+                if (pot !== raw) raw.recycle()
+                uploadAndRecycle(pot, repeat = false)
+            }
+        } catch (t: Throwable) {
+            Log.e("TextureFactory", "Failed to load drawable $resId", t)
+            uploadAndRecycle(makeSolid(fallbackColor), repeat = false)
+        }
     }
 
-    private fun uploadBitmap(bmp: Bitmap, repeat: Boolean): Int {
-        val tex = IntArray(1)
-        GLES20.glGenTextures(1, tex, 0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        val wrap = if (repeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap)
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
-        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
-        return tex[0]
+    private fun makeSolid(color: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(color)
+        return bmp
+    }
+
+    private fun uploadAndRecycle(bmp: Bitmap, repeat: Boolean): Int {
+        return try {
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            if (tex[0] == 0) {
+                if (!bmp.isRecycled) bmp.recycle()
+                return 0
+            }
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+            // Use GL_LINEAR instead of GL_LINEAR_MIPMAP_LINEAR to avoid NPOT mipmap driver crashes
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            val wrap = if (repeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            if (!bmp.isRecycled) bmp.recycle()
+            tex[0]
+        } catch (t: Throwable) {
+            Log.e("TextureFactory", "Failed to upload texture", t)
+            if (!bmp.isRecycled) bmp.recycle()
+            0
+        }
     }
 
     private fun makeRoad(horizontal: Boolean): Bitmap {
@@ -94,8 +125,7 @@ class TextureFactory(private val context: Context) {
         c.drawColor(Color.rgb(52, 56, 66))
 
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        // Subtle asphalt grain
-        for (i in 0 until 240) {
+        for (i in 0 until 200) {
             val gx = (i * 73) % size
             val gy = (i * 139) % size
             val v = 42 + (i % 24)
@@ -103,7 +133,6 @@ class TextureFactory(private val context: Context) {
             c.drawRect(gx.toFloat(), gy.toFloat(), (gx + 6).toFloat(), (gy + 6).toFloat(), p)
         }
 
-        // Edge lines
         p.color = Color.rgb(218, 222, 232)
         if (horizontal) {
             c.drawRect(0f, 10f, size.toFloat(), 18f, p)
@@ -179,13 +208,14 @@ class TextureFactory(private val context: Context) {
     }
 
     private fun makeUaFlag(): Bitmap {
-        val bmp = Bitmap.createBitmap(256, 160, Bitmap.Config.ARGB_8888)
+        // Exact Power-Of-Two (256x128)
+        val bmp = Bitmap.createBitmap(256, 128, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint()
         p.color = Color.rgb(0, 91, 187)
-        c.drawRect(0f, 0f, 256f, 80f, p)
+        c.drawRect(0f, 0f, 256f, 64f, p)
         p.color = Color.rgb(255, 213, 0)
-        c.drawRect(0f, 80f, 256f, 160f, p)
+        c.drawRect(0f, 64f, 256f, 128f, p)
         return bmp
     }
 
@@ -209,23 +239,24 @@ class TextureFactory(private val context: Context) {
         titleColor: Int,
         accentColor: Int,
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(512, 160, Bitmap.Config.ARGB_8888)
+        // Exact Power-Of-Two (512x128)
+        val bmp = Bitmap.createBitmap(512, 128, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(bgColor)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.color = accentColor
-        c.drawRect(0f, 0f, 512f, 12f, p)
-        c.drawRect(0f, 148f, 512f, 160f, p)
+        c.drawRect(0f, 0f, 512f, 10f, p)
+        c.drawRect(0f, 118f, 512f, 128f, p)
 
         p.color = titleColor
         p.textAlign = Paint.Align.CENTER
         p.typeface = Typeface.DEFAULT_BOLD
-        p.textSize = 72f
-        c.drawText(title, 256f, 92f, p)
+        p.textSize = 58f
+        c.drawText(title, 256f, 72f, p)
 
         p.color = accentColor
-        p.textSize = 28f
-        c.drawText(subtitle, 256f, 134f, p)
+        p.textSize = 24f
+        c.drawText(subtitle, 256f, 106f, p)
         return bmp
     }
 

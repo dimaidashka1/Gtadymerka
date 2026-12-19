@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsRun
@@ -46,7 +47,10 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Garage
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Train
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.StarOutline
@@ -138,14 +142,14 @@ fun GameControlsOverlay(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        // Subtle first-person crosshair dot when walking on foot
+        // Subtle first-person crosshair dot when walking on foot (turns crimson in punch range!)
         if (hud.cameraMode == CameraMode.FIRST_PERSON && !hud.inVehicle) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(6.dp)
+                    .size(if (hud.nearbyNpcInPunchRange) 10.dp else 6.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.72f))
+                    .background(if (hud.nearbyNpcInPunchRange) ActionCrimson else Color.White.copy(alpha = 0.72f))
                     .border(1.dp, Color(0x99000000), CircleShape),
             )
         }
@@ -408,34 +412,67 @@ fun GameControlsOverlay(
                 )
             }
 
-            // Center compact Speedometer + Nitro gauge when driving
-            if (hud.inVehicle) {
-                Surface(
-                    color = AsphaltCard,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Center compact Speedometer + Nitro / Wheelie / Train Surfing gauge
+            if (hud.inVehicle || hud.isOnTrain) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (hud.isWheelieActive) {
+                        Surface(
+                            color = SunsetGold,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
                             Text(
-                                text = "${hud.speedKmh}",
-                                color = Color.White,
-                                style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 26.sp),
+                                text = if (hud.wheelieComboCash > 0) "СТАНТ! +${hud.wheelieComboCash} ₴" else "СТАНТ НА ЗАДНЬОМУ!",
+                                color = DeepNight,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                             )
-                            Text("КМ/ГОД", color = SunsetGold, style = MaterialTheme.typography.labelSmall)
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(hud.currentVehicleName, color = Color.White, style = MaterialTheme.typography.labelSmall)
-                            LinearProgressIndicator(
-                                progress = { hud.nitroPercent.coerceIn(0f, 1f) },
-                                color = SkyBlue,
-                                trackColor = Color.White.copy(alpha = 0.16f),
-                                modifier = Modifier.width(74.dp).height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    } else if (hud.isOnTrain) {
+                        Surface(
+                            color = RadarMint,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                text = "ЗАЧЕП НА ЕЛЕКТРИЧЦІ • +${hud.trainBonusCash} ₴",
+                                color = DeepNight,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                             )
+                        }
+                    }
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${hud.speedKmh}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 26.sp),
+                                )
+                                Text("КМ/ГОД", color = SunsetGold, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    if (hud.isOnTrain) "Електричка" else hud.currentVehicleName,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                if (hud.inVehicle) {
+                                    LinearProgressIndicator(
+                                        progress = { hud.nitroPercent.coerceIn(0f, 1f) },
+                                        color = if (hud.isWheelieActive) SunsetGold else SkyBlue,
+                                        trackColor = Color.White.copy(alpha = 0.16f),
+                                        modifier = Modifier.width(74.dp).height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -448,20 +485,37 @@ fun GameControlsOverlay(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TapActionButton(
-                            label = "СИГНАЛ",
-                            icon = Icons.Filled.NotificationsActive,
-                            accent = SunsetGold,
-                            onClick = { input.hornPressed = true },
-                            modifier = Modifier.testTag("horn_button"),
-                        )
-                        HoldActionButton(
-                            label = "НІТРО",
-                            icon = Icons.Filled.Bolt,
-                            accent = SkyBlue,
-                            modifier = Modifier.size(width = 68.dp, height = 54.dp).testTag("nitro_button"),
-                            onPressedChange = { input.nitro = it },
-                        )
+                        if (hud.isBicycleOrScooter) {
+                            HoldActionButton(
+                                label = "СТАНТ",
+                                icon = Icons.Filled.TwoWheeler,
+                                accent = SunsetGold,
+                                modifier = Modifier.size(width = 72.dp, height = 54.dp).testTag("wheelie_button"),
+                                onPressedChange = { input.wheelieHeld = it },
+                            )
+                            TapActionButton(
+                                label = "СТРИБ",
+                                icon = Icons.Filled.ArrowUpward,
+                                accent = SkyBlue,
+                                onClick = { input.jumpPressed = true },
+                                modifier = Modifier.testTag("bike_jump_button"),
+                            )
+                        } else {
+                            TapActionButton(
+                                label = "СИГНАЛ",
+                                icon = Icons.Filled.NotificationsActive,
+                                accent = SunsetGold,
+                                onClick = { input.hornPressed = true },
+                                modifier = Modifier.testTag("horn_button"),
+                            )
+                            HoldActionButton(
+                                label = "НІТРО",
+                                icon = Icons.Filled.Bolt,
+                                accent = SkyBlue,
+                                modifier = Modifier.size(width = 68.dp, height = 54.dp).testTag("nitro_button"),
+                                onPressedChange = { input.nitro = it },
+                            )
+                        }
                         TapActionButton(
                             label = "ВИЙТИ",
                             icon = Icons.AutoMirrored.Filled.ExitToApp,
@@ -490,11 +544,51 @@ fun GameControlsOverlay(
                         )
                     }
                 }
+            } else if (hud.isOnTrain) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        color = ActionCrimson,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .testTag("train_grab_button")
+                            .clickable { input.trainGrabPressed = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.Train, contentDescription = null, tint = Color.White)
+                            Text("ЗІСКОЧИТИ", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             } else {
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (hud.canGrabTrain) {
+                        Surface(
+                            color = SunsetGold,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .testTag("train_grab_button")
+                                .clickable { input.trainGrabPressed = true },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.Train, contentDescription = null, tint = DeepNight)
+                                Text("ЗАЧЕП!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
                     if (hud.canEnterVehicle) {
                         Surface(
                             color = RadarMint,
@@ -513,6 +607,13 @@ fun GameControlsOverlay(
                             }
                         }
                     }
+                    TapActionButton(
+                        label = "УДАР",
+                        icon = Icons.Filled.SportsMma,
+                        accent = if (hud.nearbyNpcInPunchRange) ActionCrimson else SunsetGold,
+                        onClick = { input.punchPressed = true },
+                        modifier = Modifier.size(66.dp).testTag("punch_button"),
+                    )
                     HoldActionButton(
                         label = "БІГ",
                         icon = Icons.Filled.DirectionsRun,
