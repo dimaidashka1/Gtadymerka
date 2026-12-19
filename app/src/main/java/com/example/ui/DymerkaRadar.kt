@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,7 @@ fun DymerkaRadar(
     hud: GameHudState,
     modifier: Modifier = Modifier,
     size: Dp = 112.dp,
+    onClick: (() -> Unit)? = null,
 ) {
     val borderColor = if (hud.wantedStars > 0) ActionCrimson.copy(alpha = 0.92f) else SunsetGold.copy(alpha = 0.85f)
     val shape = RoundedCornerShape(18.dp)
@@ -43,7 +45,8 @@ fun DymerkaRadar(
             .size(size)
             .clip(shape)
             .background(Color(0xD9101828))
-            .border(2.dp, borderColor, shape),
+            .border(2.dp, borderColor, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             if (this.size.width <= 12f || this.size.height <= 12f) return@Canvas
@@ -131,7 +134,7 @@ fun DymerkaRadar(
                     BlipKind.NPC -> drawCircle(Color(0xFFB8C6DE), radius = 2.0f, center = Offset(bx, by))
                     BlipKind.COIN -> drawCircle(SunsetGold, radius = 2.5f, center = Offset(bx, by))
                     BlipKind.VEHICLE -> drawCircle(Color.White.copy(alpha = 0.78f), radius = 2.8f, center = Offset(bx, by))
-                    BlipKind.BUDDY -> drawCircle(RadarMint, radius = 4.2f, center = Offset(bx, by))
+                    BlipKind.BUDDY -> drawCircle(Color(blip.color), radius = 4.2f, center = Offset(bx, by))
                     BlipKind.POLICE -> drawCircle(ActionCrimson, radius = 4.4f, center = Offset(bx, by))
                     BlipKind.GAS -> drawCircle(SkyBlue, radius = 4.4f, center = Offset(bx, by))
                     BlipKind.HEALTH -> drawCircle(RadarMint, radius = 3.8f, center = Offset(bx, by))
@@ -139,6 +142,11 @@ fun DymerkaRadar(
                     BlipKind.BANK -> drawCircle(SunsetGold, radius = 5.4f, center = Offset(bx, by))
                     BlipKind.POLICE_STATION -> drawCircle(Color(0xFF3A8BFF), radius = 5.0f, center = Offset(bx, by))
                     BlipKind.HOSPITAL -> drawCircle(ActionCrimson, radius = 5.0f, center = Offset(bx, by))
+                    BlipKind.HOME -> {
+                        drawCircle(RadarMint, radius = 5.4f, center = Offset(bx, by))
+                        drawCircle(Color(0xFF0C1422), radius = 2.4f, center = Offset(bx, by))
+                    }
+                    BlipKind.SAVE -> drawRect(Color(0xFF34E0FF), topLeft = Offset(bx - 4f, by - 4f), size = Size(8f, 8f))
                     BlipKind.TRAIN -> drawRect(Color(0xFFB4E4FF), topLeft = Offset(bx - 5f, by - 2.5f), size = Size(10f, 5f))
                     BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {

@@ -18,6 +18,7 @@ import com.example.R
 class TextureFactory(private val context: Context) {
     var hero1Face = 0
     var hero2Face = 0
+    var hero3Face = 0
     var roadH = 0
     var roadV = 0
     var grass = 0
@@ -39,6 +40,8 @@ class TextureFactory(private val context: Context) {
     var signBank = 0
     var signPolice = 0
     var signHospital = 0
+    var signHome = 0
+    var signSave = 0
     var wallWindows = 0
     var wallSchool = 0
     var wallHouse = 0
@@ -46,6 +49,7 @@ class TextureFactory(private val context: Context) {
     fun init() {
         hero1Face = loadDrawable(R.drawable.hero_1_face, Color.rgb(180, 150, 130))
         hero2Face = loadDrawable(R.drawable.hero_2_face, Color.rgb(190, 145, 130))
+        hero3Face = loadDrawable(R.drawable.hero_3_face, Color.rgb(224, 184, 166))
         roadH = uploadAndRecycle(makeRoad(horizontal = true), repeat = true)
         roadV = uploadAndRecycle(makeRoad(horizontal = false), repeat = true)
         grass = uploadAndRecycle(makeGrass(), repeat = true)
@@ -67,6 +71,8 @@ class TextureFactory(private val context: Context) {
         signBank = uploadAndRecycle(makeSign("БАНК", "ВЕЛИКА ДИМЕРКА • СЕЙФ", Color.rgb(18, 96, 52), Color.rgb(255, 214, 48), Color.rgb(255, 214, 48)), repeat = false)
         signPolice = uploadAndRecycle(makeSign("ПОЛІЦІЯ", "ВІДДІЛОК №1", Color.rgb(18, 48, 128), Color.WHITE, Color.rgb(255, 68, 78)), repeat = false)
         signHospital = uploadAndRecycle(makeSign("ЛІКАРНЯ", "ШВИДКА ДОПОМОГА 103", Color.rgb(246, 248, 252), Color.rgb(214, 34, 44), Color.rgb(214, 34, 44)), repeat = false)
+        signHome = uploadAndRecycle(makeSign("ДІМ ГЕРОЇВ", "БАЗА • ЗБЕРЕЖЕННЯ", Color.rgb(24, 118, 72), Color.WHITE, Color.rgb(255, 214, 48)), repeat = false)
+        signSave = uploadAndRecycle(makeSign("ЗБЕРЕГТИ", "ТОЧКА ЗБЕРЕЖЕННЯ", Color.rgb(34, 88, 168), Color.WHITE, Color.rgb(34, 229, 139)), repeat = false)
         wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(62, 96, 134)), repeat = true)
         wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(58, 92, 128)), repeat = false)
         wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(74, 112, 146)), repeat = false)

@@ -46,10 +46,12 @@ import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Garage
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Star
@@ -57,6 +59,8 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
@@ -96,6 +100,7 @@ import com.example.ui.theme.ActionCrimson
 import com.example.ui.theme.AsphaltCard
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.HeroOneAccent
+import com.example.ui.theme.HeroThreeAccent
 import com.example.ui.theme.HeroTwoAccent
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
@@ -111,6 +116,8 @@ fun GameControlsOverlay(
     onToggleMission: () -> Unit,
     onToggleCamera: () -> Unit,
     onOpenGarage: () -> Unit,
+    onOpenMap: () -> Unit,
+    onSaveGame: () -> Unit,
     onCycleTime: () -> Unit,
     onToggleSound: () -> Unit,
     onPause: () -> Unit,
@@ -176,7 +183,12 @@ fun GameControlsOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                DymerkaRadar(hud = hud, size = 94.dp)
+                DymerkaRadar(
+                    hud = hud,
+                    size = 94.dp,
+                    onClick = onOpenMap,
+                    modifier = Modifier.testTag("radar_map_button"),
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(
                         color = AsphaltCard,
@@ -274,6 +286,22 @@ fun GameControlsOverlay(
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(2.dp)),
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (hud.policeCanSeePlayer) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = if (hud.policeCanSeePlayer) ActionCrimson else RadarMint,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = if (hud.policeCanSeePlayer) "ПОЛІЦІЯ БАЧИТЬ" else "ПОЗА ПОЛЕМ ЗОРУ",
+                                    color = if (hud.policeCanSeePlayer) ActionCrimson else RadarMint,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                )
+                            }
                         }
                     }
                 }
@@ -436,11 +464,14 @@ fun GameControlsOverlay(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         )
                     }
+                    IconButton(onClick = onOpenMap, modifier = Modifier.testTag("map_button")) {
+                        Icon(Icons.Filled.Map, contentDescription = "Карта", tint = SunsetGold)
+                    }
                     IconButton(onClick = onOpenGarage, modifier = Modifier.testTag("garage_button")) {
-                        Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SunsetGold)
+                        Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SkyBlue)
                     }
                     IconButton(onClick = onCycleTime, modifier = Modifier.testTag("time_toggle_button")) {
-                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SkyBlue)
+                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SunsetGold)
                     }
                     IconButton(onClick = onToggleSound, modifier = Modifier.testTag("sound_toggle_button")) {
                         Icon(
@@ -451,6 +482,48 @@ fun GameControlsOverlay(
                     }
                     IconButton(onClick = onPause, modifier = Modifier.testTag("pause_button")) {
                         Icon(Icons.Filled.Pause, contentDescription = "Пауза", tint = Color.White)
+                    }
+                }
+            }
+        }
+
+        // GTA-style Hero-to-Hero & Story Mission Dialogue Subtitles
+        AnimatedVisibility(
+            visible = hud.subtitleText != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (hud.inVehicle || hud.isOnTrain) 118.dp else 16.dp),
+        ) {
+            hud.subtitleText?.let { line ->
+                val accent = Color(hud.subtitleAccentHex)
+                val who = if (!hud.subtitleTo.isNullOrBlank()) {
+                    "${hud.subtitleSpeaker} → ${hud.subtitleTo}"
+                } else {
+                    hud.subtitleSpeaker ?: ""
+                }
+                Surface(
+                    color = Color(0xDF0B1220),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, accent.copy(alpha = 0.85f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (who.isNotBlank()) {
+                            Text(
+                                text = who.uppercase(),
+                                color = accent,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            )
+                        }
+                        Text(
+                            text = "«$line»",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        )
                     }
                 }
             }
@@ -714,6 +787,24 @@ fun GameControlsOverlay(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (hud.canSaveAtPoint) {
+                        Surface(
+                            color = Color(0xFF34E0FF),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .testTag("save_point_button")
+                                .clickable(onClick = onSaveGame),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.Save, contentDescription = null, tint = DeepNight)
+                                Text("ЗБЕРЕГТИ", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
                     if (hud.canRobBank) {
                         Surface(
                             color = SunsetGold,
@@ -831,24 +922,36 @@ fun GameControlsOverlay(
 
 @Composable
 private fun HeroSwitcherPill(hud: GameHudState, onSwitch: () -> Unit) {
-    val activeAccent = if (hud.activeHeroId == 0) HeroOneAccent else HeroTwoAccent
+    val activeAccent = when (hud.activeHeroId) {
+        0 -> HeroOneAccent
+        1 -> HeroTwoAccent
+        else -> HeroThreeAccent
+    }
+    val activeName = when (hud.activeHeroId) {
+        0 -> hud.hero1Name
+        1 -> hud.hero2Name
+        else -> hud.hero3Name
+    }
     Surface(
         color = AsphaltCard,
         shape = RoundedCornerShape(28.dp),
         border = BorderStroke(1.5.dp, activeAccent),
         modifier = Modifier
             .testTag("switch_hero_button")
+            .height(48.dp)
             .clickable(onClick = onSwitch),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             HeroAvatarThumb(resId = R.drawable.hero_1_portrait, selected = hud.activeHeroId == 0, accent = HeroOneAccent)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            HeroAvatarThumb(resId = R.drawable.hero_2_portrait, selected = hud.activeHeroId == 1, accent = HeroTwoAccent)
+            HeroAvatarThumb(resId = R.drawable.hero_3_portrait, selected = hud.activeHeroId == 2, accent = HeroThreeAccent)
+            Column(modifier = Modifier.padding(start = 3.dp, end = 2.dp)) {
                 Text(
-                    text = if (hud.activeHeroId == 0) hud.hero1Name else hud.hero2Name,
+                    text = activeName,
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -858,7 +961,6 @@ private fun HeroSwitcherPill(hud: GameHudState, onSwitch: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
                 )
             }
-            HeroAvatarThumb(resId = R.drawable.hero_2_portrait, selected = hud.activeHeroId == 1, accent = HeroTwoAccent)
         }
     }
 }

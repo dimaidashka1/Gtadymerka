@@ -5,9 +5,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object DymerkaWorldData {
-    // 3464m x 3464m = 11,999,296 m² ≈ 12.0 km²!
-    const val WORLD_HALF = 1732f
-    const val AREA_LABEL = "12 км²"
+    // 30 km wide x 30 km forward! (30,000m x 30,000m open world)
+    const val WORLD_HALF = 15000f
+    const val AREA_LABEL = "30×30 км"
 
     // Lake bounds (Eastern park pond in Velyka Dymerka)
     const val LAKE_X = 76f
@@ -55,6 +55,14 @@ object DymerkaWorldData {
     const val HOSPITAL_SPAWN_X = -92f
     const val HOSPITAL_SPAWN_Z = -13.5f
 
+    // Hero Home & Save Point
+    const val HOME_X = -46f
+    const val HOME_Z = 46f
+    const val HOME_SPAWN_X = -46f
+    const val HOME_SPAWN_Z = 54.5f
+    const val SAVE_X = -46f
+    const val SAVE_Z = 54.5f
+
     // Flagpoles at Central Square
     val flagPositions: List<Pair<Float, Float>> = listOf(
         -7.5f to -7.5f,
@@ -87,10 +95,9 @@ object DymerkaWorldData {
         // Central Square paved plaza
         add(RoadRect(0f, 0f, 24f, 24f, horizontal = true, isSidewalk = true))
 
-        // Main avenue: вул. Броварська (full East-West highway across 3.36 km!)
-        add(RoadRect(0f, 0f, 1680f, 8.2f, horizontal = true))
-        // Cross avenue: вул. Соборна (full North-South highway across 3.28 km!)
-        add(RoadRect(0f, 0f, 8.2f, 1640f, horizontal = false))
+        // Main avenues crossing the full 30×30 km open world!
+        add(RoadRect(0f, 0f, 14800f, 8.8f, horizontal = true))
+        add(RoadRect(0f, 0f, 8.8f, 14800f, horizontal = false))
 
         // Inner town streets
         add(RoadRect(0f, -56f, 260f, 6.0f, horizontal = true))
@@ -110,11 +117,21 @@ object DymerkaWorldData {
         add(RoadRect(-560f, 0f, 7.6f, 560f, horizontal = false))
         add(RoadRect(560f, 0f, 7.6f, 560f, horizontal = false))
 
-        // Outer Mega-Highway / Кільцева 12 км² (±1100m)
+        // Outer Mega-Highway (±1100m)
         add(RoadRect(0f, -1100f, 1100f, 8.4f, horizontal = true))
         add(RoadRect(0f, 1100f, 1100f, 8.4f, horizontal = true))
         add(RoadRect(-1100f, 0f, 8.4f, 1100f, horizontal = false))
         add(RoadRect(1100f, 0f, 8.4f, 1100f, horizontal = false))
+
+        // 30×30 km Grand Ring Highway (±5000m and ±12000m)
+        add(RoadRect(0f, -5000f, 5000f, 9.2f, horizontal = true))
+        add(RoadRect(0f, 5000f, 5000f, 9.2f, horizontal = true))
+        add(RoadRect(-5000f, 0f, 9.2f, 5000f, horizontal = false))
+        add(RoadRect(5000f, 0f, 9.2f, 5000f, horizontal = false))
+        add(RoadRect(0f, -12000f, 12000f, 9.8f, horizontal = true))
+        add(RoadRect(0f, 12000f, 12000f, 9.8f, horizontal = true))
+        add(RoadRect(-12000f, 0f, 9.8f, 12000f, horizontal = false))
+        add(RoadRect(12000f, 0f, 9.8f, 12000f, horizontal = false))
     }
 
     val buildings: List<Building> = buildList {
@@ -124,15 +141,16 @@ object DymerkaWorldData {
         add(Building("school", "Димерський Ліцей", BuildingKind.SCHOOL, 36f, -25f, 15f, 8.5f, 9.5f, Color.rgb(236, 198, 128), Color.rgb(165, 68, 52), true))
         add(Building("cafe", "Кафе і Пекарня", BuildingKind.CAFE, 24f, 22f, 7.5f, 6f, 5.4f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
         add(Building("atb", "АТБ Маркет", BuildingKind.ATB, 46f, 24f, 10.5f, 7.2f, 6.2f, Color.rgb(228, 234, 244), Color.rgb(18, 66, 152)))
-        add(Building("novaposhta", "Нова Пошта №1", BuildingKind.NOVA_POSHTA, -48f, -22f, 6.5f, 5.5f, 4.9f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
+        add(Building("novaposhta", "Нова Пошта №1", BuildingKind.NOVA_POSHTA, -54f, -22f, 6.5f, 5.5f, 4.9f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
         add(Building("townhall", "Селищна рада", BuildingKind.TOWN_HALL, -26f, -40f, 9.5f, 6.2f, 8.6f, Color.rgb(242, 236, 222), Color.rgb(52, 86, 138), true))
         add(Building("pharmacy", "Аптека", BuildingKind.PHARMACY, 18f, 38f, 5.2f, 4.5f, 4.6f, Color.rgb(242, 248, 244), Color.rgb(28, 152, 78)))
         add(Building("gas", "АЗС Димерка", BuildingKind.GAS_STATION, -46f, 29f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
-        add(Building("church", "Свято-Покровський храм", BuildingKind.CHURCH, 0f, -84f, 8.5f, 10f, 11.5f, Color.rgb(250, 248, 242), Color.rgb(245, 192, 34)))
+        add(Building("church", "Свято-Покровський храм", BuildingKind.CHURCH, 24f, -88f, 8.5f, 10f, 11.5f, Color.rgb(250, 248, 242), Color.rgb(245, 192, 34)))
         add(Building("station", "Станція В. Димерка", BuildingKind.STATION, -24f, 82f, 15f, 4.8f, 5.4f, Color.rgb(214, 226, 238), Color.rgb(42, 114, 178), true))
         add(Building("bank", "БАНК Димерки", BuildingKind.BANK, BANK_X, BANK_Z, 10.5f, 7.0f, 9.2f, Color.rgb(232, 236, 242), Color.rgb(24, 134, 72)))
         add(Building("police_station", "Поліцейський відділок", BuildingKind.POLICE_STATION, POLICE_X, POLICE_Z, 10.5f, 6.8f, 8.2f, Color.rgb(214, 224, 242), Color.rgb(24, 62, 142)))
         add(Building("hospital", "Лікарня", BuildingKind.HOSPITAL, HOSPITAL_X, HOSPITAL_Z, 11.5f, 8.0f, 10.2f, Color.rgb(246, 248, 250), Color.rgb(214, 48, 56)))
+        add(Building("hero_home", "Дім героїв", BuildingKind.HOME, HOME_X, HOME_Z, 8.0f, 6.0f, 6.4f, Color.rgb(252, 236, 212), Color.rgb(218, 92, 54), true))
 
         // East residential high-rises
         add(Building("apt_1", "Квартал на Броварській", BuildingKind.APARTMENT, 96f, 22f, 8.5f, 11f, 15.5f, Color.rgb(212, 204, 188), Color.rgb(92, 98, 108)))
@@ -322,41 +340,58 @@ object DymerkaWorldData {
     )
 
     val trees: List<TreeProp> = buildList {
+        fun isBlockedByWorld(x: Float, z: Float): Boolean {
+            if (kotlin.math.abs(x - LAKE_X) < LAKE_HALF_W + 3f && kotlin.math.abs(z - LAKE_Z) < LAKE_HALF_D + 3f) return true
+            for (b in buildings) {
+                if (kotlin.math.abs(x - b.x) < b.halfW + 2.8f && kotlin.math.abs(z - b.z) < b.halfD + 2.8f) return true
+            }
+            for ((gx, gz) in gasPads) {
+                if (kotlin.math.hypot(x - gx, z - gz) < GAS_PAD_RADIUS + 2.5f) return true
+            }
+            return false
+        }
+        fun addIfClear(x: Float, z: Float, scale: Float, isPine: Boolean) {
+            if (!isBlockedByWorld(x, z)) add(TreeProp(x, z, scale, isPine))
+        }
         // Park around the lake
         for (i in 0 until 16) {
             val a = i * (2f * Math.PI.toFloat() / 16f)
-            add(TreeProp(LAKE_X + cos(a) * (LAKE_HALF_W + 9.5f), LAKE_Z + sin(a) * (LAKE_HALF_D + 9.0f), 1.0f + (i % 3) * 0.2f, isPine = i % 2 == 0))
+            addIfClear(LAKE_X + cos(a) * (LAKE_HALF_W + 9.5f), LAKE_Z + sin(a) * (LAKE_HALF_D + 9.0f), 1.0f + (i % 3) * 0.2f, isPine = i % 2 == 0)
         }
-        // Alley along Brovarska ave across 12 km² (spaced efficiently)
+        // Alley along Brovarska ave across 30×30 km (spaced efficiently)
         for (x in -1320..1320 step 56) {
             if (kotlin.math.abs(x) < 28) continue
-            add(TreeProp(x.toFloat(), 14.5f, 1.05f + ((x / 56).and(1)) * 0.24f, isPine = (x / 56) % 3 == 0))
-            add(TreeProp(x.toFloat(), -14.5f, 1.0f + ((x / 56).and(1)) * 0.2f, isPine = (x / 56) % 2 == 0))
+            addIfClear(x.toFloat(), 14.5f, 1.05f + ((x / 56).and(1)) * 0.24f, isPine = (x / 56) % 3 == 0)
+            addIfClear(x.toFloat(), -14.5f, 1.0f + ((x / 56).and(1)) * 0.2f, isPine = (x / 56) % 2 == 0)
         }
         // Alley along Soborna ave
         for (z in -1240..1240 step 58) {
             if (kotlin.math.abs(z) < 28 || kotlin.math.abs(z - RAIL_Z.toInt()) < 16) continue
-            add(TreeProp(14.5f, z.toFloat(), 1.05f, isPine = (z / 58) % 2 == 0))
-            add(TreeProp(-14.5f, z.toFloat(), 1.0f, isPine = (z / 58) % 3 == 0))
+            addIfClear(14.5f, z.toFloat(), 1.05f, isPine = (z / 58) % 2 == 0)
+            addIfClear(-14.5f, z.toFloat(), 1.0f, isPine = (z / 58) % 3 == 0)
         }
-        // Scenic pine groves around the 12 km² perimeter
+        // Scenic pine groves around the perimeter
         for (i in 0 until 96) {
             val angle = i * (2f * Math.PI.toFloat() / 96f)
             val rad = 1480f + (i % 4) * 48f
-            add(TreeProp(cos(angle) * rad, sin(angle) * rad, 2.1f + (i % 3) * 0.35f, isPine = true))
+            addIfClear(cos(angle) * rad, sin(angle) * rad, 2.1f + (i % 3) * 0.35f, isPine = true)
         }
     }
 
     val lamps: List<LampProp> = buildList {
+        fun addLampIfClear(x: Float, z: Float, yaw: Float) {
+            val blocked = buildings.any { kotlin.math.abs(x - it.x) < it.halfW + 1.8f && kotlin.math.abs(z - it.z) < it.halfD + 1.8f }
+            if (!blocked) add(LampProp(x, z, yaw))
+        }
         for (x in -680..680 step 52) {
             if (kotlin.math.abs(x) < 16) continue
-            add(LampProp(x.toFloat(), 9.8f, 180f))
-            add(LampProp(x.toFloat(), -9.8f, 0f))
+            addLampIfClear(x.toFloat(), 9.8f, 180f)
+            addLampIfClear(x.toFloat(), -9.8f, 0f)
         }
         for (z in -640..640 step 54) {
-            if (kotlin.math.abs(z) < 16) continue
-            add(LampProp(9.8f, z.toFloat(), -90f))
-            add(LampProp(-9.8f, z.toFloat(), 90f))
+            if (kotlin.math.abs(z) < 16 || kotlin.math.abs(z - RAIL_Z.toInt()) < 8) continue
+            addLampIfClear(9.8f, z.toFloat(), -90f)
+            addLampIfClear(-9.8f, z.toFloat(), 90f)
         }
     }
 
@@ -364,10 +399,10 @@ object DymerkaWorldData {
         WorldLandmark("Центральна площа", 0f, 0f, Color.rgb(255, 198, 45)),
         WorldLandmark("ФОРА Супермаркет", -30f, -24f, Color.rgb(34, 152, 82)),
         WorldLandmark("АТБ Маркет", 46f, 24f, Color.rgb(24, 92, 198)),
-        WorldLandmark("Нова Пошта №1", -48f, -22f, Color.rgb(220, 32, 42)),
+        WorldLandmark("Нова Пошта №1", -54f, -22f, Color.rgb(220, 32, 42)),
         WorldLandmark("Селищна рада", -26f, -40f, Color.rgb(255, 214, 52)),
         WorldLandmark("Димерський Ліцей", 36f, -25f, Color.rgb(236, 178, 72)),
-        WorldLandmark("Свято-Покровський храм", 0f, -84f, Color.rgb(255, 214, 72)),
+        WorldLandmark("Свято-Покровський храм", 24f, -88f, Color.rgb(255, 214, 72)),
         WorldLandmark("АЗС Димерка", -46f, 18f, Color.rgb(42, 168, 255)),
         WorldLandmark("Озеро / Ставок", LAKE_X, LAKE_Z, Color.rgb(52, 178, 245)),
         WorldLandmark("Станція В. Димерка", -24f, 82f, Color.rgb(112, 178, 240)),
@@ -376,6 +411,7 @@ object DymerkaWorldData {
         WorldLandmark("БАНК Димерки", BANK_X, BANK_Z, Color.rgb(255, 208, 38)),
         WorldLandmark("Поліцейський відділок", POLICE_X, POLICE_Z, Color.rgb(52, 128, 255)),
         WorldLandmark("Лікарня", HOSPITAL_X, HOSPITAL_Z, Color.rgb(255, 68, 78)),
+        WorldLandmark("Дім героїв / Збереження", HOME_X, HOME_Z, Color.rgb(34, 229, 139)),
         WorldLandmark("Промзона / Склади", -138f, 26f, Color.rgb(168, 178, 192)),
         WorldLandmark("ЖК Димерка", 134f, 26f, Color.rgb(222, 226, 234)),
         WorldLandmark("Пшеничні поля", -380f, -260f, Color.rgb(248, 208, 62)),
@@ -385,13 +421,15 @@ object DymerkaWorldData {
         WorldLandmark("Зупинка Парникова", -820f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Логіст. центр Схід", 820f, 40f, Color.rgb(168, 178, 192)),
         WorldLandmark("Агробаза Захід", -820f, -40f, Color.rgb(196, 188, 174)),
-        WorldLandmark("Траса Кільцева 12 км²", 1100f, 0f, Color.rgb(255, 208, 62)),
+        WorldLandmark("Траса Кільцева 30×30 км", 5000f, 0f, Color.rgb(255, 208, 62)),
     )
 
     val missionStarts: List<MissionStartMarker> = listOf(
-        MissionStartMarker(MissionType.DELIVERY, 20f, 12f, "Доставка піци", 450),
-        MissionStartMarker(MissionType.RACE, -14f, 0f, "Перегони по Броварській", 750),
-        MissionStartMarker(MissionType.TOUR, 0f, -26f, "Тур по Димерці", 600),
+        MissionStartMarker(MissionType.DELIVERY, 20f, 12f, "Торт для Каріни", 600),
+        MissionStartMarker(MissionType.TOUR, -24f, 16f, "Справа в банку", 1100),
+        MissionStartMarker(MissionType.TRAIN_JOB, -24f, 70f, "Рейс електрички", 850),
+        MissionStartMarker(MissionType.RACE, -14f, 0f, "Гран-прі 30×30 км", 950),
+        MissionStartMarker(MissionType.LAKE_RESCUE, 44f, -48f, "Порятунок біля ставка", 750),
     )
 
     val patrolWaypoints: List<Pair<Float, Float>> = listOf(
@@ -403,6 +441,19 @@ object DymerkaWorldData {
         -260f to 0f, 260f to 0f, 260f to 260f, -260f to 260f,
     )
 
+    val heroDialogues: List<HeroDialogue> = listOf(
+        HeroDialogue(0, 2, "Каріно, бачила ту тачку? Погнали покатаємось!"),
+        HeroDialogue(2, 0, "Артеме, тільки без штрафів — поліція поруч!"),
+        HeroDialogue(1, 2, "Каріно, тримайся, зараз покажу стант на BMX!"),
+        HeroDialogue(2, 1, "Максе, ти тільки не падай з велика!"),
+        HeroDialogue(0, 1, "Брате, давай перевіримо, чи їде вже електричка!"),
+        HeroDialogue(1, 0, "Якщо що — зустрінемось біля нашого дому!"),
+        HeroDialogue(0, 2, "Ходімо в ФОРУ за морозивом після місії!"),
+        HeroDialogue(2, 0, "І заїдемо в Нову Пошту за посилкою!"),
+        HeroDialogue(1, 0, "Слухай, ця пісня на радіо — просто топ!"),
+        HeroDialogue(2, 1, "Обережно біля банку, там багато охорони."),
+    )
+
     fun districtName(x: Float, z: Float): String {
         val dist = kotlin.math.hypot(x, z)
         return when {
@@ -411,51 +462,73 @@ object DymerkaWorldData {
             x > 100f && kotlin.math.abs(z) < 90f && dist < 350f -> "ЖК / Ставок • $AREA_LABEL"
             z > 82f && z < 160f -> "Залізниця • $AREA_LABEL"
             dist < 300f -> "Приватний сектор • $AREA_LABEL"
-            dist < 850f -> "Поля і траси • $AREA_LABEL"
-            else -> "Околиці 12 км²"
+            dist < 1400f -> "Поля і траси • $AREA_LABEL"
+            dist < 6000f -> "Велика траса • $AREA_LABEL"
+            else -> "Дальні землі 30×30 км"
         }
     }
 
     fun createMission(type: MissionType): ActiveMission = when (type) {
         MissionType.DELIVERY -> ActiveMission(
             type = type,
-            title = "Доставка піци по Димерці",
+            title = "Торт для Каріни",
             checkpoints = listOf(
-                MissionCheckpoint(-30f, -10f, "ФОРА"),
-                MissionCheckpoint(46f, 10f, "АТБ"),
-                MissionCheckpoint(36f, -10f, "Ліцей"),
-                MissionCheckpoint(-24f, 64f, "Станція"),
-                MissionCheckpoint(24f, 10f, "Кафе"),
+                MissionCheckpoint(24f, 12f, "Кафе", "Каріна", "Артеме, забери мій торт у Кафе біля площі!"),
+                MissionCheckpoint(-54f, -12f, "Нова Пошта", "Артем", "Забрав! Тепер швидко заскочимо на Нову Пошту."),
+                MissionCheckpoint(36f, -12f, "Ліцей", "Макс", "Клас! Зараз друзі біля Ліцею зацінять."),
+                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Каріна", "Вези все додому — святкуємо!"),
             ),
-            timeLeft = 85f,
-            reward = 450,
-        )
-        MissionType.RACE -> ActiveMission(
-            type = type,
-            title = "Гран-прі Броварської",
-            checkpoints = listOf(
-                MissionCheckpoint(140f, 0f, "Східна пряма"),
-                MissionCheckpoint(260f, 0f, "Кільце Схід"),
-                MissionCheckpoint(260f, 260f, "Південний поворот"),
-                MissionCheckpoint(-260f, 260f, "Західна траса"),
-                MissionCheckpoint(-260f, 0f, "Броварський виїзд"),
-                MissionCheckpoint(0f, 0f, "Фініш на площі"),
-            ),
-            timeLeft = 115f,
-            reward = 750,
+            timeLeft = 105f,
+            reward = 600,
         )
         MissionType.TOUR -> ActiveMission(
             type = type,
-            title = "Великий тур по Димерці",
+            title = "Справа в банку",
             checkpoints = listOf(
-                MissionCheckpoint(0f, -64f, "Храм"),
-                MissionCheckpoint(-48f, -10f, "Нова Пошта"),
-                MissionCheckpoint(-46f, 18f, "АЗС"),
-                MissionCheckpoint(48f, -48f, "Ставок"),
-                MissionCheckpoint(0f, 14f, "Центральна площа"),
+                MissionCheckpoint(BANK_ROB_X, BANK_ROB_Z, "БАНК", "Макс", "Дивись уважно — чи не бачить нас поліція біля Банку!"),
+                MissionCheckpoint(46f, 12f, "АТБ", "Артем", "Сумку забрали! Заховайся за АТБ."),
+                MissionCheckpoint(24f, -72f, "Храм", "Каріна", "Тепер їдемо до Свято-Покровського храму."),
+                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Макс", "Тікаємо додому і зберігаємо здобич!"),
             ),
-            timeLeft = 95f,
-            reward = 600,
+            timeLeft = 120f,
+            reward = 1100,
+        )
+        MissionType.TRAIN_JOB -> ActiveMission(
+            type = type,
+            title = "Рейс електрички",
+            checkpoints = listOf(
+                MissionCheckpoint(-24f, 74f, "Станція", "Артем", "Поспішай на станцію — електричка ось-ось прийде!"),
+                MissionCheckpoint(46f, 72f, "Східна колія", "Макс", "Круто! Перевір вантаж вздовж колії."),
+                MissionCheckpoint(-46f, 18f, "АЗС", "Каріна", "Тепер заправимось на АЗС біля дому."),
+                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Артем", "Місія майже зроблена — додому!"),
+            ),
+            timeLeft = 110f,
+            reward = 850,
+        )
+        MissionType.RACE -> ActiveMission(
+            type = type,
+            title = "Гран-прі 30×30 км",
+            checkpoints = listOf(
+                MissionCheckpoint(180f, 0f, "Броварська пряма", "Макс", "Газ у підлогу! Доведи, що ти найшвидший!"),
+                MissionCheckpoint(560f, 0f, "Східна об'їзна", "Каріна", "Ого, яка швидкість! Тримайся дороги!"),
+                MissionCheckpoint(560f, 560f, "Південний поворот", "Артем", "Плавний дрифт на повороті!"),
+                MissionCheckpoint(0f, 560f, "Південна пряма", "Макс", "Вмикай нітро — фініш попереду!"),
+                MissionCheckpoint(0f, 0f, "Центральна площа", "Каріна", "Фініш! Ми чемпіони Великої Димерки!"),
+            ),
+            timeLeft = 150f,
+            reward = 950,
+        )
+        MissionType.LAKE_RESCUE -> ActiveMission(
+            type = type,
+            title = "Порятунок біля ставка",
+            checkpoints = listOf(
+                MissionCheckpoint(44f, -48f, "Ставок", "Каріна", "Хтось загубив аптечку біля ставку! Заберімо."),
+                MissionCheckpoint(HOSPITAL_SPAWN_X, HOSPITAL_SPAWN_Z, "Лікарня", "Артем", "Швидко доставляємо в Лікарню!"),
+                MissionCheckpoint(-30f, -12f, "ФОРА", "Макс", "Супер! Заскочимо у ФОРУ за водою."),
+                MissionCheckpoint(POLICE_SPAWN_X, POLICE_SPAWN_Z, "Відділок поліції", "Каріна", "Передамо звіт у відділок поліції."),
+            ),
+            timeLeft = 120f,
+            reward = 750,
         )
     }
 
@@ -463,7 +536,7 @@ object DymerkaWorldData {
         VehicleState(1, VehicleType.CLASSIC, -12f, 0f, 14f, 90f, color = Color.rgb(224, 52, 56), isPlayerOwned = true),
         // Ready-to-ride BMX stunt bicycle right beside the heroes on spawn!
         VehicleState(12, VehicleType.BICYCLE, 5.8f, 0f, 14.4f, 180f, color = Color.rgb(255, 208, 28), isPlayerOwned = true),
-        VehicleState(13, VehicleType.BICYCLE, -14f, 0f, 82f, 90f, color = Color.rgb(34, 218, 178), isPlayerOwned = true),
+        VehicleState(13, VehicleType.BICYCLE, -14f, 0f, 74f, 90f, color = Color.rgb(34, 218, 178), isPlayerOwned = true),
         VehicleState(2, VehicleType.MINIBUS, 28f, 0f, -3.5f, -90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 0),
         VehicleState(3, VehicleType.SPORT, -20f, 0f, -10f, 0f, color = Color.rgb(255, 132, 24)),
         VehicleState(4, VehicleType.SUV, 34f, 0f, -11f, 90f, color = Color.rgb(42, 118, 78)),
@@ -570,8 +643,8 @@ object DymerkaWorldData {
         PickupItem(101, PickupKind.ARMOR, POLICE_SPAWN_X + 5f, 1.15f, POLICE_SPAWN_Z),
         PickupItem(102, PickupKind.ARMOR, BANK_ROB_X - 7f, 1.15f, BANK_ROB_Z + 1f),
         PickupItem(103, PickupKind.ARMOR, 9.5f, 1.15f, 19.5f), // Central Square (easy to find!)
-        PickupItem(104, PickupKind.ARMOR, -48f, 1.15f, -12.5f), // Nova Poshta
-        PickupItem(105, PickupKind.ARMOR, 0f, 1.15f, -66f), // Church square
+        PickupItem(104, PickupKind.ARMOR, -54f, 1.15f, -12.5f), // Nova Poshta
+        PickupItem(105, PickupKind.ARMOR, 24f, 1.15f, -72f), // Church square
         PickupItem(106, PickupKind.ARMOR, -138f, 1.15f, 12f), // Industrial zone
         PickupItem(107, PickupKind.ARMOR, 108f, 1.15f, 12f), // East apartments
         PickupItem(108, PickupKind.ARMOR, HOSPITAL_SPAWN_X + 5f, 1.15f, HOSPITAL_SPAWN_Z),

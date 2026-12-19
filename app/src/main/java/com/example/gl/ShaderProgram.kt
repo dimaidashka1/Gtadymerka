@@ -34,10 +34,14 @@ class ShaderProgram {
     var uTime = -1
     var uSpecular = -1
     var uNightFactor = -1
+    var uUvScale = -1
+    var uUvOffset = -1
 
     private val vertexSrc = """
         uniform mat4 uMvpMatrix;
         uniform mat4 uModelMatrix;
+        uniform vec2 uUvScale;
+        uniform vec2 uUvOffset;
         attribute vec3 aPosition;
         attribute vec3 aNormal;
         attribute vec2 aTexCoord;
@@ -50,13 +54,17 @@ class ShaderProgram {
             vec3 rn = (uModelMatrix * vec4(aNormal, 0.0)).xyz;
             float nlen = length(rn);
             vNormal = (nlen > 0.0001) ? (rn / nlen) : vec3(0.0, 1.0, 0.0);
-            vTexCoord = aTexCoord;
+            vTexCoord = aTexCoord * uUvScale + uUvOffset;
             gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
         }
     """.trimIndent()
 
     private val fragmentSrc = """
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
         varying vec3 vNormal;
         varying vec2 vTexCoord;
         varying vec3 vWorldPos;
@@ -235,6 +243,8 @@ class ShaderProgram {
         uTime = GLES20.glGetUniformLocation(programId, "uTime")
         uSpecular = GLES20.glGetUniformLocation(programId, "uSpecular")
         uNightFactor = GLES20.glGetUniformLocation(programId, "uNightFactor")
+        uUvScale = GLES20.glGetUniformLocation(programId, "uUvScale")
+        uUvOffset = GLES20.glGetUniformLocation(programId, "uUvOffset")
     }
 
     private fun linkProgram(vsSrc: String, fsSrc: String): Int {
@@ -282,6 +292,10 @@ class ShaderProgram {
 
     fun set1i(loc: Int, v: Int) {
         if (loc >= 0) GLES20.glUniform1i(loc, v)
+    }
+
+    fun set2f(loc: Int, x: Float, y: Float) {
+        if (loc >= 0) GLES20.glUniform2f(loc, x, y)
     }
 
     fun set3f(loc: Int, x: Float, y: Float, z: Float) {

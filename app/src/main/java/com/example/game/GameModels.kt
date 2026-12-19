@@ -58,6 +58,8 @@ enum class BuildingKind {
     BANK,
     POLICE_STATION,
     HOSPITAL,
+    HOME,
+    SAVE_POINT,
 }
 
 enum class EndState {
@@ -81,9 +83,11 @@ enum class PickupKind {
 }
 
 enum class MissionType(val titleUk: String) {
-    DELIVERY("Доставка піци"),
-    RACE("Перегони по Броварській"),
-    TOUR("Тур по Димерці"),
+    DELIVERY("Торт для Каріни"),
+    RACE("Гран-прі 30×30 км"),
+    TOUR("Справа в банку"),
+    TRAIN_JOB("Рейс електрички"),
+    LAKE_RESCUE("Порятунок біля ставка"),
 }
 
 enum class PropKind {
@@ -295,6 +299,14 @@ data class MissionCheckpoint(
     val x: Float,
     val z: Float,
     val label: String,
+    val speaker: String = "",
+    val line: String = "",
+)
+
+data class HeroDialogue(
+    val fromHeroId: Int,
+    val toHeroId: Int,
+    val text: String,
 )
 
 data class ActiveMission(
@@ -365,6 +377,8 @@ enum class BlipKind {
     POLICE_STATION,
     HOSPITAL,
     TRAIN,
+    HOME,
+    SAVE,
 }
 
 data class GameHudState(
@@ -374,6 +388,7 @@ data class GameHudState(
     val activeHeroId: Int = 0,
     val hero1Name: String = "Артем",
     val hero2Name: String = "Макс",
+    val hero3Name: String = "Каріна",
     val cash: Int = 500,
     val score: Int = 0,
     val health: Int = 100,
@@ -382,12 +397,20 @@ data class GameHudState(
     val endTimerSec: Int = 0,
     val wantedStars: Int = 0,
     val wantedCooldownProgress: Float = 0f,
+    val policeCanSeePlayer: Boolean = false,
     val isBeingArrested: Boolean = false,
     val arrestProgress: Float = 0f,
     val canRobBank: Boolean = false,
     val bankRobbing: Boolean = false,
     val bankRobProgress: Float = 0f,
     val bankCooldownSec: Int = 0,
+    val canSaveAtPoint: Boolean = false,
+    val hasSavedGame: Boolean = false,
+    val showMap: Boolean = false,
+    val subtitleSpeaker: String? = null,
+    val subtitleTo: String? = null,
+    val subtitleText: String? = null,
+    val subtitleAccentHex: Long = 0xFFFFB800L,
     val radioStation: RadioStation = RadioStation.KALYNA,
     val radioTitle: String = "Ой у лузі калина",
     val radioFreq: String = "101.4",

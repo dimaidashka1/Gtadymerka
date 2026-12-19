@@ -67,6 +67,7 @@ import com.example.ui.theme.ActionCrimson
 import com.example.ui.theme.AsphaltDark
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.HeroOneAccent
+import com.example.ui.theme.HeroThreeAccent
 import com.example.ui.theme.HeroTwoAccent
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
@@ -79,6 +80,7 @@ fun TitleScreenOverlay(
     onSelectHero: (Int) -> Unit,
     onRenameHero: (Int, String) -> Unit,
     onPlay: () -> Unit,
+    onLoadGame: () -> Unit,
 ) {
     var editingHeroId by remember { mutableStateOf<Int?>(null) }
     var draftName by remember { mutableStateOf("") }
@@ -106,55 +108,73 @@ fun TitleScreenOverlay(
             // Left Column: Bold GTA Velyka Dymerka Title + Play CTA
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .weight(0.95f)
+                    .padding(end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     color = SkyBlue,
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
-                        text = "12 КМ² • BMX СТАНТ • ЗАЧЕП • 6★",
+                        text = "30×30 КМ • 3 ГЕРОЇ • МІСІЇ • 6★",
                         color = DeepNight,
-                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontSize = 12.sp),
+                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp, fontSize = 11.sp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
                 Text(
                     text = "ВЕЛИКА ДИМЕРКА",
                     color = SunsetGold,
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 46.sp, lineHeight = 46.sp),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp, lineHeight = 40.sp),
                 )
                 Text(
-                    text = "ФОРА • АТБ • НОВА ПОШТА • ЛІЦЕЙ • СТАВОК • ЕЛЕКТРИЧКА",
+                    text = "ДІМ • БАНК • ПОЛІЦІЯ • КАРТА • ЗБЕРЕЖЕННЯ • ЕЛЕКТРИЧКА",
                     color = Color.White.copy(alpha = 0.9f),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Button(
-                    onClick = onPlay,
-                    colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .width(230.dp)
-                        .height(58.dp)
-                        .testTag("play_button"),
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(30.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "ГРАТИ",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp),
-                    )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onPlay,
+                        colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .width(172.dp)
+                            .height(54.dp)
+                            .testTag("play_button"),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "ГРАТИ",
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                        )
+                    }
+                    if (hud.hasSavedGame) {
+                        OutlinedButton(
+                            onClick = onLoadGame,
+                            border = BorderStroke(1.8.dp, RadarMint),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .height(54.dp)
+                                .testTag("title_load_button"),
+                        ) {
+                            Text(
+                                text = "ПРОДОВЖИТИ",
+                                color = RadarMint,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            )
+                        }
+                    }
                 }
             }
 
-            // Right Column: Two Real Hero Portrait Cards side-by-side
+            // Right Column: Three Real Hero Portrait Cards side-by-side (Артем, Макс, Каріна)
             Column(
-                modifier = Modifier.widthIn(max = 360.dp),
+                modifier = Modifier.widthIn(max = 390.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = "ГОЛОВНІ ГЕРОЇ",
@@ -162,7 +182,7 @@ fun TitleScreenOverlay(
                     style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     HeroCard(
                         name = hud.hero1Name,
@@ -175,7 +195,7 @@ fun TitleScreenOverlay(
                             editingHeroId = 0
                             draftName = hud.hero1Name
                         },
-                        modifier = Modifier.width(156.dp).testTag("select_hero_1_card"),
+                        modifier = Modifier.width(120.dp).testTag("select_hero_1_card"),
                     )
                     HeroCard(
                         name = hud.hero2Name,
@@ -188,7 +208,20 @@ fun TitleScreenOverlay(
                             editingHeroId = 1
                             draftName = hud.hero2Name
                         },
-                        modifier = Modifier.width(156.dp).testTag("select_hero_2_card"),
+                        modifier = Modifier.width(120.dp).testTag("select_hero_2_card"),
+                    )
+                    HeroCard(
+                        name = hud.hero3Name,
+                        badge = "ГЕРОЙ 3",
+                        resId = R.drawable.hero_3_portrait,
+                        accent = HeroThreeAccent,
+                        selected = hud.activeHeroId == 2,
+                        onClick = { onSelectHero(2) },
+                        onEdit = {
+                            editingHeroId = 2
+                            draftName = hud.hero3Name
+                        },
+                        modifier = Modifier.width(120.dp).testTag("select_hero_3_card"),
                     )
                 }
             }
@@ -244,35 +277,39 @@ private fun HeroCard(
         border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) accent else Color.White.copy(alpha = 0.25f)),
         modifier = modifier.clickable(onClick = onClick),
     ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .border(2.5.dp, accent, CircleShape),
-            )
-            Text(badge, color = accent, style = MaterialTheme.typography.labelSmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Image(
+                    painter = painterResource(id = resId),
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(70.dp)
+                        .clip(CircleShape)
+                        .border(2.5.dp, accent, CircleShape),
+                )
+                Text(badge, color = accent, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
                 Text(
                     text = name,
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                    maxLines = 1,
                 )
-                IconButton(onClick = onEdit) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = "Змінити ім'я",
-                        tint = TextMuted,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+            }
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "Змінити ім'я",
+                    tint = TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
@@ -283,6 +320,8 @@ fun PauseMenuOverlay(
     hud: GameHudState,
     onResume: () -> Unit,
     onOpenGarage: () -> Unit,
+    onOpenMap: () -> Unit,
+    onSaveGame: () -> Unit,
     onTriggerWanted: () -> Unit,
     onClearWanted: () -> Unit,
     onReturnToTitle: () -> Unit,
@@ -327,6 +366,25 @@ fun PauseMenuOverlay(
                         modifier = Modifier.weight(1f).height(50.dp),
                     ) {
                         Text("ГАРАЖ", color = SkyBlue, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenMap,
+                        border = BorderStroke(1.5.dp, SunsetGold),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("pause_map_button"),
+                    ) {
+                        Text("КАРТА", color = SunsetGold, style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = onSaveGame,
+                        border = BorderStroke(1.5.dp, RadarMint),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("pause_save_button"),
+                    ) {
+                        Text("ЗБЕРЕГТИ", color = RadarMint, style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 Row(

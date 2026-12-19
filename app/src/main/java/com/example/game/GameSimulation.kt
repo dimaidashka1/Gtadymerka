@@ -38,9 +38,19 @@ class GameSimulation(
             hairColor = Color.rgb(52, 36, 24),
             x = 2.8f, y = 0f, z = 15.2f, yaw = 180f,
         ),
+        HeroState(
+            id = 2, name = "Каріна",
+            shirtColor = Color.rgb(246, 192, 206),
+            sleeveColor = Color.rgb(236, 172, 190),
+            pantsColor = Color.rgb(52, 66, 98),
+            shoeColor = Color.rgb(248, 248, 250),
+            hairColor = Color.rgb(226, 198, 128),
+            x = 0.0f, y = 0f, z = 16.5f, yaw = 180f,
+        ),
     )
 
     @Volatile var activeHeroId: Int = 0
+    private var saveStore: GameSaveStore? = null
     val vehicles: MutableList<VehicleState> = DymerkaWorldData.createInitialVehicles()
     val npcs: MutableList<NpcPedestrian> = DymerkaWorldData.createInitialNpcs()
     val officers: MutableList<PoliceOfficer> = DymerkaWorldData.createInitialOfficers()
@@ -81,6 +91,8 @@ class GameSimulation(
     @Volatile var activeMission: ActiveMission? = null
     var showGarage: Boolean = false
         private set
+    var showMap: Boolean = false
+        private set
     var speedUpgradeLevel: Int = 1
     var nitroUpgradeLevel: Int = 1
     val unlockedVehicles: MutableSet<VehicleType> = mutableSetOf(VehicleType.CLASSIC, VehicleType.BICYCLE)
@@ -88,6 +100,14 @@ class GameSimulation(
     var bannerText: String? = null
     var bannerColorHex: Long = 0xFFFFB800L
     private var bannerTimer: Float = 0f
+
+    private var subtitleSpeaker: String? = null
+    private var subtitleTo: String? = null
+    private var subtitleText: String? = null
+    private var subtitleAccentHex: Long = 0xFFFFB800L
+    private var subtitleTimer: Float = 0f
+    private var nextChatterTimer: Float = 18f
+    private var cachedPoliceCanSee: Boolean = false
 
     val input = ControlInput()
 
@@ -109,8 +129,8 @@ class GameSimulation(
     private var nextVehicleId = 40
     private var nextMissionIndex = 0
 
-    val activeHero: HeroState get() = heroes[activeHeroId]
-    val buddyHero: HeroState get() = heroes[1 - activeHeroId]
+    val activeHero: HeroState get() = heroes[activeHeroId.coerceIn(0, heroes.lastIndex)]
+    val buddyHeroes: List<HeroState> get() = heroes.filter { it.id != activeHeroId }
 
     private val gasPads = DymerkaWorldData.gasPads
 
@@ -138,11 +158,143 @@ class GameSimulation(
         input.cameraPitchDelta = 0f
     }
 
-    fun startGame() = synchronized(lock) {
-        phase = GamePhase.PLAYING
+    fun attachSaveStore(store: GameSaveStore) = synchronized(lock) {
+        saveStore = store
+    }
+
+    fun saveGame(): Boolean = synchronized(lock) {
+        val store = saveStore ?: return@synchronized false
+        val pos = playerPosition()
+        val ok = store.save(
+            GameSaveStore.SavedData(
+                cash = cash,
+                score = score,
+                health = health,
+                armor = armor,
+                activeHeroId = activeHeroId,
+                heroNames = heroes.map { it.name },
+                playerX = pos.first,
+                playerZ = pos.second,
+                speedUpgradeLevel = speedUpgradeLevel,
+                nitroUpgradeLevel = nitroUpgradeLevel,
+                unlockedVehicles = unlockedVehicles.toSet(),
+            ),
+        )
+        if (ok) {
+            sound.playPickup()
+            showBanner("ГРУ ЗБЕРЕЖЕНО!", 0xFF22E58BL, 2.2f)
+        } else {
+            showBanner("Не вдалося зберегти гру", 0xFFFF4757L, 2.0f)
+        }
+        ok
+    }
+
+    fun loadGame(): Boolean = synchronized(lock) {
+        val store = saveStore ?: return@synchronized false
+        val saved = store.load() ?: return@synchronized false
+        cash = saved.cash
+        score = saved.score
+        health = saved.health
+        armor = saved.armor
+        activeHeroId = saved.activeHeroId.coerceIn(0, heroes.lastIndex)
+        saved.heroNames.forEachIndexed { idx, name ->
+            if (idx in heroes.indices && name.isNotBlank()) {
+                heroes[idx].name = name
+            }
+        }
+        speedUpgradeLevel = saved.speedUpgradeLevel
+        nitroUpgradeLevel = saved.nitroUpgradeLevel
+        unlockedVehicles.clear()
+        unlockedVehicles.addAll(saved.unlockedVehicles)
+
+        for (h in heroes) {
+            h.inVehicleId = null
+            h.attachedToTrain = false
+            h.onTrainRoof = false
+            h.y = 0f
+            h.vy = 0f
+            h.grounded = true
+            h.speed = 0f
+        }
+        val safeX = if (!collidesWorld(saved.playerX, saved.playerZ, 0.55f)) saved.playerX else DymerkaWorldData.HOME_SPAWN_X
+        val safeZ = if (!collidesWorld(saved.playerX, saved.playerZ, 0.55f)) saved.playerZ else DymerkaWorldData.HOME_SPAWN_Z
+        activeHero.x = safeX
+        activeHero.z = safeZ
+        buddyHeroes.forEachIndexed { idx, b ->
+            b.x = safeX + (if (idx == 0) -2.2f else 2.2f)
+            b.z = safeZ + 1.5f
+        }
         lookYaw = activeHero.yaw
         lookPitch = 2f
-        showBanner("Велика Димерка 12 км² • BMX • ЗАЧЕП • 6★", 0xFFFFB800L, 2.8f)
+        thirdPersonYawOffset = 0f
+        wantedStars = 0
+        arrestProgress = 0f
+        isBeingArrested = false
+        endState = EndState.NONE
+        showMap = false
+        showGarage = false
+        phase = GamePhase.PLAYING
+        sound.playUpgrade()
+        showBanner("ЗБЕРЕЖЕННЯ ЗАВАНТАЖЕНО!", 0xFF29A8FFL, 2.2f)
+        true
+    }
+
+    fun setMapVisible(visible: Boolean) = synchronized(lock) {
+        showMap = visible
+        if (visible) resetInput()
+    }
+
+    fun teleportTo(x: Float, z: Float, label: String) = synchronized(lock) {
+        val currentVeh = activeVehicle()
+        val tx = x.coerceIn(-DymerkaWorldData.WORLD_HALF + 20f, DymerkaWorldData.WORLD_HALF - 20f)
+        val tz = z.coerceIn(-DymerkaWorldData.WORLD_HALF + 20f, DymerkaWorldData.WORLD_HALF - 20f)
+        if (currentVeh != null) {
+            currentVeh.x = tx
+            currentVeh.z = tz
+            currentVeh.y = 0f
+            currentVeh.speed = 0f
+            currentVeh.vy = 0f
+            currentVeh.grounded = true
+            for (h in heroes) {
+                if (h.inVehicleId == currentVeh.id) {
+                    h.x = tx
+                    h.z = tz
+                    h.y = 0f
+                }
+            }
+        } else {
+            activeHero.attachedToTrain = false
+            activeHero.onTrainRoof = false
+            activeHero.x = tx
+            activeHero.z = tz
+            activeHero.y = 0f
+            activeHero.vy = 0f
+            activeHero.grounded = true
+            buddyHeroes.forEachIndexed { idx, b ->
+                b.x = tx + (if (idx == 0) -2.2f else 2.2f)
+                b.z = tz + 1.4f
+                b.y = 0f
+            }
+        }
+        showMap = false
+        sound.playSwitchHero()
+        showBanner("Переміщено: $label", 0xFF29A8FFL, 1.8f)
+    }
+
+    fun startGame() = synchronized(lock) {
+        phase = GamePhase.PLAYING
+        showMap = false
+        showGarage = false
+        lookYaw = activeHero.yaw
+        lookPitch = 2f
+        showBanner("Велика Димерка 30×30 км • 3 герої • Місії • 6★", 0xFFFFB800L, 2.8f)
+        showSubtitle(
+            speaker = heroes[2].name,
+            to = heroes[0].name,
+            text = "Ласкаво просимо! Наш дім і збереження поруч з банком.",
+            accentHex = heroAccentHex(2),
+            duration = 5.0f,
+        )
     }
 
     fun toggleCameraMode() = synchronized(lock) {
@@ -174,6 +326,7 @@ class GameSimulation(
         resetInput()
         activeHero.attachedToTrain = false
         showGarage = false
+        showMap = false
         phase = GamePhase.TITLE
     }
 
@@ -288,13 +441,17 @@ class GameSimulation(
     }
 
     fun switchHero(targetId: Int? = null) = synchronized(lock) {
-        val nextId = targetId ?: (1 - activeHeroId)
+        val nextId = if (targetId != null && targetId in heroes.indices) {
+            targetId
+        } else {
+            (activeHeroId + 1) % heroes.size
+        }
         if (nextId == activeHeroId) return@synchronized
         activeHeroId = nextId
         thirdPersonYawOffset = 0f
         lookYaw = activeVehicle()?.yaw ?: activeHero.yaw
         sound.playSwitchHero()
-        showBanner("Ви граєте за: ${activeHero.name}", 0xFF29A8FFL, 1.8f)
+        showBanner("Ви граєте за: ${activeHero.name}", heroAccentHex(activeHeroId), 1.8f)
     }
 
     fun renameHero(heroId: Int, newName: String) = synchronized(lock) {
@@ -326,15 +483,17 @@ class GameSimulation(
             lookYaw = currentVeh.yaw
             currentVeh.speed = 0f
 
-            if (buddyHero.inVehicleId == currentVeh.id) {
-                buddyHero.inVehicleId = null
-                val buddySpot = candidates.firstOrNull {
-                    !collidesWorld(it.first, it.second, 0.55f) &&
-                        hypot(it.first - safeExit.first, it.second - safeExit.second) > 1.2f
-                } ?: (safeExit.first + 1.6f to safeExit.second)
-                buddyHero.x = buddySpot.first
-                buddyHero.y = 0f
-                buddyHero.z = buddySpot.second
+            buddyHeroes.forEachIndexed { idx, buddy ->
+                if (buddy.inVehicleId == currentVeh.id) {
+                    buddy.inVehicleId = null
+                    val buddySpot = candidates.firstOrNull {
+                        !collidesWorld(it.first, it.second, 0.55f) &&
+                            hypot(it.first - safeExit.first, it.second - safeExit.second) > (1.2f + idx * 0.9f)
+                    } ?: (safeExit.first + (if (idx == 0) 1.7f else -1.7f) to safeExit.second + 1.0f)
+                    buddy.x = buddySpot.first
+                    buddy.y = 0f
+                    buddy.z = buddySpot.second
+                }
             }
             resetInput()
             sound.playEnterCar()
@@ -349,7 +508,9 @@ class GameSimulation(
         activeHero.x = nearest.x
         activeHero.z = nearest.z
         activeHero.y = nearest.y
-        buddyHero.inVehicleId = nearest.id
+        for (buddy in buddyHeroes) {
+            buddy.inVehicleId = nearest.id
+        }
         wheelieComboCash = 0
         wheelieBonusTimer = 0f
         thirdPersonYawOffset = 0f
@@ -375,9 +536,20 @@ class GameSimulation(
             nextMissionIndex++
             DymerkaWorldData.missionStarts[idx]
         }
-        activeMission = DymerkaWorldData.createMission(chosen.type)
+        val created = DymerkaWorldData.createMission(chosen.type)
+        activeMission = created
         sound.playUpgrade()
         showBanner("Місія: ${chosen.label}!", 0xFFFFB800L, 2.4f)
+        val first = created.currentTarget
+        if (first != null && first.line.isNotBlank()) {
+            showSubtitle(
+                speaker = first.speaker.ifBlank { activeHero.name },
+                to = null,
+                text = first.line,
+                accentHex = speakerAccentHex(first.speaker),
+                duration = 5.2f,
+            )
+        }
     }
 
     fun spawnOrBuyVehicle(type: VehicleType, color: Int) = synchronized(lock) {
@@ -415,7 +587,9 @@ class GameSimulation(
         )
         vehicles.add(v)
         activeHero.inVehicleId = v.id
-        buddyHero.inVehicleId = v.id
+        for (buddy in buddyHeroes) {
+            buddy.inVehicleId = v.id
+        }
         showGarage = false
         resetInput()
         sound.playEnterCar()
@@ -476,6 +650,27 @@ class GameSimulation(
         bannerTimer = duration
     }
 
+    private fun heroAccentHex(heroId: Int): Long = when (heroId) {
+        0 -> 0xFFFFB800L
+        1 -> 0xFFFF5E6CL
+        else -> 0xFFFF7EB6L
+    }
+
+    private fun speakerAccentHex(speaker: String): Long = when (speaker) {
+        heroes[0].name, "Артем" -> 0xFFFFB800L
+        heroes[1].name, "Макс" -> 0xFFFF5E6CL
+        heroes[2].name, "Каріна" -> 0xFFFF7EB6L
+        else -> 0xFF29A8FFL
+    }
+
+    private fun showSubtitle(speaker: String, to: String?, text: String, accentHex: Long, duration: Float = 4.6f) {
+        subtitleSpeaker = speaker
+        subtitleTo = to
+        subtitleText = text
+        subtitleAccentHex = accentHex
+        subtitleTimer = duration
+    }
+
     fun step(rawDt: Float) = synchronized(lock) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
@@ -483,7 +678,7 @@ class GameSimulation(
         // Sync Ukrainian car radio playback state cleanly
         radio.enabled = sound.enabled
         radio.inVehicle = activeVehicle() != null && phase == GamePhase.PLAYING && endState == EndState.NONE
-        radio.paused = phase != GamePhase.PLAYING || showGarage
+        radio.paused = phase != GamePhase.PLAYING || showGarage || showMap
 
         // Frequent commuter train looping smoothly around Velyka Dymerka
         val nearStation = trainX > -70f && trainX < 34f
@@ -510,7 +705,7 @@ class GameSimulation(
             updateParticles(dt)
             return@synchronized
         }
-        if (phase == GamePhase.PAUSED || showGarage) return@synchronized
+        if (phase == GamePhase.PAUSED || showGarage || showMap) return@synchronized
 
         // Wasted / Busted cinematic respawn countdown
         if (endState != EndState.NONE) {
@@ -526,6 +721,32 @@ class GameSimulation(
         if (bannerTimer > 0f) {
             bannerTimer -= dt
             if (bannerTimer <= 0f) bannerText = null
+        }
+        if (subtitleTimer > 0f) {
+            subtitleTimer -= dt
+            if (subtitleTimer <= 0f) {
+                subtitleSpeaker = null
+                subtitleTo = null
+                subtitleText = null
+            }
+        }
+        // Rare spontaneous hero-to-hero chatter subtitles
+        nextChatterTimer -= dt
+        if (nextChatterTimer <= 0f && subtitleText == null && wantedStars == 0 && endState == EndState.NONE) {
+            nextChatterTimer = 22f + Math.random().toFloat() * 14f
+            val list = DymerkaWorldData.heroDialogues
+            if (list.isNotEmpty()) {
+                val dlg = list[(Math.random() * list.size).toInt().coerceIn(0, list.lastIndex)]
+                val fromH = heroes.getOrElse(dlg.fromHeroId) { activeHero }
+                val toH = heroes.getOrElse(dlg.toHeroId) { heroes.first() }
+                showSubtitle(
+                    speaker = fromH.name,
+                    to = toH.name,
+                    text = dlg.text,
+                    accentHex = heroAccentHex(fromH.id),
+                    duration = 4.6f,
+                )
+            }
         }
         if (bumpCooldown > 0f) bumpCooldown -= dt
         if (gasCooldown > 0f) gasCooldown -= dt
@@ -569,10 +790,12 @@ class GameSimulation(
             activeHero.y = currentVeh.y
             activeHero.z = currentVeh.z
             activeHero.yaw = currentVeh.yaw
-            buddyHero.x = currentVeh.x
-            buddyHero.y = currentVeh.y
-            buddyHero.z = currentVeh.z
-            buddyHero.yaw = currentVeh.yaw
+            for (buddy in buddyHeroes) {
+                buddy.x = currentVeh.x
+                buddy.y = currentVeh.y
+                buddy.z = currentVeh.z
+                buddy.yaw = currentVeh.yaw
+            }
         } else {
             if (input.trainGrabPressed) {
                 input.trainGrabPressed = false
@@ -583,7 +806,7 @@ class GameSimulation(
             } else {
                 updateActiveHeroOnFoot(dt)
             }
-            updateBuddyHeroOnFoot(dt)
+            updateBuddyHeroesOnFoot(dt)
         }
 
         if (input.robPressed) {
@@ -591,6 +814,7 @@ class GameSimulation(
             triggerBankRobbery()
         }
 
+        cachedPoliceCanSee = canPoliceSeePlayer()
         updateTrafficAI(dt)
         updateNpcs(dt)
         updateOfficers(dt)
@@ -738,16 +962,24 @@ class GameSimulation(
                 } else {
                     showBanner("ЗБИВ ПЕРЕХОЖОГО!", 0xFFFF4757L, 1.5f)
                 }
-                if (wantedStars < 2 || bumpCooldown <= 0f) {
-                    raiseWantedStar("Бійка з перехожим!")
-                    bumpCooldown = 3.2f
+                if (canPoliceSeePlayer()) {
+                    if (wantedStars < 2 || bumpCooldown <= 0f) {
+                        raiseWantedStar("Поліція бачила бійку!")
+                        bumpCooldown = 3.2f
+                    }
+                } else {
+                    showBanner("Ніхто з поліції не побачив!", 0xFF22E58BL, 1.8f)
                 }
             } else {
                 target.panicTimer = 4.0f
                 spawnBurst(target.x, 1.5f, target.z, Color.WHITE, 5)
-                if (wantedStars == 0 && bumpCooldown <= 0f) {
-                    raiseWantedStar("Напад на перехожого!")
-                    bumpCooldown = 3.5f
+                if (canPoliceSeePlayer()) {
+                    if (wantedStars == 0 && bumpCooldown <= 0f) {
+                        raiseWantedStar("Поліція побачила напад!")
+                        bumpCooldown = 3.5f
+                    }
+                } else if (wantedStars == 0) {
+                    showBanner("Тихо — поліції немає в полі зору!", 0xFF22E58BL, 1.5f)
                 }
             }
             return
@@ -891,32 +1123,38 @@ class GameSimulation(
         }
     }
 
-    private fun updateBuddyHeroOnFoot(dt: Float) {
-        val b = buddyHero
-        if (b.inVehicleId != null) return
-        val dx = activeHero.x - b.x
-        val dz = activeHero.z - b.z
-        val dist = hypot(dx, dz)
-        if (dist > 3.6f) {
-            val spd = if (dist > 10f) 10.2f else 6.2f
-            val vx = (dx / dist) * spd
-            val vz = (dz / dist) * spd
-            val nx = b.x + vx * dt
-            val nz = b.z + vz * dt
-            if (!collidesWorld(nx, b.z, 0.5f)) b.x = nx
-            if (!collidesWorld(b.x, nz, 0.5f)) b.z = nz
-            b.yaw = lerpAngle(b.yaw, Math.toDegrees(atan2(vx.toDouble(), vz.toDouble())).toFloat(), dt * 8f)
-            b.speed = spd
-            b.walkPhase += dt * 9f
-        } else {
-            b.speed = 0f
-        }
-        if (dist > 40f) {
-            val fx = activeHero.x - 2.4f
-            val fz = activeHero.z - 2.4f
-            if (!collidesWorld(fx, fz, 0.55f)) {
-                b.x = fx
-                b.z = fz
+    private fun updateBuddyHeroesOnFoot(dt: Float) {
+        buddyHeroes.forEachIndexed { idx, b ->
+            if (b.inVehicleId != null) return@forEachIndexed
+            val sideOffset = if (idx == 0) -2.2f else 2.2f
+            val backOffset = if (idx == 0) 1.5f else 2.1f
+            val rad = Math.toRadians(activeHero.yaw.toDouble()).toFloat()
+            val targetX = activeHero.x + cos(rad) * sideOffset - sin(rad) * backOffset
+            val targetZ = activeHero.z - sin(rad) * sideOffset - cos(rad) * backOffset
+            val dx = targetX - b.x
+            val dz = targetZ - b.z
+            val dist = hypot(dx, dz)
+            if (dist > 1.8f) {
+                val spd = if (dist > 10f) 10.6f else 6.4f
+                val vx = (dx / dist) * spd
+                val vz = (dz / dist) * spd
+                val nx = b.x + vx * dt
+                val nz = b.z + vz * dt
+                if (!collidesWorld(nx, b.z, 0.5f)) b.x = nx
+                if (!collidesWorld(b.x, nz, 0.5f)) b.z = nz
+                b.yaw = lerpAngle(b.yaw, Math.toDegrees(atan2(vx.toDouble(), vz.toDouble())).toFloat(), dt * 8f)
+                b.speed = spd
+                b.walkPhase += dt * 9f
+            } else {
+                b.speed = 0f
+            }
+            if (dist > 40f) {
+                val fx = activeHero.x + sideOffset
+                val fz = activeHero.z + backOffset
+                if (!collidesWorld(fx, fz, 0.55f)) {
+                    b.x = fx
+                    b.z = fz
+                }
             }
         }
     }
@@ -1182,15 +1420,14 @@ class GameSimulation(
                 npc.hopY = 0f
             }
 
-            // Friendly arcade reaction if player car bumps near an NPC -> knockdown + wanted star!
             if (driving != null && distP < 2.3f && speedAbs > 6f && npc.knockdownTimer <= 0f) {
                 npc.knockdownTimer = 3.8f
                 npc.knockedYaw = driving.yaw
                 npc.hopY = 0.8f
                 spawnBurst(npc.x, 1.2f, npc.z, Color.rgb(255, 224, 92), 8)
                 sound.playPunch()
-                if (bumpCooldown <= 0f) {
-                    raiseWantedStar("Наїзд на перехожого!")
+                if (canPoliceSeePlayer() && bumpCooldown <= 0f) {
+                    raiseWantedStar("Поліція бачила наїзд!")
                     bumpCooldown = 2.8f
                 }
             }
@@ -1223,7 +1460,9 @@ class GameSimulation(
     private fun updatePoliceAI(dt: Float) {
         val pos = playerPosition()
         if (wantedStars > 0 && phase == GamePhase.PLAYING) {
-            wantedCooldown -= dt
+            // Lose stars faster when out of police line of sight!
+            val decayRate = if (cachedPoliceCanSee) 0.25f else 1.15f
+            wantedCooldown -= dt * decayRate
             sirenTimer -= dt
             if (sirenTimer <= 0f) {
                 sirenTimer = (2.6f - wantedStars * 0.25f).coerceAtLeast(1.0f)
@@ -1363,7 +1602,8 @@ class GameSimulation(
                 continue
             }
 
-            val shouldChase = wantedStars > 0 && phase == GamePhase.PLAYING && endState == EndState.NONE && dist < 78f
+            val seesPlayer = hasLineOfSight(off.x, off.z, pos.first, pos.second)
+            val shouldChase = wantedStars > 0 && phase == GamePhase.PLAYING && endState == EndState.NONE && dist < 78f && (seesPlayer || dist < 18f)
             off.pursuing = shouldChase
 
             if (shouldChase) {
@@ -1380,8 +1620,8 @@ class GameSimulation(
                     off.walkPhase += dt * 11f
                 }
 
-                // Armed shooting when wanted >= 2 (or officer chasing after bank robbery)
-                if (wantedStars >= 2 && dist in 4.2f..24f) {
+                // Armed shooting ONLY when officer has line of sight!
+                if (wantedStars >= 2 && seesPlayer && dist in 4.2f..24f) {
                     off.shootCooldown -= dt
                     if (off.shootCooldown <= 0f) {
                         off.shootCooldown = (1.85f - wantedStars * 0.16f).coerceAtLeast(0.75f)
@@ -1390,8 +1630,8 @@ class GameSimulation(
                     }
                 }
 
-                // Arrest attempt when close enough and player isn't speeding away
-                val canArrestHere = dist < 2.8f && (driving == null || playerSpeedAbs < 6.0f) && !activeHero.attachedToTrain
+                // Arrest attempt ONLY when officer sees the player and is close enough!
+                val canArrestHere = seesPlayer && dist < 2.9f && (driving == null || playerSpeedAbs < 6.0f) && !activeHero.attachedToTrain
                 if (canArrestHere) {
                     arrestingAny = true
                 }
@@ -1519,8 +1759,9 @@ class GameSimulation(
         cash -= fee
 
         // Eject safely from vehicle/train
-        activeHero.inVehicleId = null
-        buddyHero.inVehicleId = null
+        for (h in heroes) {
+            h.inVehicleId = null
+        }
         activeHero.attachedToTrain = false
         activeHero.onTrainRoof = false
         activeHero.vy = 0f
@@ -1533,9 +1774,11 @@ class GameSimulation(
         activeHero.x = rx
         activeHero.z = rz
         activeHero.yaw = 0f
-        buddyHero.x = rx + 2.2f
-        buddyHero.z = rz + 1.0f
-        buddyHero.y = 0f
+        buddyHeroes.forEachIndexed { idx, buddy ->
+            buddy.x = rx + (if (idx == 0) 2.2f else -2.2f)
+            buddy.z = rz + 1.0f
+            buddy.y = 0f
+        }
         lookYaw = 0f
         lookPitch = 2f
         thirdPersonYawOffset = 0f
@@ -1662,6 +1905,15 @@ class GameSimulation(
             } else {
                 val next = m.currentTarget
                 showBanner("Точка пройдена! Далі: ${next?.label ?: ""}", 0xFFFFB800L, 1.8f)
+                if (next != null && next.line.isNotBlank()) {
+                    showSubtitle(
+                        speaker = next.speaker.ifBlank { activeHero.name },
+                        to = null,
+                        text = next.line,
+                        accentHex = speakerAccentHex(next.speaker),
+                        duration = 4.8f,
+                    )
+                }
             }
         }
     }
@@ -1804,6 +2056,96 @@ class GameSimulation(
         return false
     }
 
+    private fun hasLineOfSight(ax: Float, az: Float, bx: Float, bz: Float): Boolean {
+        val dx = bx - ax
+        val dz = bz - az
+        val minSegX = minOf(ax, bx)
+        val maxSegX = maxOf(ax, bx)
+        val minSegZ = minOf(az, bz)
+        val maxSegZ = maxOf(az, bz)
+        for (b in DymerkaWorldData.buildings) {
+            if (!b.isSolid) continue
+            if (b.x + b.halfW < minSegX || b.x - b.halfW > maxSegX) continue
+            if (b.z + b.halfD < minSegZ || b.z - b.halfD > maxSegZ) continue
+            var tMin = 0f
+            var tMax = 1f
+            if (abs(dx) < 0.0001f) {
+                if (ax < b.x - b.halfW || ax > b.x + b.halfW) continue
+            } else {
+                val ood = 1f / dx
+                var t1 = (b.x - b.halfW - ax) * ood
+                var t2 = (b.x + b.halfW - ax) * ood
+                if (t1 > t2) {
+                    val tmp = t1; t1 = t2; t2 = tmp
+                }
+                tMin = maxOf(tMin, t1)
+                tMax = minOf(tMax, t2)
+                if (tMin > tMax) continue
+            }
+            if (abs(dz) < 0.0001f) {
+                if (az < b.z - b.halfD || az > b.z + b.halfD) continue
+            } else {
+                val ood = 1f / dz
+                var t1 = (b.z - b.halfD - az) * ood
+                var t2 = (b.z + b.halfD - az) * ood
+                if (t1 > t2) {
+                    val tmp = t1; t1 = t2; t2 = tmp
+                }
+                tMin = maxOf(tMin, t1)
+                tMax = minOf(tMax, t2)
+                if (tMin > tMax) continue
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun canPoliceSeePlayer(maxFootDist: Float = 38f, maxCarDist: Float = 46f): Boolean {
+        val pos = playerPosition()
+        for (off in officers) {
+            if (off.knockdownTimer > 0f) continue
+            val dx = pos.first - off.x
+            val dz = pos.second - off.z
+            if (abs(dx) > maxFootDist || abs(dz) > maxFootDist) continue
+            val dist = hypot(dx, dz)
+            if (dist > maxFootDist) continue
+            val inFront = if (dist < 14f) {
+                true
+            } else {
+                val rad = Math.toRadians(off.yaw.toDouble()).toFloat()
+                val fx = sin(rad)
+                val fz = cos(rad)
+                ((dx / dist) * fx + (dz / dist) * fz) > -0.15f
+            }
+            if (inFront && hasLineOfSight(off.x, off.z, pos.first, pos.second)) {
+                return true
+            }
+        }
+        val activeVid = activeHero.inVehicleId
+        for (veh in vehicles) {
+            if (veh.id == activeVid) continue
+            val isEnforcer = veh.type == VehicleType.POLICE || veh.type == VehicleType.SWAT || veh.type == VehicleType.APC
+            if (!isEnforcer) continue
+            val dx = pos.first - veh.x
+            val dz = pos.second - veh.z
+            if (abs(dx) > maxCarDist || abs(dz) > maxCarDist) continue
+            val dist = hypot(dx, dz)
+            if (dist > maxCarDist) continue
+            val inFront = if (dist < 16f) {
+                true
+            } else {
+                val rad = Math.toRadians(veh.yaw.toDouble()).toFloat()
+                val fx = sin(rad)
+                val fz = cos(rad)
+                ((dx / dist) * fx + (dz / dist) * fz) > -0.15f
+            }
+            if (inFront && hasLineOfSight(veh.x, veh.z, pos.first, pos.second)) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun findNearestVehicle(maxDist: Float): VehicleState? {
         return vehicles
             .map { it to hypot(it.x - activeHero.x, it.z - activeHero.z) }
@@ -1890,6 +2232,8 @@ class GameSimulation(
             add(RadarBlip(DymerkaWorldData.BANK_ROB_X, DymerkaWorldData.BANK_ROB_Z, BlipKind.BANK, Color.rgb(255, 208, 38)))
             add(RadarBlip(DymerkaWorldData.POLICE_X, DymerkaWorldData.POLICE_Z, BlipKind.POLICE_STATION, Color.rgb(52, 128, 255)))
             add(RadarBlip(DymerkaWorldData.HOSPITAL_X, DymerkaWorldData.HOSPITAL_Z, BlipKind.HOSPITAL, Color.rgb(255, 68, 78)))
+            add(RadarBlip(DymerkaWorldData.HOME_X, DymerkaWorldData.HOME_Z, BlipKind.HOME, Color.rgb(34, 229, 139)))
+            add(RadarBlip(DymerkaWorldData.SAVE_X, DymerkaWorldData.SAVE_Z, BlipKind.SAVE, Color.rgb(52, 224, 255)))
             add(RadarBlip(trainX - 20f, DymerkaWorldData.RAIL_Z, BlipKind.TRAIN, Color.rgb(180, 224, 255)))
             for (p in pickups) {
                 if (!p.collected) {
@@ -1902,8 +2246,15 @@ class GameSimulation(
                     )
                 }
             }
-            if (buddyHero.inVehicleId == null) {
-                add(RadarBlip(buddyHero.x, buddyHero.z, BlipKind.BUDDY, Color.rgb(34, 229, 139)))
+            for (buddy in buddyHeroes) {
+                if (buddy.inVehicleId == null) {
+                    val col = when (buddy.id) {
+                        0 -> Color.rgb(255, 184, 0)
+                        1 -> Color.rgb(255, 94, 108)
+                        else -> Color.rgb(255, 126, 182)
+                    }
+                    add(RadarBlip(buddy.x, buddy.z, BlipKind.BUDDY, col))
+                }
             }
             for (npc in npcs) {
                 if (abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
@@ -1946,6 +2297,7 @@ class GameSimulation(
                 officers.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f }
             )
         val distToBank = hypot(pos.first - DymerkaWorldData.BANK_ROB_X, pos.second - DymerkaWorldData.BANK_ROB_Z)
+        val distToSave = hypot(pos.first - DymerkaWorldData.SAVE_X, pos.second - DymerkaWorldData.SAVE_Z)
 
         GameHudState(
             phase = phase,
@@ -1954,6 +2306,7 @@ class GameSimulation(
             activeHeroId = activeHeroId,
             hero1Name = heroes[0].name,
             hero2Name = heroes[1].name,
+            hero3Name = heroes[2].name,
             cash = cash,
             score = score,
             health = health.toInt().coerceIn(0, 100),
@@ -1962,12 +2315,20 @@ class GameSimulation(
             endTimerSec = endTimer.toInt().coerceAtLeast(0),
             wantedStars = wantedStars,
             wantedCooldownProgress = if (wantedStars > 0) (wantedCooldown / wantedMaxCooldown).coerceIn(0f, 1f) else 0f,
+            policeCanSeePlayer = cachedPoliceCanSee,
             isBeingArrested = isBeingArrested,
             arrestProgress = arrestProgress.coerceIn(0f, 1f),
             canRobBank = !bankRobbing && bankCooldown <= 0f && distToBank <= DymerkaWorldData.BANK_ROB_RADIUS,
             bankRobbing = bankRobbing,
             bankRobProgress = (bankRobTimer / bankRobDuration).coerceIn(0f, 1f),
             bankCooldownSec = bankCooldown.toInt().coerceAtLeast(0),
+            canSaveAtPoint = distToSave <= 7.5f,
+            hasSavedGame = saveStore?.hasSave() == true,
+            showMap = showMap,
+            subtitleSpeaker = subtitleSpeaker,
+            subtitleTo = subtitleTo,
+            subtitleText = subtitleText,
+            subtitleAccentHex = subtitleAccentHex,
             radioStation = radio.station,
             radioTitle = radio.station.titleUk,
             radioFreq = radio.station.freqLabel,

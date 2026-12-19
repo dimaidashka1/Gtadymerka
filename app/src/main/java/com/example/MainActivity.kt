@@ -23,9 +23,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.game.GamePhase
+import com.example.game.GameSaveStore
 import com.example.game.GameSimulation
 import com.example.game.SoundEngine
 import com.example.gl.DymerkaRenderer
+import com.example.ui.FullMapOverlay
 import com.example.ui.GameControlsOverlay
 import com.example.ui.GarageOverlay
 import com.example.ui.PauseMenuOverlay
@@ -43,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
         soundEngine = SoundEngine()
         simulation = GameSimulation(soundEngine)
+        simulation.attachSaveStore(GameSaveStore(this))
         simulation.radio.start()
 
         setContent {
@@ -114,8 +117,12 @@ private fun DymerkaGameRoot(
 ) {
     var hud by remember { mutableStateOf(sim.buildHudSnapshot()) }
 
-    BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage) {
+    BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage || hud.showMap) {
         when {
+            hud.showMap -> {
+                sim.setMapVisible(false)
+                hud = sim.buildHudSnapshot()
+            }
             hud.showGarage -> {
                 sim.setGarageVisible(false)
                 hud = sim.buildHudSnapshot()
@@ -172,10 +179,14 @@ private fun DymerkaGameRoot(
                         sim.startGame()
                         hud = sim.buildHudSnapshot()
                     },
+                    onLoadGame = {
+                        sim.loadGame()
+                        hud = sim.buildHudSnapshot()
+                    },
                 )
             }
             GamePhase.PLAYING -> {
-                if (!hud.showGarage) {
+                if (!hud.showGarage && !hud.showMap) {
                     GameControlsOverlay(
                         hud = hud,
                         input = sim.input,
@@ -197,6 +208,14 @@ private fun DymerkaGameRoot(
                         },
                         onOpenGarage = {
                             sim.setGarageVisible(true)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onOpenMap = {
+                            sim.setMapVisible(true)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onSaveGame = {
+                            sim.saveGame()
                             hud = sim.buildHudSnapshot()
                         },
                         onCycleTime = {
@@ -223,7 +242,7 @@ private fun DymerkaGameRoot(
                 }
             }
             GamePhase.PAUSED -> {
-                if (!hud.showGarage) {
+                if (!hud.showGarage && !hud.showMap) {
                     PauseMenuOverlay(
                         hud = hud,
                         onResume = {
@@ -232,6 +251,14 @@ private fun DymerkaGameRoot(
                         },
                         onOpenGarage = {
                             sim.setGarageVisible(true)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onOpenMap = {
+                            sim.setMapVisible(true)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onSaveGame = {
+                            sim.saveGame()
                             hud = sim.buildHudSnapshot()
                         },
                         onTriggerWanted = {
@@ -249,6 +276,28 @@ private fun DymerkaGameRoot(
                     )
                 }
             }
+        }
+
+        if (hud.showMap) {
+            FullMapOverlay(
+                hud = hud,
+                onClose = {
+                    sim.setMapVisible(false)
+                    hud = sim.buildHudSnapshot()
+                },
+                onSaveGame = {
+                    sim.saveGame()
+                    hud = sim.buildHudSnapshot()
+                },
+                onLoadGame = {
+                    sim.loadGame()
+                    hud = sim.buildHudSnapshot()
+                },
+                onTeleportTo = { x, z, label ->
+                    sim.teleportTo(x, z, label)
+                    hud = sim.buildHudSnapshot()
+                },
+            )
         }
 
         if (hud.showGarage) {
@@ -282,6 +331,23 @@ private fun DymerkaGameRoot(
 private class SafeEglConfigChooser : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
         val candidates = arrayOf(
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 24,
+                EGL10.EGL_NONE,
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 24,
+                EGL10.EGL_NONE,
+            ),
             intArrayOf(
                 EGL10.EGL_RENDERABLE_TYPE, 4,
                 EGL10.EGL_RED_SIZE, 8,
