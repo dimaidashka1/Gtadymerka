@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Димерка 3D</string>
+    <string name="game_subtitle">ВЕЛИКА ДИМЕРКА</string>
+    <string name="game_play">ГРАТИ</string>
+    <string name="game_resume">ПРОДОВЖИТИ</string>
+    <string name="game_menu">МЕНЮ</string>
+    <string name="hero_1_default">Артем</string>
+    <string name="hero_2_default">Макс</string>
+    <string name="hero_label_1">ГЕРОЙ 1</string>
+    <string name="hero_label_2">ГЕРОЙ 2</string>
+</resources>

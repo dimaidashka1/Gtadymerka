@@ -1,0 +1,6 @@
+{
+  "name": "Димерка 3D",
+  "description": "3D відкритий світ у Великій Димерці з двома головними героями, авто, місіями та вільним дослідженням.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

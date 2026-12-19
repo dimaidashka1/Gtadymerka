@@ -1,0 +1,257 @@
+package com.example.game
+
+enum class GamePhase {
+    TITLE,
+    PLAYING,
+    PAUSED,
+}
+
+enum class TimeOfDay(val labelUk: String) {
+    SUNSET("Захід"),
+    DAY("День"),
+    NIGHT("Ніч"),
+}
+
+enum class VehicleType(
+    val displayName: String,
+    val maxSpeed: Float,
+    val accel: Float,
+    val turnRate: Float,
+    val halfWidth: Float,
+    val halfLength: Float,
+    val bodyHeight: Float,
+    val cabinHeight: Float,
+    val price: Int,
+) {
+    CLASSIC("Класика ВАЗ", 26f, 16f, 2.5f, 1.05f, 2.2f, 0.7f, 0.6f, 0),
+    MINIBUS("Маршрутка", 22f, 12f, 2.0f, 1.25f, 3.2f, 1.05f, 1.15f, 500),
+    SPORT("Спорткар", 36f, 24f, 2.9f, 1.1f, 2.35f, 0.58f, 0.48f, 1200),
+    SUV("Позашляховик", 28f, 17f, 2.2f, 1.22f, 2.55f, 0.85f, 0.72f, 800),
+    POLICE("Патруль", 32f, 21f, 2.7f, 1.08f, 2.3f, 0.68f, 0.58f, 0),
+    SCOOTER("Скутер", 24f, 20f, 3.3f, 0.55f, 1.25f, 0.55f, 0.35f, 300),
+}
+
+enum class BuildingKind {
+    SCHOOL,
+    FORA,
+    ATB,
+    NOVA_POSHTA,
+    TOWN_HALL,
+    PHARMACY,
+    CHURCH,
+    CAFE,
+    GAS_STATION,
+    STATION,
+    HOUSE,
+    APARTMENT,
+    MONUMENT,
+}
+
+enum class MissionType(val titleUk: String) {
+    DELIVERY("Доставка піци"),
+    RACE("Перегони по Броварській"),
+    TOUR("Тур по Димерці"),
+}
+
+data class Vec3(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f)
+
+data class HeroState(
+    val id: Int,
+    var name: String,
+    val shirtColor: Int,
+    val sleeveColor: Int,
+    val pantsColor: Int,
+    val shoeColor: Int,
+    val hairColor: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var yaw: Float = 0f,
+    var vy: Float = 0f,
+    var speed: Float = 0f,
+    var walkPhase: Float = 0f,
+    var inVehicleId: Int? = null,
+    var grounded: Boolean = true,
+)
+
+data class VehicleState(
+    val id: Int,
+    val type: VehicleType,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var yaw: Float,
+    var pitch: Float = 0f,
+    var speed: Float = 0f,
+    var vy: Float = 0f,
+    var steerAngle: Float = 0f,
+    var wheelSpin: Float = 0f,
+    var color: Int,
+    var nitro: Float = 100f,
+    var driftSmokeTimer: Float = 0f,
+    var grounded: Boolean = true,
+    var isPlayerOwned: Boolean = false,
+    var isTrafficAi: Boolean = false,
+    var aiTargetIndex: Int = 0,
+    var sirenPhase: Float = 0f,
+    var airTime: Float = 0f,
+    var health: Float = 100f,
+)
+
+data class Building(
+    val id: String,
+    val label: String,
+    val kind: BuildingKind,
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfD: Float,
+    val height: Float,
+    val wallColor: Int,
+    val roofColor: Int,
+    val hasGableRoof: Boolean = false,
+    val isSolid: Boolean = true,
+)
+
+data class RoadRect(
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfD: Float,
+    val horizontal: Boolean,
+    val isSidewalk: Boolean = false,
+)
+
+data class TreeProp(val x: Float, val z: Float, val scale: Float, val isPine: Boolean)
+
+data class LampProp(val x: Float, val z: Float, val yaw: Float)
+
+data class RampProp(
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfL: Float,
+    val height: Float,
+    val yaw: Float,
+)
+
+data class CoinProp(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    var collected: Boolean = false,
+    var respawnTimer: Float = 0f,
+)
+
+data class Particle(
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var life: Float,
+    var maxLife: Float,
+    var size: Float,
+    var color: Int,
+)
+
+data class MissionCheckpoint(
+    val x: Float,
+    val z: Float,
+    val label: String,
+)
+
+data class ActiveMission(
+    val type: MissionType,
+    val title: String,
+    val checkpoints: List<MissionCheckpoint>,
+    var currentIndex: Int = 0,
+    var timeLeft: Float = 60f,
+    val reward: Int = 350,
+) {
+    val currentTarget: MissionCheckpoint?
+        get() = checkpoints.getOrNull(currentIndex)
+}
+
+data class MissionStartMarker(
+    val type: MissionType,
+    val x: Float,
+    val z: Float,
+    val label: String,
+    val reward: Int,
+)
+
+data class WorldLandmark(
+    val name: String,
+    val x: Float,
+    val z: Float,
+    val color: Int,
+)
+
+data class ControlInput(
+    var moveX: Float = 0f,
+    var moveY: Float = 0f,
+    var sprint: Boolean = false,
+    var jumpPressed: Boolean = false,
+    var throttle: Float = 0f,
+    var brake: Float = 0f,
+    var steer: Float = 0f,
+    var nitro: Boolean = false,
+    var handbrake: Boolean = false,
+    var hornPressed: Boolean = false,
+    var cameraYawDelta: Float = 0f,
+    var cameraPitchDelta: Float = 0f,
+)
+
+data class RadarBlip(
+    val x: Float,
+    val z: Float,
+    val kind: BlipKind,
+    val color: Int,
+)
+
+enum class BlipKind {
+    VEHICLE,
+    BUDDY,
+    POLICE,
+    COIN,
+    MISSION,
+    MISSION_START,
+    GAS,
+}
+
+data class GameHudState(
+    val phase: GamePhase = GamePhase.TITLE,
+    val timeOfDay: TimeOfDay = TimeOfDay.SUNSET,
+    val activeHeroId: Int = 0,
+    val hero1Name: String = "Артем",
+    val hero2Name: String = "Макс",
+    val cash: Int = 350,
+    val score: Int = 0,
+    val wantedStars: Int = 0,
+    val speedKmh: Int = 0,
+    val nitroPercent: Float = 1f,
+    val inVehicle: Boolean = false,
+    val currentVehicleName: String = "",
+    val canEnterVehicle: Boolean = false,
+    val nearbyVehicleName: String = "",
+    val nearestLandmark: String = "Центральна площа",
+    val activeMissionTitle: String? = null,
+    val activeMissionStep: String? = null,
+    val activeMissionTimeLeft: Int = 0,
+    val canStartMissionLabel: String? = null,
+    val canStartMissionReward: Int = 0,
+    val bannerText: String? = null,
+    val bannerColorHex: Long = 0xFFFFB800L,
+    val soundEnabled: Boolean = true,
+    val showGarage: Boolean = false,
+    val speedUpgradeLevel: Int = 1,
+    val nitroUpgradeLevel: Int = 1,
+    val unlockedVehicles: Set<VehicleType> = setOf(VehicleType.CLASSIC),
+    val playerX: Float = 0f,
+    val playerZ: Float = 0f,
+    val playerYaw: Float = 0f,
+    val radarBlips: List<RadarBlip> = emptyList(),
+)

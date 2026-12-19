@@ -1,0 +1,620 @@
+package com.example.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Garage
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.game.ControlInput
+import com.example.game.GameHudState
+import com.example.ui.theme.ActionCrimson
+import com.example.ui.theme.AsphaltCard
+import com.example.ui.theme.DeepNight
+import com.example.ui.theme.HeroOneAccent
+import com.example.ui.theme.HeroTwoAccent
+import com.example.ui.theme.RadarMint
+import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.SunsetGold
+import kotlin.math.hypot
+
+@Composable
+fun GameControlsOverlay(
+    hud: GameHudState,
+    input: ControlInput,
+    onSwitchHero: () -> Unit,
+    onEnterExitVehicle: () -> Unit,
+    onToggleMission: () -> Unit,
+    onOpenGarage: () -> Unit,
+    onCycleTime: () -> Unit,
+    onToggleSound: () -> Unit,
+    onPause: () -> Unit,
+) {
+    // Track steering buttons independently so releasing one never sticks the other
+    var leftSteerHeld by remember { mutableStateOf(false) }
+    var rightSteerHeld by remember { mutableStateOf(false) }
+
+    fun syncSteer() {
+        input.steer = (if (rightSteerHeld) 1f else 0f) - (if (leftSteerHeld) 1f else 0f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    input.cameraYawDelta -= dragAmount.x * 0.72f
+                    input.cameraPitchDelta += dragAmount.y * 0.45f
+                }
+            }
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        // TOP ROW: Compact Radar+Cash (Left), Mission Pill (Center), Hero Switcher+Actions (Right)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            // Left: Radar + Cash + Landmark + Wanted Stars
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                DymerkaRadar(hud = hud, size = 94.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, RadarMint.copy(alpha = 0.6f)),
+                    ) {
+                        Text(
+                            text = "${hud.cash} ₴",
+                            color = RadarMint,
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = hud.nearestLandmark,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    if (hud.wantedStars > 0) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ActionCrimson.copy(alpha = 0.88f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            repeat(hud.wantedStars) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = "Зірка розшуку",
+                                    tint = SunsetGold,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Center: Mission pill + Toast banner (keeps middle of widescreen super clean!)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) {
+                if (hud.activeMissionTitle != null) {
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, SunsetGold),
+                        modifier = Modifier.clickable(onClick = onToggleMission),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.Flag, contentDescription = null, tint = SunsetGold, modifier = Modifier.size(16.dp))
+                            Column {
+                                Text(hud.activeMissionTitle, color = SunsetGold, style = MaterialTheme.typography.labelMedium)
+                                Text(hud.activeMissionStep ?: "", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(
+                                text = "${hud.activeMissionTimeLeft}с",
+                                color = if (hud.activeMissionTimeLeft < 15) ActionCrimson else RadarMint,
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = SunsetGold.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .testTag("mission_start_button")
+                            .clickable(onClick = onToggleMission),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Filled.Flag, contentDescription = null, tint = DeepNight, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = hud.canStartMissionLabel?.let { "МІСІЯ: $it (+${hud.canStartMissionReward} ₴)" } ?: "ПОЧАТИ МІСІЮ",
+                                color = DeepNight,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = hud.bannerText != null, enter = fadeIn(), exit = fadeOut()) {
+                    hud.bannerText?.let { msg ->
+                        Surface(
+                            color = Color(0xEE101624),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, Color(hud.bannerColorHex)),
+                        ) {
+                            Text(
+                                text = msg,
+                                color = Color(hud.bannerColorHex),
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Right: Hero Switcher + Compact Icon Row
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                HeroSwitcherPill(hud = hud, onSwitch = onSwitchHero)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AsphaltCard),
+                ) {
+                    IconButton(onClick = onOpenGarage, modifier = Modifier.testTag("garage_button")) {
+                        Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SunsetGold)
+                    }
+                    IconButton(onClick = onCycleTime, modifier = Modifier.testTag("time_toggle_button")) {
+                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SkyBlue)
+                    }
+                    IconButton(onClick = onToggleSound, modifier = Modifier.testTag("sound_toggle_button")) {
+                        Icon(
+                            if (hud.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = "Звук",
+                            tint = Color.White,
+                        )
+                    }
+                    IconButton(onClick = onPause, modifier = Modifier.testTag("pause_button")) {
+                        Icon(Icons.Filled.Pause, contentDescription = "Пауза", tint = Color.White)
+                    }
+                }
+            }
+        }
+
+        // BOTTOM CONTROLS: Wide ergonomic landscape layout
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (hud.inVehicle) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HoldActionButton(
+                        label = "ЛІВО",
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        accent = SkyBlue,
+                        modifier = Modifier.size(width = 76.dp, height = 66.dp).testTag("steer_left_button"),
+                        onPressedChange = {
+                            leftSteerHeld = it
+                            syncSteer()
+                        },
+                    )
+                    HoldActionButton(
+                        label = "ПРАВО",
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        accent = SkyBlue,
+                        modifier = Modifier.size(width = 76.dp, height = 66.dp).testTag("steer_right_button"),
+                        onPressedChange = {
+                            rightSteerHeld = it
+                            syncSteer()
+                        },
+                    )
+                }
+            } else {
+                VirtualJoystick(
+                    onChange = { x, y ->
+                        input.moveX = x
+                        input.moveY = y
+                    },
+                )
+            }
+
+            // Center compact Speedometer + Nitro gauge when driving
+            if (hud.inVehicle) {
+                Surface(
+                    color = AsphaltCard,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "${hud.speedKmh}",
+                                color = Color.White,
+                                style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 26.sp),
+                            )
+                            Text("КМ/ГОД", color = SunsetGold, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(hud.currentVehicleName, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                            LinearProgressIndicator(
+                                progress = { hud.nitroPercent.coerceIn(0f, 1f) },
+                                color = SkyBlue,
+                                trackColor = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier.width(74.dp).height(6.dp).clip(RoundedCornerShape(4.dp)),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Right side controls
+            if (hud.inVehicle) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TapActionButton(
+                            label = "СИГНАЛ",
+                            icon = Icons.Filled.NotificationsActive,
+                            accent = SunsetGold,
+                            onClick = { input.hornPressed = true },
+                            modifier = Modifier.testTag("horn_button"),
+                        )
+                        HoldActionButton(
+                            label = "НІТРО",
+                            icon = Icons.Filled.Bolt,
+                            accent = SkyBlue,
+                            modifier = Modifier.size(width = 68.dp, height = 54.dp).testTag("nitro_button"),
+                            onPressedChange = { input.nitro = it },
+                        )
+                        TapActionButton(
+                            label = "ВИЙТИ",
+                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                            accent = ActionCrimson,
+                            onClick = onEnterExitVehicle,
+                            modifier = Modifier.testTag("exit_car_button"),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HoldActionButton(
+                            label = "ГАЛЬМО",
+                            icon = null,
+                            accent = ActionCrimson,
+                            modifier = Modifier.size(width = 76.dp, height = 64.dp).testTag("brake_button"),
+                            onPressedChange = {
+                                input.brake = if (it) 1f else 0f
+                                input.handbrake = it
+                            },
+                        )
+                        HoldActionButton(
+                            label = "ГАЗ",
+                            icon = null,
+                            accent = RadarMint,
+                            modifier = Modifier.width(102.dp).height(64.dp).testTag("gas_button"),
+                            onPressedChange = { input.throttle = if (it) 1f else 0f },
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (hud.canEnterVehicle) {
+                        Surface(
+                            color = RadarMint,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .testTag("enter_car_button")
+                                .clickable(onClick = onEnterExitVehicle),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = DeepNight)
+                                Text("СІСТИ: ${hud.nearbyVehicleName}", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    HoldActionButton(
+                        label = "БІГ",
+                        icon = Icons.Filled.DirectionsRun,
+                        accent = SkyBlue,
+                        modifier = Modifier.size(66.dp).testTag("sprint_button"),
+                        onPressedChange = { input.sprint = it },
+                    )
+                    TapActionButton(
+                        label = "СТРИБ",
+                        icon = null,
+                        accent = SunsetGold,
+                        onClick = { input.jumpPressed = true },
+                        modifier = Modifier.size(66.dp).testTag("jump_button"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroSwitcherPill(hud: GameHudState, onSwitch: () -> Unit) {
+    val activeAccent = if (hud.activeHeroId == 0) HeroOneAccent else HeroTwoAccent
+    Surface(
+        color = AsphaltCard,
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.5.dp, activeAccent),
+        modifier = Modifier
+            .testTag("switch_hero_button")
+            .clickable(onClick = onSwitch),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HeroAvatarThumb(resId = R.drawable.hero_1_portrait, selected = hud.activeHeroId == 0, accent = HeroOneAccent)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (hud.activeHeroId == 0) hud.hero1Name else hud.hero2Name,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    text = "ЗМІНИТИ",
+                    color = activeAccent,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                )
+            }
+            HeroAvatarThumb(resId = R.drawable.hero_2_portrait, selected = hud.activeHeroId == 1, accent = HeroTwoAccent)
+        }
+    }
+}
+
+@Composable
+private fun HeroAvatarThumb(resId: Int, selected: Boolean, accent: Color) {
+    Image(
+        painter = painterResource(id = resId),
+        contentDescription = "Портрет героя",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(if (selected) 38.dp else 30.dp)
+            .clip(CircleShape)
+            .border(if (selected) 2.5.dp else 1.dp, if (selected) accent else Color.White.copy(alpha = 0.4f), CircleShape),
+    )
+}
+
+@Composable
+private fun VirtualJoystick(
+    onChange: (Float, Float) -> Unit,
+) {
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    val maxRadius = 56f
+
+    Box(
+        modifier = Modifier
+            .size(116.dp)
+            .clip(CircleShape)
+            .background(Color(0x66101828))
+            .border(2.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = {
+                        knobOffset = Offset.Zero
+                        onChange(0f, 0f)
+                    },
+                    onDragCancel = {
+                        knobOffset = Offset.Zero
+                        onChange(0f, 0f)
+                    },
+                ) { change, dragAmount ->
+                    change.consume()
+                    val next = knobOffset + dragAmount
+                    val len = hypot(next.x, next.y)
+                    val clamped = if (len > maxRadius) next * (maxRadius / len) else next
+                    knobOffset = clamped
+                    onChange(clamped.x / maxRadius, -clamped.y / maxRadius)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(SunsetGold.copy(alpha = 0.95f), SunsetGold.copy(alpha = 0.6f)),
+                    center = center + knobOffset,
+                    radius = 44f,
+                ),
+                radius = 38f,
+                center = center + knobOffset,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HoldActionButton(
+    label: String,
+    icon: ImageVector?,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onPressedChange: (Boolean) -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val currentCallback by rememberUpdatedState(onPressedChange)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (pressed) accent.copy(alpha = 0.9f) else Color(0xCC121A2A))
+            .border(2.dp, accent, RoundedCornerShape(18.dp))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    currentCallback(true)
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        pressed = false
+                        currentCallback(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (pressed) DeepNight else accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Text(
+                text = label,
+                color = if (pressed) DeepNight else Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TapActionButton(
+    label: String,
+    icon: ImageVector?,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(width = 66.dp, height = 54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xCC121A2A))
+            .border(2.dp, accent, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon != null) {
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
+            }
+            Text(
+                text = label,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            )
+        }
+    }
+}
