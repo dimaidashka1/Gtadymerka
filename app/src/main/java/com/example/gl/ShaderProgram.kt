@@ -282,8 +282,47 @@ class ShaderProgram {
         return shader
     }
 
+    // Frame-level GL state cache to avoid redundant uniform/texture/blend calls
+    var lastBoundMesh: MeshBuffer? = null
+    var lastTextureId: Int = -1
+    var lastUseTexture: Float = -1f
+    var lastUnlit: Float = -1f
+    var lastShaderMode: Float = -1f
+    var lastSpecular: Float = -1f
+    var lastUvScaleX: Float = Float.NaN
+    var lastUvScaleY: Float = Float.NaN
+    var lastUvOffsetX: Float = Float.NaN
+    var lastUvOffsetY: Float = Float.NaN
+    var blendEnabled: Boolean = false
+
     fun use() {
-        if (programId != 0) GLES20.glUseProgram(programId)
+        if (programId == 0) return
+        GLES20.glUseProgram(programId)
+        if (aPosition >= 0) GLES20.glEnableVertexAttribArray(aPosition)
+        if (aNormal >= 0) GLES20.glEnableVertexAttribArray(aNormal)
+        if (aTexCoord >= 0) GLES20.glEnableVertexAttribArray(aTexCoord)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        set1i(uTexture, 0)
+
+        lastBoundMesh = null
+        lastTextureId = -1
+        lastUseTexture = -1f
+        lastUnlit = -1f
+        lastShaderMode = -1f
+        lastSpecular = -1f
+        lastUvScaleX = Float.NaN
+        lastUvScaleY = Float.NaN
+        lastUvOffsetX = Float.NaN
+        lastUvOffsetY = Float.NaN
+        GLES20.glDisable(GLES20.GL_BLEND)
+        blendEnabled = false
+    }
+
+    fun setBlend(enable: Boolean) {
+        if (blendEnabled != enable) {
+            blendEnabled = enable
+            if (enable) GLES20.glEnable(GLES20.GL_BLEND) else GLES20.glDisable(GLES20.GL_BLEND)
+        }
     }
 
     fun set1f(loc: Int, v: Float) {

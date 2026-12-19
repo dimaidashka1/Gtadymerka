@@ -138,6 +138,10 @@ fun GameControlsOverlay(
     onOpenShop: () -> Unit,
     onCycleWeapon: () -> Unit,
     onPetCat: () -> Unit,
+    onBoardTrain: () -> Unit,
+    onExitTrain: () -> Unit,
+    onSwitchTrainCompartment: () -> Unit,
+    onOpenTrainDestinations: () -> Unit,
 ) {
     // Track steering buttons independently so releasing one never sticks the other
     var leftSteerHeld by remember { mutableStateOf(false) }
@@ -694,8 +698,8 @@ fun GameControlsOverlay(
                 )
             }
 
-            // Center compact Speedometer + Ukrainian Radio Switcher + Wheelie / Train Surfing gauge
-            if (hud.inVehicle || hud.isOnTrain) {
+            // Center compact Speedometer + Ukrainian Radio Switcher + Wheelie / Train gauge
+            if (hud.inVehicle || hud.isOnTrain || hud.trainMode != com.example.game.TrainCarMode.NONE) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (hud.inVehicle && hud.canRobBank) {
                         Surface(
@@ -747,7 +751,7 @@ fun GameControlsOverlay(
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     )
                                     Text(
-                                        text = "РАДІО • НАТИСНИ",
+                                        text = if (hud.radioStation == RadioStation.OFF) "РАДІО ВИМК." else "${hud.radioStatus} • НАТИСНИ",
                                         color = SkyBlue.copy(alpha = 0.85f),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
                                     )
@@ -779,6 +783,21 @@ fun GameControlsOverlay(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                             )
                         }
+                    } else if (hud.trainMode != com.example.game.TrainCarMode.NONE) {
+                        val cabActive = hud.trainMode == com.example.game.TrainCarMode.DRIVER_CAB
+                        Surface(
+                            color = if (cabActive) SunsetGold else SkyBlue,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                text = hud.trainTravelBanner
+                                    ?: hud.trainAtStationName?.let { "$it • Двері відчинено" }
+                                    ?: if (cabActive) "КАБІНА МАШИНІСТА • ${hud.currentCityName}" else "У ВАГОНІ ПОТЯГА • ${hud.currentCityName}",
+                                color = DeepNight,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                     Surface(
                         color = AsphaltCard,
@@ -791,8 +810,9 @@ fun GameControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                val shownSpeed = if (hud.trainMode != com.example.game.TrainCarMode.NONE) hud.trainSpeedKmh else hud.speedKmh
                                 Text(
-                                    text = "${hud.speedKmh}",
+                                    text = "$shownSpeed",
                                     color = Color.White,
                                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 26.sp),
                                 )
@@ -800,7 +820,12 @@ fun GameControlsOverlay(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    if (hud.isOnTrain) "Електричка" else hud.currentVehicleName,
+                                    when {
+                                        hud.trainMode == com.example.game.TrainCarMode.DRIVER_CAB -> "Кабіна машиніста"
+                                        hud.trainMode == com.example.game.TrainCarMode.PASSENGER -> "Електричка (Вагон)"
+                                        hud.isOnTrain -> "Електричка"
+                                        else -> hud.currentVehicleName
+                                    },
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
@@ -918,6 +943,98 @@ fun GameControlsOverlay(
                             modifier = Modifier.width(102.dp).height(64.dp).testTag("gas_button"),
                             onPressedChange = { input.throttle = if (it) 1f else 0f },
                         )
+                    }
+                }
+            } else if (hud.trainMode != com.example.game.TrainCarMode.NONE) {
+                val inCab = hud.trainMode == com.example.game.TrainCarMode.DRIVER_CAB
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = SkyBlue,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("switch_train_compartment_button")
+                                .clickable(onClick = onSwitchTrainCompartment),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Filled.Train, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = if (inCab) "У ВАГОН" else "КАБІНА МАШИНІСТА",
+                                    color = DeepNight,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                )
+                            }
+                        }
+                        Surface(
+                            color = SunsetGold,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("train_destinations_button")
+                                .clickable(onClick = onOpenTrainDestinations),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Filled.Map, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                Text("КУДИ ЇХАТИ (КИЇВ)", color = DeepNight, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp))
+                            }
+                        }
+                        Surface(
+                            color = ActionCrimson,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("exit_train_button")
+                                .clickable(onClick = onExitTrain),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text("ВИЙТИ", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp))
+                            }
+                        }
+                    }
+                    if (inCab) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TapActionButton(
+                                label = "ГУДОК",
+                                icon = Icons.Filled.NotificationsActive,
+                                accent = SunsetGold,
+                                onClick = { input.hornPressed = true },
+                                modifier = Modifier.testTag("train_horn_button"),
+                            )
+                            HoldActionButton(
+                                label = "ГАЛЬМО",
+                                icon = null,
+                                accent = ActionCrimson,
+                                modifier = Modifier.size(width = 76.dp, height = 60.dp).testTag("train_brake_button"),
+                                onPressedChange = { input.brake = if (it) 1f else 0f },
+                            )
+                            HoldActionButton(
+                                label = "ГАЗ",
+                                icon = null,
+                                accent = RadarMint,
+                                modifier = Modifier.width(96.dp).height(60.dp).testTag("train_gas_button"),
+                                onPressedChange = { input.throttle = if (it) 1f else 0f },
+                            )
+                        }
                     }
                 }
             } else if (hud.isOnTrain) {
@@ -1057,6 +1174,25 @@ fun GameControlsOverlay(
                                 ) {
                                     Icon(Icons.Filled.Storefront, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
                                     Text("ПОГРАБУВАТИ!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (hud.canBoardTrain) {
+                            Surface(
+                                color = SkyBlue,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("board_train_button")
+                                    .clickable(onClick = onBoardTrain),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.Train, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text("УВІЙТИ В ПОТЯГ", color = DeepNight, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp))
                                 }
                             }
                         }

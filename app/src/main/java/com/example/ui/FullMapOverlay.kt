@@ -361,7 +361,7 @@ fun FullMapOverlay(
                         LegendRow(Icons.Filled.Home, RadarMint, "Дім", "База всіх 3 героїв")
                         LegendRow(Icons.Filled.Save, Color(0xFF34E0FF), "Збереження", "Точка запису прогресу")
                         LegendRow(Icons.Filled.LocalHospital, ActionCrimson, "Лікарня", "Аптечки та респавн")
-                        LegendRow(Icons.Filled.Train, Color(0xFFB4E4FF), "Електричка", "Можна робити ЗАЧЕП")
+                        LegendRow(Icons.Filled.Train, Color(0xFFB4E4FF), "Електричка і Платформи", "Вхід у вагон, кабіна, рейс у Київ")
                         LegendRow(Icons.Filled.Storefront, SunsetGold, "Магазини і Ліцей", "Sensei, Тир, Копієчка, Аврора")
                         LegendRow(Icons.Filled.Security, Color(0xFF7EC84E), "Військова база", "Танк, вертоліт, літак (північ)")
                         LegendRow(Icons.Filled.Pets, Color(0xFFFFB448), "Коти", "Рідко з'являються у дворах")
@@ -394,6 +394,22 @@ fun FullMapOverlay(
                             }
                             QuickJumpChip("ЛІЦЕЙ", SkyBlue, Modifier.weight(1f).testTag("map_tp_school")) {
                                 onTeleportTo(36f, -13f, "Димерський Ліцей")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            QuickJumpChip("КИЇВ (ВОКЗАЛ)", SunsetGold, Modifier.weight(1f).testTag("map_tp_kyiv")) {
+                                onTeleportTo(-12800f, 82f, "Київ • Вокзал")
+                            }
+                            QuickJumpChip("БРОВАРИ", SkyBlue, Modifier.weight(1f).testTag("map_tp_brovary")) {
+                                onTeleportTo(-4800f, 82f, "Бровари")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            QuickJumpChip("БОРИСПІЛЬ", RadarMint, Modifier.weight(1f).testTag("map_tp_boryspil")) {
+                                onTeleportTo(6400f, 82f, "Бориспіль")
+                            }
+                            QuickJumpChip("СТАНЦІЯ ДИМЕРКА", Color(0xFFB4E4FF), Modifier.weight(1f).testTag("map_tp_station")) {
+                                onTeleportTo(-24f, 86f, "Станція Велика Димерка")
                             }
                         }
                         QuickJumpChip("ВІЙСЬКОВА БАЗА (ТАНК / ЛІТАК)", Color(0xFF7EC84E), Modifier.fillMaxWidth().testTag("map_tp_military")) {

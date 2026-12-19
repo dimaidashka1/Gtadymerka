@@ -19,21 +19,49 @@ class MeshBuffer(data: FloatArray) {
             position(0)
         }
 
-    fun draw(shader: ShaderProgram) {
-        if (shader.aPosition >= 0) {
+    private var vboId: Int = 0
+
+    fun uploadToGpu() {
+        val ids = IntArray(1)
+        GLES20.glGenBuffers(1, ids, 0)
+        if (ids[0] != 0) {
+            vboId = ids[0]
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
             buffer.position(0)
-            GLES20.glVertexAttribPointer(shader.aPosition, 3, GLES20.GL_FLOAT, false, 32, buffer)
-            GLES20.glEnableVertexAttribArray(shader.aPosition)
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vertexCount * 32, buffer, GLES20.GL_STATIC_DRAW)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         }
-        if (shader.aNormal >= 0) {
-            buffer.position(3)
-            GLES20.glVertexAttribPointer(shader.aNormal, 3, GLES20.GL_FLOAT, false, 32, buffer)
-            GLES20.glEnableVertexAttribArray(shader.aNormal)
-        }
-        if (shader.aTexCoord >= 0) {
-            buffer.position(6)
-            GLES20.glVertexAttribPointer(shader.aTexCoord, 2, GLES20.GL_FLOAT, false, 32, buffer)
-            GLES20.glEnableVertexAttribArray(shader.aTexCoord)
+    }
+
+    fun draw(shader: ShaderProgram) {
+        if (shader.lastBoundMesh !== this) {
+            shader.lastBoundMesh = this
+            if (vboId != 0) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
+                if (shader.aPosition >= 0) {
+                    GLES20.glVertexAttribPointer(shader.aPosition, 3, GLES20.GL_FLOAT, false, 32, 0)
+                }
+                if (shader.aNormal >= 0) {
+                    GLES20.glVertexAttribPointer(shader.aNormal, 3, GLES20.GL_FLOAT, false, 32, 12)
+                }
+                if (shader.aTexCoord >= 0) {
+                    GLES20.glVertexAttribPointer(shader.aTexCoord, 2, GLES20.GL_FLOAT, false, 32, 24)
+                }
+            } else {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+                if (shader.aPosition >= 0) {
+                    buffer.position(0)
+                    GLES20.glVertexAttribPointer(shader.aPosition, 3, GLES20.GL_FLOAT, false, 32, buffer)
+                }
+                if (shader.aNormal >= 0) {
+                    buffer.position(3)
+                    GLES20.glVertexAttribPointer(shader.aNormal, 3, GLES20.GL_FLOAT, false, 32, buffer)
+                }
+                if (shader.aTexCoord >= 0) {
+                    buffer.position(6)
+                    GLES20.glVertexAttribPointer(shader.aTexCoord, 2, GLES20.GL_FLOAT, false, 32, buffer)
+                }
+            }
         }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
     }
@@ -53,15 +81,15 @@ object MeshPrimitives {
     lateinit var sphereLow: MeshBuffer
 
     fun init() {
-        cube = buildCube()
-        frontFaceQuad = buildFrontFaceQuad()
-        flatQuad = buildFlatQuad()
-        cylinder = buildCylinder(14, closed = true)
-        openCylinder = buildCylinder(18, closed = false)
-        cone = buildCone(12)
-        gableRoof = buildGableRoof()
-        rampWedge = buildRampWedge()
-        sphereLow = buildSphere(10, 7)
+        cube = buildCube().apply { uploadToGpu() }
+        frontFaceQuad = buildFrontFaceQuad().apply { uploadToGpu() }
+        flatQuad = buildFlatQuad().apply { uploadToGpu() }
+        cylinder = buildCylinder(14, closed = true).apply { uploadToGpu() }
+        openCylinder = buildCylinder(18, closed = false).apply { uploadToGpu() }
+        cone = buildCone(12).apply { uploadToGpu() }
+        gableRoof = buildGableRoof().apply { uploadToGpu() }
+        rampWedge = buildRampWedge().apply { uploadToGpu() }
+        sphereLow = buildSphere(10, 7).apply { uploadToGpu() }
         isReady = true
     }
 
@@ -92,17 +120,11 @@ object MeshPrimitives {
             d.vert(x3, y3, z3, nx, ny, nz, 0f, 0f)
         }
         val h = 0.5f
-        // Front (+Z)
         face(-h, -h, h, h, -h, h, h, h, h, -h, h, h, 0f, 0f, 1f)
-        // Back (-Z)
         face(h, -h, -h, -h, -h, -h, -h, h, -h, h, h, -h, 0f, 0f, -1f)
-        // Right (+X)
         face(h, -h, h, h, -h, -h, h, h, -h, h, h, h, 1f, 0f, 0f)
-        // Left (-X)
         face(-h, -h, -h, -h, -h, h, -h, h, h, -h, h, -h, -1f, 0f, 0f)
-        // Top (+Y)
         face(-h, h, h, h, h, h, h, h, -h, -h, h, -h, 0f, 1f, 0f)
-        // Bottom (-Y)
         face(-h, -h, -h, h, -h, -h, h, -h, h, -h, -h, h, 0f, -1f, 0f)
         return MeshBuffer(d.toFloatArray())
     }
@@ -182,25 +204,21 @@ object MeshPrimitives {
     private fun buildGableRoof(): MeshBuffer {
         val d = mutableListOf<Float>()
         val h = 0.5f
-        // Left slope (-X)
         d.vert(-h, -h, -h, -0.7f, 0.7f, 0f, 0f, 1f)
         d.vert(-h, -h, h, -0.7f, 0.7f, 0f, 1f, 1f)
         d.vert(0f, h, h, -0.7f, 0.7f, 0f, 1f, 0f)
         d.vert(-h, -h, -h, -0.7f, 0.7f, 0f, 0f, 1f)
         d.vert(0f, h, h, -0.7f, 0.7f, 0f, 1f, 0f)
         d.vert(0f, h, -h, -0.7f, 0.7f, 0f, 0f, 0f)
-        // Right slope (+X)
         d.vert(h, -h, h, 0.7f, 0.7f, 0f, 0f, 1f)
         d.vert(h, -h, -h, 0.7f, 0.7f, 0f, 1f, 1f)
         d.vert(0f, h, -h, 0.7f, 0.7f, 0f, 1f, 0f)
         d.vert(h, -h, h, 0.7f, 0.7f, 0f, 0f, 1f)
         d.vert(0f, h, -h, 0.7f, 0.7f, 0f, 1f, 0f)
         d.vert(0f, h, h, 0.7f, 0.7f, 0f, 0f, 0f)
-        // Front triangle (+Z)
         d.vert(-h, -h, h, 0f, 0f, 1f, 0f, 1f)
         d.vert(h, -h, h, 0f, 0f, 1f, 1f, 1f)
         d.vert(0f, h, h, 0f, 0f, 1f, 0.5f, 0f)
-        // Back triangle (-Z)
         d.vert(h, -h, -h, 0f, 0f, -1f, 0f, 1f)
         d.vert(-h, -h, -h, 0f, 0f, -1f, 1f, 1f)
         d.vert(0f, h, -h, 0f, 0f, -1f, 0.5f, 0f)
@@ -210,25 +228,21 @@ object MeshPrimitives {
     private fun buildRampWedge(): MeshBuffer {
         val d = mutableListOf<Float>()
         val h = 0.5f
-        // Sloped top going from z = -0.5 (height -0.5) up to z = +0.5 (height +0.5)
         d.vert(-h, -h, -h, 0f, 0.75f, -0.66f, 0f, 1f)
         d.vert(h, -h, -h, 0f, 0.75f, -0.66f, 1f, 1f)
         d.vert(h, h, h, 0f, 0.75f, -0.66f, 1f, 0f)
         d.vert(-h, -h, -h, 0f, 0.75f, -0.66f, 0f, 1f)
         d.vert(h, h, h, 0f, 0.75f, -0.66f, 1f, 0f)
         d.vert(-h, h, h, 0f, 0.75f, -0.66f, 0f, 0f)
-        // Back wall (+Z)
         d.vert(-h, -h, h, 0f, 0f, 1f, 0f, 1f)
         d.vert(h, -h, h, 0f, 0f, 1f, 1f, 1f)
         d.vert(h, h, h, 0f, 0f, 1f, 1f, 0f)
         d.vert(-h, -h, h, 0f, 0f, 1f, 0f, 1f)
         d.vert(h, h, h, 0f, 0f, 1f, 1f, 0f)
         d.vert(-h, h, h, 0f, 0f, 1f, 0f, 0f)
-        // Left side
         d.vert(-h, -h, -h, -1f, 0f, 0f, 0f, 1f)
         d.vert(-h, h, h, -1f, 0f, 0f, 1f, 0f)
         d.vert(-h, -h, h, -1f, 0f, 0f, 1f, 1f)
-        // Right side
         d.vert(h, -h, h, 1f, 0f, 0f, 0f, 1f)
         d.vert(h, h, h, 1f, 0f, 0f, 0f, 0f)
         d.vert(h, -h, -h, 1f, 0f, 0f, 1f, 1f)

@@ -26,6 +26,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -35,9 +36,15 @@ class DymerkaRenderer(
     private val onHudUpdate: (GameHudState) -> Unit,
 ) : GLSurfaceView.Renderer {
 
+    companion object {
+        const val DEG_TO_RAD = (Math.PI / 180.0).toFloat()
+        val CLEAR_GLASS_COLOR = Color.rgb(210, 236, 250)
+    }
+
     private val shader = ShaderProgram()
     private val textures = TextureFactory(context)
     private val extraRenderer = DymerkaExtraRenderer(this, sim, textures)
+    private val frameSnap = GameSimulation.RenderFrameSnapshot()
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -48,14 +55,12 @@ class DymerkaRenderer(
     private var lastFrameNanos = 0L
     private var hudTimer = 0f
 
-    // Fast camera frustum cull cache per frame
     private var camFwdX = 0f
     private var camFwdZ = -1f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-            GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             shader.init()
             MeshPrimitives.init()
@@ -72,7 +77,7 @@ class DymerkaRenderer(
             val safeH = height.coerceAtLeast(1)
             GLES20.glViewport(0, 0, safeW, safeH)
             val aspect = safeW.toFloat() / safeH.toFloat()
-            Matrix.perspectiveM(projMatrix, 0, 62f, aspect, 0.55f, 440f)
+            Matrix.perspectiveM(projMatrix, 0, 62f, aspect, 0.42f, 440f)
         } catch (t: Throwable) {
             Log.e("DymerkaRenderer", "onSurfaceChanged failed", t)
         }
@@ -84,7 +89,6 @@ class DymerkaRenderer(
         if (abs(dx) > maxDist || abs(dz) > maxDist) return false
         val distSq = dx * dx + dz * dz
         if (distSq > maxDist * maxDist) return false
-        // Skip objects strictly behind the camera (keep close ones for shadows/hood)
         if (distSq > pad * pad) {
             val dot = dx * camFwdX + dz * camFwdZ
             if (dot < -pad) return false
@@ -111,12 +115,13 @@ class DymerkaRenderer(
                 return
             }
 
-            // Update cached camera forward vector for fast culling
             val fdx = sim.camLookX - sim.camX
             val fdz = sim.camLookZ - sim.camZ
             val flen = hypot(fdx, fdz).coerceAtLeast(0.001f)
             camFwdX = fdx / flen
             camFwdZ = fdz / flen
+
+            sim.fillRenderSnapshot(frameSnap, sim.camX, sim.camZ)
 
             val tod = sim.timeOfDay
             val nightFactor = when (tod) {
@@ -124,15 +129,56 @@ class DymerkaRenderer(
                 TimeOfDay.SUNSET -> 0.22f
                 TimeOfDay.NIGHT -> 1f
             }
-            val (skyTopR, skyTopG, skyTopB) = when (tod) {
-                TimeOfDay.SUNSET -> Triple(0.28f, 0.34f, 0.62f)
-                TimeOfDay.DAY -> Triple(0.22f, 0.58f, 0.94f)
-                TimeOfDay.NIGHT -> Triple(0.03f, 0.05f, 0.13f)
+            val skyTopR: Float; val skyTopG: Float; val skyTopB: Float
+            val horR: Float; val horG: Float; val horB: Float
+            when (tod) {
+                TimeOfDay.SUNSET -> {
+                    skyTopR = 0.28f; skyTopG = 0.34f; skyTopB = 0.62f
+                    horR = 0.98f; horG = 0.58f; horB = 0.34f
+                }
+                TimeOfDay.DAY -> {
+                    skyTopR = 0.22f; skyTopG = 0.58f; skyTopB = 0.94f
+                    horR = 0.76f; horG = 0.88f; horB = 0.98f
+                }
+                TimeOfDay.NIGHT -> {
+                    skyTopR = 0.03f; skyTopG = 0.05f; skyTopB = 0.13f
+                    horR = 0.10f; horG = 0.14f; horB = 0.26f
+                }
             }
-            val (horR, horG, horB) = when (tod) {
-                TimeOfDay.SUNSET -> Triple(0.98f, 0.58f, 0.34f)
-                TimeOfDay.DAY -> Triple(0.76f, 0.88f, 0.98f)
-                TimeOfDay.NIGHT -> Triple(0.10f, 0.14f, 0.26f)
+
+            val interior = sim.currentInterior
+            if (interior != null) {
+                GLES20.glClearColor(0.14f, 0.15f, 0.18f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+                Matrix.setLookAtM(
+                    viewMatrix, 0,
+                    sim.camX, sim.camY, sim.camZ,
+                    sim.camLookX, sim.camLookY, sim.camLookZ,
+                    0f, 1f, 0f,
+                )
+                Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+                shader.use()
+                shader.set3f(shader.uCameraPos, sim.camX, sim.camY, sim.camZ)
+                shader.set3f(shader.uFogColor, 0.14f, 0.15f, 0.18f)
+                shader.set3f(shader.uFogHorizonColor, 0.14f, 0.15f, 0.18f)
+                shader.set1f(shader.uFogStart, 95f)
+                shader.set1f(shader.uFogEnd, 180f)
+                shader.set1f(shader.uTime, sim.worldTime)
+                shader.set1f(shader.uNightFactor, 0.05f)
+                shader.set3f(shader.uLightDir, 0.35f, 0.9f, 0.25f)
+                shader.set3f(shader.uSkyAmbient, 0.64f, 0.64f, 0.68f)
+                shader.set3f(shader.uGroundAmbient, 0.42f, 0.40f, 0.38f)
+                shader.set3f(shader.uLightColor, 1.0f, 0.96f, 0.90f)
+
+                extraRenderer.drawInteriorScene(interior, frameSnap)
+                drawHeroes()
+                extraRenderer.drawCats(frameSnap)
+                extraRenderer.drawFirstPersonHandheld()
+                drawBullets()
+                drawParticles()
+                return
             }
 
             GLES20.glClearColor(horR, horG, horB, 1f)
@@ -176,47 +222,21 @@ class DymerkaRenderer(
                 }
             }
 
-            val interior = sim.currentInterior
-            if (interior != null) {
-                GLES20.glClearColor(0.14f, 0.15f, 0.18f, 1f)
-                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-
-                Matrix.setLookAtM(
-                    viewMatrix, 0,
-                    sim.camX, sim.camY, sim.camZ,
-                    sim.camLookX, sim.camLookY, sim.camLookZ,
-                    0f, 1f, 0f,
-                )
-                Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
-
-                shader.use()
-                shader.set3f(shader.uCameraPos, sim.camX, sim.camY, sim.camZ)
-                shader.set3f(shader.uFogColor, 0.14f, 0.15f, 0.18f)
-                shader.set3f(shader.uFogHorizonColor, 0.14f, 0.15f, 0.18f)
-                shader.set1f(shader.uFogStart, 95f)
-                shader.set1f(shader.uFogEnd, 180f)
-                shader.set1f(shader.uTime, sim.worldTime)
-                shader.set1f(shader.uNightFactor, 0.05f)
-                shader.set3f(shader.uLightDir, 0.35f, 0.9f, 0.25f)
-                shader.set3f(shader.uSkyAmbient, 0.64f, 0.64f, 0.68f)
-                shader.set3f(shader.uGroundAmbient, 0.42f, 0.40f, 0.38f)
-                shader.set3f(shader.uLightColor, 1.0f, 0.96f, 0.90f)
-
-                extraRenderer.drawInteriorScene(interior)
-                drawHeroes()
-                extraRenderer.drawCats()
-                extraRenderer.drawFirstPersonHandheld()
-                drawBullets()
-                drawParticles()
-                return
-            }
-
             drawSkyDome()
             drawGroundAndRoads()
             drawWheatFields()
             drawFootballPitch()
             drawLakeAndPier()
-            drawRailwayAndTrain()
+            extraRenderer.drawTrainPlatforms()
+            if (sim.trainCarMode != com.example.game.TrainCarMode.NONE &&
+                sim.cameraMode == CameraMode.FIRST_PERSON &&
+                sim.phase == GamePhase.PLAYING
+            ) {
+                drawRailwayTrackBedOnly()
+                extraRenderer.drawTrainInterior(sim.trainCarMode)
+            } else {
+                drawRailwayAndTrain()
+            }
             drawBuildings()
             drawBusStops()
             drawProps()
@@ -228,10 +248,11 @@ class DymerkaRenderer(
             drawBankPad()
             drawSavePoint()
             drawPickups()
+            extraRenderer.drawDroppedLoot(frameSnap)
             drawCoins()
             drawMissionBeacons()
             drawNpcs()
-            extraRenderer.drawCats()
+            extraRenderer.drawCats(frameSnap)
             drawOfficers()
             drawVehicles()
             drawHeroes()
@@ -269,27 +290,57 @@ class DymerkaRenderer(
         Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
 
+        shader.setBlend(alpha < 0.999f)
         shader.setMat4(shader.uModelMatrix, modelMatrix)
         shader.setMat4(shader.uMvpMatrix, mvpMatrix)
-        shader.set2f(shader.uUvScale, uvScaleX, uvScaleY)
-        shader.set2f(shader.uUvOffset, uvOffsetX, uvOffsetY)
+
+        if (shader.lastUvScaleX != uvScaleX || shader.lastUvScaleY != uvScaleY) {
+            shader.lastUvScaleX = uvScaleX
+            shader.lastUvScaleY = uvScaleY
+            shader.set2f(shader.uUvScale, uvScaleX, uvScaleY)
+        }
+        if (shader.lastUvOffsetX != uvOffsetX || shader.lastUvOffsetY != uvOffsetY) {
+            shader.lastUvOffsetX = uvOffsetX
+            shader.lastUvOffsetY = uvOffsetY
+            shader.set2f(shader.uUvOffset, uvOffsetX, uvOffsetY)
+        }
+
         shader.set4f(
             shader.uColor,
-            Color.red(color) / 255f,
-            Color.green(color) / 255f,
-            Color.blue(color) / 255f,
+            Color.red(color) * (1f / 255f),
+            Color.green(color) * (1f / 255f),
+            Color.blue(color) * (1f / 255f),
             alpha,
         )
-        shader.set1f(shader.uUnlit, if (unlit) 1f else 0f)
-        shader.set1f(shader.uShaderMode, shaderMode)
-        shader.set1f(shader.uSpecular, specular)
+
+        val unlitF = if (unlit) 1f else 0f
+        if (shader.lastUnlit != unlitF) {
+            shader.lastUnlit = unlitF
+            shader.set1f(shader.uUnlit, unlitF)
+        }
+        if (shader.lastShaderMode != shaderMode) {
+            shader.lastShaderMode = shaderMode
+            shader.set1f(shader.uShaderMode, shaderMode)
+        }
+        if (shader.lastSpecular != specular) {
+            shader.lastSpecular = specular
+            shader.set1f(shader.uSpecular, specular)
+        }
+
         if (textureId != 0) {
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-            shader.set1i(shader.uTexture, 0)
-            shader.set1f(shader.uUseTexture, 1f)
+            if (shader.lastTextureId != textureId) {
+                shader.lastTextureId = textureId
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            }
+            if (shader.lastUseTexture != 1f) {
+                shader.lastUseTexture = 1f
+                shader.set1f(shader.uUseTexture, 1f)
+            }
         } else {
-            shader.set1f(shader.uUseTexture, 0f)
+            if (shader.lastUseTexture != 0f) {
+                shader.lastUseTexture = 0f
+                shader.set1f(shader.uUseTexture, 0f)
+            }
         }
         mesh.draw(shader)
     }
@@ -301,12 +352,11 @@ class DymerkaRenderer(
     }
 
     private fun wrapFrac(v: Float): Float {
-        val f = v - kotlin.math.floor(v.toDouble()).toFloat()
+        val f = v - floor(v.toDouble()).toFloat()
         return if (f < 0f) f + 1f else f
     }
 
     private fun drawGroundAndRoads() {
-        // Endless meadow centered around camera with crisp world-locked grass tiling (20m tiles)
         val gx = (sim.camX / 200f).toInt() * 200f
         val gz = (sim.camZ / 200f).toInt() * 200f
         drawMesh(
@@ -326,7 +376,9 @@ class DymerkaRenderer(
         val winMaxX = sim.camX + clipRange
         val winMinZ = sim.camZ - clipRange
         val winMaxZ = sim.camZ + clipRange
-        for (r in DymerkaWorldData.roads) {
+        val roads = DymerkaWorldData.roads
+        for (i in 0 until roads.size) {
+            val r = roads[i]
             val rMinX = r.x - r.halfW
             val rMaxX = r.x + r.halfW
             val rMinZ = r.z - r.halfD
@@ -338,13 +390,11 @@ class DymerkaRenderer(
                 r.horizontal -> textures.roadH
                 else -> textures.roadV
             }
-            // Distinct Y layers eliminate intersection Z-fighting completely
             val y = when {
                 r.isSidewalk -> 0.015f
                 r.horizontal -> 0.040f
                 else -> 0.052f
             }
-            // Clip long road axis to camera window so vertices & UVs stay sharp; keep narrow width intact
             val cx0 = if (r.horizontal || r.isSidewalk) maxOf(rMinX, winMinX) else rMinX
             val cx1 = if (r.horizontal || r.isSidewalk) minOf(rMaxX, winMaxX) else rMaxX
             val cz0 = if (!r.horizontal || r.isSidewalk) maxOf(rMinZ, winMinZ) else rMinZ
@@ -396,8 +446,9 @@ class DymerkaRenderer(
     }
 
     private fun drawWheatFields() {
-        // Golden Ukrainian wheat fields with wind-wave shader (mode 5)
-        for (wf in DymerkaWorldData.wheatFields) {
+        val fields = DymerkaWorldData.wheatFields
+        for (i in 0 until fields.size) {
+            val wf = fields[i]
             if (abs(wf.x - sim.camX) > 360f || abs(wf.z - sim.camZ) > 360f) continue
             drawMesh(
                 MeshPrimitives.flatQuad,
@@ -418,7 +469,8 @@ class DymerkaRenderer(
         drawMesh(MeshPrimitives.flatQuad, px, 0.044f, pz, 21f, 1f, 0.25f, Color.WHITE)
         drawMesh(MeshPrimitives.flatQuad, px, 0.044f, pz - 5.5f, 21f, 1f, 0.25f, Color.WHITE)
         drawMesh(MeshPrimitives.flatQuad, px, 0.044f, pz + 5.5f, 21f, 1f, 0.25f, Color.WHITE)
-        for (dx in listOf(-10.5f, 10.5f)) {
+        for (i in 0..1) {
+            val dx = if (i == 0) -10.5f else 10.5f
             drawMesh(MeshPrimitives.cube, px + dx, 1.1f, pz - 1.8f, 0.18f, 2.2f, 0.18f, Color.WHITE)
             drawMesh(MeshPrimitives.cube, px + dx, 1.1f, pz + 1.8f, 0.18f, 2.2f, 0.18f, Color.WHITE)
             drawMesh(MeshPrimitives.cube, px + dx, 2.2f, pz, 0.18f, 0.18f, 3.8f, Color.WHITE)
@@ -452,7 +504,11 @@ class DymerkaRenderer(
     }
 
     private fun drawBusStops() {
-        for ((bx, bz) in DymerkaWorldData.busStops) {
+        val stops = DymerkaWorldData.busStops
+        for (i in 0 until stops.size) {
+            val stop = stops[i]
+            val bx = stop.first
+            val bz = stop.second
             if (!isVisible(bx, bz, 190f, 12f)) continue
             drawMesh(MeshPrimitives.cube, bx, 1.4f, bz, 4.4f, 2.8f, 0.2f, Color.rgb(66, 84, 112))
             drawMesh(MeshPrimitives.cube, bx, 2.85f, bz + 0.9f, 4.8f, 0.18f, 2.2f, Color.rgb(24, 62, 128))
@@ -461,14 +517,16 @@ class DymerkaRenderer(
     }
 
     private fun drawProps() {
-        for (p in DymerkaWorldData.props) {
+        val props = DymerkaWorldData.props
+        for (i in 0 until props.size) {
+            val p = props[i]
             if (!isVisible(p.x, p.z, 175f, 12f)) continue
             drawProp(p)
         }
     }
 
     private fun drawProp(p: WorldProp) {
-        val rad = Math.toRadians(p.yaw.toDouble()).toFloat()
+        val rad = p.yaw * DEG_TO_RAD
         val sinY = sin(rad)
         val cosY = cos(rad)
         fun pLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, pitch: Float = 0f, tex: Int = 0, unlit: Boolean = false, yawOff: Float = 0f) {
@@ -514,33 +572,67 @@ class DymerkaRenderer(
         }
     }
 
-    private fun drawRailwayAndTrain() {
+    private fun drawRailwayTrackBedOnly() {
         val z = DymerkaWorldData.RAIL_Z
         if (abs(z - sim.camZ) > 260f) return
         drawMesh(MeshPrimitives.flatQuad, sim.camX, 0.068f, z, 560f, 1f, 7f, Color.rgb(122, 118, 112))
         drawMesh(MeshPrimitives.cube, sim.camX, 0.17f, z - 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
         drawMesh(MeshPrimitives.cube, sim.camX, 0.17f, z + 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
+    }
+
+    private fun drawRailwayAndTrain() {
+        val z = DymerkaWorldData.RAIL_Z
+        if (abs(z - sim.camZ) > 260f) return
+        drawRailwayTrackBedOnly()
 
         if (abs(sim.trainX - sim.camX) > 260f) return
+        val doorShift = sim.trainDoorOpen * 1.15f
         for (i in 0 until 4) {
             val cx = sim.trainX - i * 15.5f
-            drawMesh(MeshPrimitives.cube, cx, 1.9f, z, 14f, 3.1f, 3.1f, Color.rgb(222, 232, 244), shaderMode = 2f, specular = 0.45f)
-            drawMesh(MeshPrimitives.cube, cx, 1.55f, z, 14.08f, 0.55f, 3.16f, Color.rgb(22, 106, 198))
-            drawMesh(MeshPrimitives.cube, cx, 1.15f, z, 14.08f, 0.28f, 3.16f, Color.rgb(255, 204, 24))
-            drawMesh(MeshPrimitives.cube, cx, 3.55f, z, 13.8f, 0.3f, 3.0f, Color.rgb(88, 96, 108))
-            // Grab ladders / side rails indicating where you can do "ЗАЧЕП"!
-            drawMesh(MeshPrimitives.cube, cx - 5.2f, 1.95f, z - 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
-            drawMesh(MeshPrimitives.cube, cx - 5.2f, 1.95f, z + 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
-            drawMesh(MeshPrimitives.cube, cx + 5.2f, 1.95f, z - 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
-            drawMesh(MeshPrimitives.cube, cx + 5.2f, 1.95f, z + 1.62f, 0.16f, 2.2f, 0.12f, Color.rgb(255, 214, 48), unlit = true)
-            if (i == 0) {
-                drawMesh(MeshPrimitives.cube, cx + 7.05f, 1.6f, z, 0.2f, 0.55f, 0.9f, Color.rgb(255, 242, 172), unlit = true)
+            // Floor, roof, lower body & blue/yellow Ukrainian livery
+            drawMesh(MeshPrimitives.cube, cx, 0.92f, z, 14f, 1.15f, 3.1f, Color.rgb(222, 232, 244), shaderMode = 2f, specular = 0.45f)
+            drawMesh(MeshPrimitives.cube, cx, 1.55f, z, 14.08f, 0.35f, 3.16f, Color.rgb(22, 106, 198))
+            drawMesh(MeshPrimitives.cube, cx, 1.15f, z, 14.08f, 0.24f, 3.16f, Color.rgb(255, 204, 24))
+            drawMesh(MeshPrimitives.cube, cx, 3.45f, z, 14.0f, 0.38f, 3.10f, Color.rgb(88, 96, 108))
+            // End bulkheads + upper window lintel
+            drawMesh(MeshPrimitives.cube, cx - 6.85f, 2.38f, z, 0.32f, 1.9f, 3.08f, Color.rgb(212, 224, 238))
+            drawMesh(MeshPrimitives.cube, cx + 6.85f, 2.38f, z, 0.32f, 1.9f, 3.08f, Color.rgb(212, 224, 238))
+            drawMesh(MeshPrimitives.cube, cx, 3.18f, z, 13.8f, 0.32f, 3.08f, Color.rgb(218, 228, 242))
+            // Side window pillars + visible interior seats
+            for (px in -4..4 step 2) {
+                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 2.38f, z - 1.48f, 0.26f, 1.5f, 0.14f, Color.rgb(218, 228, 242))
+                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 2.38f, z + 1.48f, 0.26f, 1.5f, 0.14f, Color.rgb(218, 228, 242))
+                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 1.65f, z - 0.95f, 0.95f, 0.45f, 0.65f, Color.rgb(28, 96, 184))
+                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 1.65f, z + 0.95f, 0.95f, 0.45f, 0.65f, Color.rgb(28, 96, 184))
             }
+            // Animated sliding passenger doors on both sides
+            drawMesh(MeshPrimitives.cube, cx - 5.2f + doorShift, 2.15f, z - 1.56f, 1.05f, 2.15f, 0.14f, Color.rgb(255, 204, 24))
+            drawMesh(MeshPrimitives.cube, cx + 5.2f - doorShift, 2.15f, z - 1.56f, 1.05f, 2.15f, 0.14f, Color.rgb(255, 204, 24))
+            drawMesh(MeshPrimitives.cube, cx - 5.2f + doorShift, 2.15f, z + 1.56f, 1.05f, 2.15f, 0.14f, Color.rgb(255, 204, 24))
+            drawMesh(MeshPrimitives.cube, cx + 5.2f - doorShift, 2.15f, z + 1.56f, 1.05f, 2.15f, 0.14f, Color.rgb(255, 204, 24))
+
+            // Front locomotive Driver's Cab (Car 0) with nose, console & machinist + clear windshield
+            if (i == 0) {
+                drawMesh(MeshPrimitives.cube, cx + 7.12f, 1.52f, z, 0.45f, 0.85f, 2.95f, Color.rgb(22, 106, 198))
+                drawMesh(MeshPrimitives.cube, cx + 7.36f, 1.42f, z, 0.18f, 0.52f, 1.0f, Color.rgb(255, 242, 172), unlit = true)
+                drawMesh(MeshPrimitives.cube, cx + 6.35f, 1.78f, z, 0.65f, 0.36f, 2.2f, Color.rgb(28, 32, 40))
+                // Machinist inside cab
+                drawMesh(MeshPrimitives.cube, cx + 5.35f, 2.02f, z, 0.42f, 0.56f, 0.46f, Color.rgb(24, 52, 114))
+                drawMesh(MeshPrimitives.cube, cx + 5.35f, 2.48f, z, 0.38f, 0.38f, 0.38f, Color.rgb(232, 194, 166))
+                drawMesh(MeshPrimitives.cube, cx + 5.35f, 2.72f, z, 0.44f, 0.14f, 0.44f, Color.rgb(24, 52, 114))
+            }
+
+            // Clear untinted train glass windows
+            GLES20.glDepthMask(false)
+            drawMesh(MeshPrimitives.cube, cx, 2.42f, z, 13.4f, 1.38f, 2.94f, CLEAR_GLASS_COLOR, specular = 0.98f, alpha = 0.19f)
+            GLES20.glDepthMask(true)
         }
     }
 
     private fun drawBuildings() {
-        for (b in DymerkaWorldData.buildings) {
+        val buildings = DymerkaWorldData.buildings
+        for (i in 0 until buildings.size) {
+            val b = buildings[i]
             if (!isVisible(b.x, b.z, 245f, b.halfW + b.halfD + 16f)) continue
             drawBuilding(b)
         }
@@ -581,7 +673,8 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.cone, b.x, b.height + 8.0f, b.z, 2.6f, 3.4f, 2.6f, b.roofColor, shaderMode = 2f, specular = 1.0f)
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 10.2f, b.z, 0.25f, 1.9f, 0.25f, Color.rgb(255, 218, 62), unlit = true)
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 10.5f, b.z, 1.1f, 0.22f, 0.22f, Color.rgb(255, 218, 62), unlit = true)
-                for (dx in listOf(-5.2f, 5.2f)) {
+                for (i in 0..1) {
+                    val dx = if (i == 0) -5.2f else 5.2f
                     drawMesh(MeshPrimitives.cylinder, b.x + dx, b.height + 1.0f, b.z + 2.5f, 2.4f, 2.0f, 2.4f, Color.rgb(250, 248, 242))
                     drawMesh(MeshPrimitives.sphereLow, b.x + dx, b.height + 2.6f, b.z + 2.5f, 2.8f, 2.6f, 2.8f, b.roofColor, shaderMode = 2f, specular = 1.0f)
                 }
@@ -589,11 +682,11 @@ class DymerkaRenderer(
             BuildingKind.GAS_STATION -> {
                 drawMesh(MeshPrimitives.cube, b.x, 4.8f, b.z - 10f, 14f, 0.7f, 10f, Color.rgb(22, 134, 222), shaderMode = 2f, specular = 0.5f)
                 drawMesh(MeshPrimitives.cube, b.x, 5.2f, b.z - 10f, 14.2f, 0.3f, 10.2f, Color.rgb(255, 208, 32), unlit = sim.timeOfDay == TimeOfDay.NIGHT)
-                for (px in listOf(-5.2f, 5.2f)) {
-                    for (pz in listOf(-13.6f, -6.4f)) {
-                        drawMesh(MeshPrimitives.cube, b.x + px, 2.4f, b.z + pz, 0.6f, 4.8f, 0.6f, Color.rgb(236, 240, 246))
-                    }
-                }
+                val postCol = Color.rgb(236, 240, 246)
+                drawMesh(MeshPrimitives.cube, b.x - 5.2f, 2.4f, b.z - 13.6f, 0.6f, 4.8f, 0.6f, postCol)
+                drawMesh(MeshPrimitives.cube, b.x + 5.2f, 2.4f, b.z - 13.6f, 0.6f, 4.8f, 0.6f, postCol)
+                drawMesh(MeshPrimitives.cube, b.x - 5.2f, 2.4f, b.z - 6.4f, 0.6f, 4.8f, 0.6f, postCol)
+                drawMesh(MeshPrimitives.cube, b.x + 5.2f, 2.4f, b.z - 6.4f, 0.6f, 4.8f, 0.6f, postCol)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, 5.2f, b.z - 15.22f, 9.5f, 2.8f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signGas, unlit = true)
             }
             BuildingKind.FORA -> {
@@ -648,8 +741,10 @@ class DymerkaRenderer(
             BuildingKind.BANK -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.55f, b.z, w + 1.2f, 1.1f, d + 1.2f, b.roofColor)
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 1.25f, b.z, w * 0.8f, 0.35f, d * 0.8f, Color.rgb(255, 208, 38), shaderMode = 2f, specular = 0.9f)
-                for (cx in listOf(-7.6f, -3.8f, 3.8f, 7.6f)) {
-                    drawMesh(MeshPrimitives.cylinder, b.x + cx, b.height * 0.45f, b.z - b.halfD - 0.55f, 0.78f, b.height * 0.9f, 0.78f, Color.rgb(246, 242, 232))
+                val colColor = Color.rgb(246, 242, 232)
+                for (i in 0..3) {
+                    val cx = when (i) { 0 -> -7.6f; 1 -> -3.8f; 2 -> 3.8f; else -> 7.6f }
+                    drawMesh(MeshPrimitives.cylinder, b.x + cx, b.height * 0.45f, b.z - b.halfD - 0.55f, 0.78f, b.height * 0.9f, 0.78f, colColor)
                 }
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.0f, b.z - b.halfD - 0.25f, 13.5f, 3.6f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signBank, unlit = true)
             }
@@ -695,7 +790,6 @@ class DymerkaRenderer(
             }
         }
 
-        // Visible door frame + glowing threshold mat for enterable buildings
         if (DymerkaWorldData.isBuildingEnterable(b.kind) && b.kind != BuildingKind.HOME) {
             val door = DymerkaWorldData.doorPosition(b)
             val wallFaceZ = if (door.second > b.z) b.z + b.halfD + 0.08f else b.z - b.halfD - 0.08f
@@ -707,24 +801,32 @@ class DymerkaRenderer(
     }
 
     private fun drawCentralFlags() {
-        DymerkaWorldData.flagPositions.forEachIndexed { idx, (fx, fz) ->
-            if (!isVisible(fx, fz, 220f, 12f)) return@forEachIndexed
+        val flags = DymerkaWorldData.flagPositions
+        for (idx in 0 until flags.size) {
+            val pos = flags[idx]
+            val fx = pos.first
+            val fz = pos.second
+            if (!isVisible(fx, fz, 220f, 12f)) continue
             drawMesh(MeshPrimitives.cylinder, fx, 5.2f, fz, 0.18f, 10.4f, 0.18f, Color.rgb(220, 224, 230), specular = 0.7f)
             val flutter = sin(sim.worldTime * 4f + idx) * 8f
-            val fRad = Math.toRadians(flutter.toDouble()).toFloat()
+            val fRad = flutter * DEG_TO_RAD
             drawMesh(MeshPrimitives.cube, fx + cos(fRad) * 1.4f, 9.4f, fz - sin(fRad) * 1.4f, 2.8f, 1.7f, 0.1f, Color.WHITE, yaw = flutter, textureId = textures.flagUa, unlit = true)
         }
     }
 
     private fun drawRamps() {
-        for (ramp in DymerkaWorldData.ramps) {
+        val ramps = DymerkaWorldData.ramps
+        for (i in 0 until ramps.size) {
+            val ramp = ramps[i]
             if (!isVisible(ramp.x, ramp.z, 220f, 14f)) continue
             drawMesh(MeshPrimitives.rampWedge, ramp.x, ramp.height * 0.5f, ramp.z, ramp.halfW * 2f, ramp.height, ramp.halfL * 2f, Color.WHITE, yaw = ramp.yaw, textureId = textures.rampStripes)
         }
     }
 
     private fun drawTrees() {
-        for (t in DymerkaWorldData.trees) {
+        val trees = DymerkaWorldData.trees
+        for (i in 0 until trees.size) {
+            val t = trees[i]
             if (!isVisible(t.x, t.z, 220f, 14f)) continue
             val s = t.scale
             drawMesh(MeshPrimitives.cylinder, t.x, 1.8f * s, t.z, 0.55f * s, 3.6f * s, 0.55f * s, Color.rgb(106, 72, 46))
@@ -740,7 +842,9 @@ class DymerkaRenderer(
     private fun drawLamps() {
         val isLit = sim.timeOfDay != TimeOfDay.DAY
         val bulbColor = if (isLit) Color.rgb(255, 224, 128) else Color.rgb(240, 240, 245)
-        for (l in DymerkaWorldData.lamps) {
+        val lamps = DymerkaWorldData.lamps
+        for (i in 0 until lamps.size) {
+            val l = lamps[i]
             if (!isVisible(l.x, l.z, 195f, 12f)) continue
             drawMesh(MeshPrimitives.cylinder, l.x, 3.2f, l.z, 0.22f, 6.4f, 0.22f, Color.rgb(66, 72, 82))
             drawMesh(MeshPrimitives.cube, l.x, 6.4f, l.z, 0.85f, 0.28f, 0.85f, bulbColor, unlit = isLit)
@@ -752,15 +856,19 @@ class DymerkaRenderer(
 
     private fun drawGasPads() {
         val pulse = 0.9f + sin(sim.worldTime * 3.5f) * 0.1f
-        for ((gx, gz) in DymerkaWorldData.gasPads) {
-            if (!isVisible(gx, gz, 210f, 14f)) continue
-            drawMesh(MeshPrimitives.openCylinder, gx, 0.15f, gz, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, 0.35f, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, Color.rgb(42, 178, 255), alpha = 0.45f, unlit = true)
+        val pads = DymerkaWorldData.gasPads
+        for (i in 0 until pads.size) {
+            val pad = pads[i]
+            if (!isVisible(pad.first, pad.second, 210f, 14f)) continue
+            drawMesh(MeshPrimitives.openCylinder, pad.first, 0.15f, pad.second, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, 0.35f, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, Color.rgb(42, 178, 255), alpha = 0.45f, unlit = true)
         }
     }
 
     private fun drawCoins() {
         val spin = sim.worldTime * 140f
-        for (c in sim.snapshotCoins()) {
+        val coins = frameSnap.coins
+        for (i in 0 until coins.size) {
+            val c = coins[i]
             if (c.collected || !isVisible(c.x, c.z, 190f, 8f)) continue
             val bob = sin(sim.worldTime * 4f + c.id) * 0.22f
             drawMesh(MeshPrimitives.cylinder, c.x, c.y + bob, c.z, 1.05f, 0.22f, 1.05f, Color.rgb(255, 214, 38), yaw = spin, pitch = 90f, shaderMode = 2f, specular = 1.0f)
@@ -775,7 +883,9 @@ class DymerkaRenderer(
             drawMesh(MeshPrimitives.openCylinder, t.x, 8f, t.z, 6.8f * pulse, 16.0f, 6.8f * pulse, Color.rgb(255, 196, 24), alpha = 0.36f, unlit = true)
             drawMesh(MeshPrimitives.openCylinder, t.x, 0.3f, t.z, 7.6f * pulse, 0.5f, 7.6f * pulse, Color.rgb(34, 229, 139), alpha = 0.78f, unlit = true)
         } else {
-            for (ms in DymerkaWorldData.missionStarts) {
+            val starts = DymerkaWorldData.missionStarts
+            for (i in 0 until starts.size) {
+                val ms = starts[i]
                 if (!isVisible(ms.x, ms.z, 220f, 12f)) continue
                 val pulse = 0.9f + sin(sim.worldTime * 3.5f + ms.x) * 0.1f
                 drawMesh(MeshPrimitives.openCylinder, ms.x, 2.2f, ms.z, 4.2f * pulse, 4.4f, 4.2f * pulse, Color.rgb(255, 184, 0), alpha = 0.36f, unlit = true)
@@ -784,7 +894,9 @@ class DymerkaRenderer(
     }
 
     private fun drawNpcs() {
-        for (n in sim.snapshotNpcs()) {
+        val npcs = frameSnap.npcs
+        for (i in 0 until npcs.size) {
+            val n = npcs[i]
             if (!isVisible(n.x, n.z, 150f, 10f)) continue
             drawNpc(n)
         }
@@ -797,12 +909,11 @@ class DymerkaRenderer(
         val drawYaw = if (knocked) n.knockedYaw else n.yaw
         drawMesh(MeshPrimitives.flatQuad, n.x, 0.082f, n.z, if (knocked) 1.6f else 0.95f, 1f, if (knocked) 1.6f else 0.95f, Color.BLACK, alpha = 0.25f, unlit = true)
 
-        val rad = Math.toRadians(drawYaw.toDouble()).toFloat()
+        val rad = drawYaw * DEG_TO_RAD
         val sinY = sin(rad); val cosY = cos(rad)
         fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, pitch: Float = 0f) {
             val useCol = if (flash) Color.rgb(255, 224, 150) else col
             if (knocked) {
-                // Rotate NPC body horizontally onto the ground when knocked out!
                 drawMesh(MeshPrimitives.cube, n.x + lx * cosY + (ly - 0.9f) * sinY, 0.26f + n.hopY, n.z - lx * sinY + (ly - 0.9f) * cosY, sx, sy, sz, useCol, yaw = drawYaw, pitch = 90f, unlit = flash)
             } else {
                 drawMesh(MeshPrimitives.cube, n.x + lx * cosY + lz * sinY, n.hopY + ly, n.z - lx * sinY + lz * cosY, sx, sy, sz, useCol, yaw = drawYaw, pitch = pitch, unlit = flash)
@@ -812,7 +923,11 @@ class DymerkaRenderer(
         loc(0.14f, 0.42f, 0f, 0.2f, 0.68f, 0.22f, n.pantsColor, pitch = -swing)
         loc(0f, 1.08f, 0f, 0.52f, 0.72f, 0.28f, n.shirtColor)
         loc(-0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = -swing)
-        loc(0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = swing)
+        val punchProg = (n.punchTimer / 0.28f).coerceIn(0f, 1f)
+        val punchExtend = sin(punchProg * Math.PI.toFloat())
+        val rightArmPitch = if (n.punchTimer > 0f && !knocked) -92f * punchExtend else swing
+        val rightArmZ = if (n.punchTimer > 0f && !knocked) 0.34f * punchExtend else 0f
+        loc(0.36f, 1.08f, rightArmZ, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = rightArmPitch)
         loc(0f, 1.72f, 0f, 0.44f, 0.46f, 0.42f, n.skinColor)
         loc(0f, 1.94f, 0f, 0.48f, 0.16f, 0.46f, n.hairColor)
     }
@@ -834,9 +949,8 @@ class DymerkaRenderer(
         val spin = sim.worldTime * 55f
         drawMesh(MeshPrimitives.openCylinder, sx, 0.22f, sz, 6.4f * pulse, 0.45f, 6.4f * pulse, Color.rgb(34, 229, 139), alpha = 0.55f, unlit = true)
         drawMesh(MeshPrimitives.openCylinder, sx, 1.3f, sz, 2.3f * pulse, 2.6f, 2.3f * pulse, Color.rgb(52, 224, 255), alpha = 0.24f, unlit = true)
-        // Floating rotating save badge (offset front & back to avoid Z-fighting)
         val badgeY = 2.5f + sin(sim.worldTime * 3f) * 0.18f
-        val rad = Math.toRadians(spin.toDouble()).toFloat()
+        val rad = spin * DEG_TO_RAD
         val offX = sin(rad) * 0.12f
         val offZ = cos(rad) * 0.12f
         drawMesh(MeshPrimitives.cube, sx, badgeY, sz, 2.8f, 0.95f, 0.18f, Color.rgb(34, 118, 188), yaw = spin, unlit = true)
@@ -846,7 +960,9 @@ class DymerkaRenderer(
 
     private fun drawPickups() {
         val spin = sim.worldTime * 95f
-        for (p in sim.snapshotPickups()) {
+        val pickups = frameSnap.pickups
+        for (i in 0 until pickups.size) {
+            val p = pickups[i]
             if (p.collected || !isVisible(p.x, p.z, 195f, 10f)) continue
             val bob = sin(sim.worldTime * 3.8f + p.id) * 0.2f
             val py = p.y + bob
@@ -862,7 +978,9 @@ class DymerkaRenderer(
     }
 
     private fun drawOfficers() {
-        for (o in sim.snapshotOfficers()) {
+        val officers = frameSnap.officers
+        for (i in 0 until officers.size) {
+            val o = officers[i]
             if (!isVisible(o.x, o.z, 165f, 10f)) continue
             drawOfficer(o)
         }
@@ -875,7 +993,7 @@ class DymerkaRenderer(
         val drawYaw = if (knocked) o.knockedYaw else o.yaw
         drawMesh(MeshPrimitives.flatQuad, o.x, 0.082f, o.z, if (knocked) 1.6f else 1.0f, 1f, if (knocked) 1.6f else 1.0f, Color.BLACK, alpha = 0.28f, unlit = true)
 
-        val rad = Math.toRadians(drawYaw.toDouble()).toFloat()
+        val rad = drawYaw * DEG_TO_RAD
         val sinY = sin(rad); val cosY = cos(rad)
         fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, pitch: Float = 0f, unlit: Boolean = false) {
             val useCol = if (flash) Color.rgb(255, 224, 150) else col
@@ -890,28 +1008,26 @@ class DymerkaRenderer(
         loc(-0.14f, 0.42f, 0f, 0.22f, 0.68f, 0.24f, darkGear, pitch = swing)
         loc(0.14f, 0.42f, 0f, 0.22f, 0.68f, 0.24f, darkGear, pitch = -swing)
         loc(0f, 1.08f, 0f, 0.56f, 0.74f, 0.32f, uniform)
-        // Badge on chest
         loc(0.14f, 1.24f, 0.17f, 0.12f, 0.12f, 0.05f, Color.rgb(255, 214, 48), unlit = true)
         loc(-0.37f, 1.08f, 0f, 0.2f, 0.62f, 0.22f, uniform, pitch = -swing)
-        // Right arm raised holding weapon when pursuing!
         val aimPitch = if (o.pursuing && !knocked) -86f else swing
         val armZ = if (o.pursuing && !knocked) 0.28f else 0f
         loc(0.37f, 1.12f, armZ, 0.2f, 0.60f, 0.22f, uniform, pitch = aimPitch)
         if (!knocked) {
-            // Visible police pistol
             loc(0.37f, if (o.pursuing) 1.22f else 0.85f, if (o.pursuing) 0.68f else 0.22f, 0.10f, 0.14f, 0.42f, darkGear)
             if (o.muzzleFlashTimer > 0f) {
                 loc(0.37f, 1.24f, 0.96f, 0.26f, 0.26f, 0.26f, Color.rgb(255, 224, 92), unlit = true)
             }
         }
         loc(0f, 1.72f, 0f, 0.44f, 0.44f, 0.42f, Color.rgb(232, 194, 166))
-        // Police cap + yellow badge stripe
         loc(0f, 1.98f, 0f, 0.50f, 0.16f, 0.48f, uniform)
         loc(0f, 1.92f, 0.26f, 0.48f, 0.07f, 0.20f, darkGear)
     }
 
     private fun drawBullets() {
-        for (b in sim.snapshotBullets()) {
+        val bullets = frameSnap.bullets
+        for (i in 0 until bullets.size) {
+            val b = bullets[i]
             val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
             val sz = if (b.isCannon) 0.55f else 0.22f
             val col = when {
@@ -923,17 +1039,325 @@ class DymerkaRenderer(
         }
     }
 
+    private fun findOccupantHero(vehicleId: Int): HeroState? {
+        val heroes = frameSnap.heroes
+        for (i in 0 until heroes.size) {
+            val h = heroes[i]
+            if (h.inVehicleId == vehicleId) return h
+        }
+        return null
+    }
+
     private fun drawVehicles() {
         val activeVid = sim.activeHero.inVehicleId
         val isFirstPerson = sim.cameraMode == CameraMode.FIRST_PERSON && sim.phase == GamePhase.PLAYING
-        for (v in sim.snapshotVehicles()) {
+        val vehicles = frameSnap.vehicles
+        for (i in 0 until vehicles.size) {
+            val v = vehicles[i]
             if (!isVisible(v.x, v.z, 220f, 14f)) continue
-            drawVehicle(v, isPlayerCockpit = isFirstPerson && v.id == activeVid)
+            val dx = v.x - sim.camX
+            val dz = v.z - sim.camZ
+            val detailLod = (dx * dx + dz * dz) < 120f * 120f
+            val occupant = findOccupantHero(v.id)
+            drawVehicle(v, isPlayerCockpit = isFirstPerson && v.id == activeVid, occupant = occupant, detailLod = detailLod)
         }
     }
 
-    private fun drawVehicle(v: VehicleState, isPlayerCockpit: Boolean) {
-        if (extraRenderer.drawSpecialVehicle(v, isPlayerCockpit)) return
+    internal fun drawCockpitSteeringWheel(
+        v: VehicleState,
+        bh: Float,
+        ch: Float,
+        w: Float,
+        sinY: Float,
+        cosY: Float,
+        isYoke: Boolean = false,
+    ) {
+        val eyeY = 0.42f + bh + ch * 0.62f
+        val dashY = eyeY - 0.31f
+        val dashZ = 0.94f
+        val wheelY = eyeY - 0.19f
+        val wheelZ = 0.79f
+
+        fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false) {
+            val wx = v.x + lx * cosY + lz * sinY
+            val wz = v.z - lx * sinY + lz * cosY
+            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch, unlit = unlit, shaderMode = 0f, specular = 0.12f)
+        }
+
+        // Matte dashboard & backlit instrument gauges
+        loc(0f, dashY, dashZ, w * 0.88f, 0.18f, 0.42f, Color.rgb(26, 30, 38))
+        loc(0f, dashY + 0.06f, dashZ - 0.18f, 0.42f, 0.09f, 0.05f, Color.rgb(16, 22, 30))
+        loc(-0.08f, dashY + 0.06f, dashZ - 0.21f, 0.11f, 0.05f, 0.02f, Color.rgb(34, 229, 139), unlit = true)
+        loc(0.08f, dashY + 0.06f, dashZ - 0.21f, 0.11f, 0.05f, 0.02f, Color.rgb(42, 188, 255), unlit = true)
+
+        // Steering column shaft
+        loc(0f, (wheelY + dashY) * 0.5f - 0.02f, (wheelZ + dashZ) * 0.5f, 0.06f, 0.06f, 0.22f, Color.rgb(36, 40, 48))
+
+        // Positive spinRad when steerAngle < 0 (turning RIGHT) moves wheel top to screen right (lx < 0)
+        val spinRad = -v.steerAngle * 0.088f
+        val tiltRad = 0.36f
+        val cosT = cos(tiltRad)
+        val sinT = sin(tiltRad)
+
+        // Center hub + Ukrainian emblem accent
+        loc(0f, wheelY, wheelZ, 0.095f, 0.095f, 0.055f, Color.rgb(34, 38, 46), MeshPrimitives.sphereLow)
+        loc(0f, wheelY + 0.005f, wheelZ - 0.026f, 0.042f, 0.042f, 0.015f, Color.rgb(255, 208, 38), unlit = true)
+
+        if (isYoke) {
+            val halfSpan = 0.19f
+            for (s in -3..3) {
+                val dist = s * (halfSpan / 3f)
+                val rx = cos(spinRad) * dist
+                val ry = sin(spinRad) * dist
+                loc(rx, wheelY + ry * cosT, wheelZ - ry * sinT, 0.044f, 0.036f, 0.034f, Color.rgb(32, 36, 44))
+            }
+            // Left & right aircraft yoke horns + gold top grips
+            for (side in -1..1 step 2) {
+                val dirX = side * halfSpan
+                for (hStep in 1..2) {
+                    val upY = hStep * 0.048f
+                    val rx = cos(spinRad) * dirX - sin(spinRad) * upY
+                    val ry = sin(spinRad) * dirX + cos(spinRad) * upY
+                    val col = if (hStep == 2) Color.rgb(255, 204, 24) else Color.rgb(42, 46, 56)
+                    loc(rx, wheelY + ry * cosT, wheelZ - ry * sinT, 0.042f, 0.046f, 0.036f, col, MeshPrimitives.sphereLow, unlit = hStep == 2)
+                }
+            }
+            return
+        }
+
+        val radius = 0.172f
+        val rimSegments = 16
+        val twoPi = (Math.PI * 2.0).toFloat()
+        val halfPi = (Math.PI * 0.5).toFloat()
+
+        // Smooth circular steering wheel rim with rotating gold top-center stripe
+        for (i in 0 until rimSegments) {
+            val theta = (i.toFloat() / rimSegments) * twoPi
+            val a = theta + spinRad
+            val rx = cos(a) * radius
+            val ry = sin(a) * radius
+            val isTopStripe = i == 4 // theta == PI / 2 (12 o'clock marker)
+            val rimCol = when {
+                isTopStripe -> Color.rgb(255, 204, 24)
+                i % 2 == 0 -> Color.rgb(24, 28, 34)
+                else -> Color.rgb(46, 52, 62)
+            }
+            loc(
+                rx,
+                wheelY + ry * cosT,
+                wheelZ - ry * sinT,
+                if (isTopStripe) 0.054f else 0.044f,
+                if (isTopStripe) 0.054f else 0.044f,
+                0.038f,
+                rimCol,
+                MeshPrimitives.sphereLow,
+                unlit = isTopStripe,
+            )
+        }
+
+        // 3 spokes rotating with the steering wheel (left, right, bottom)
+        for (spokeIdx in 0..2) {
+            val spokeAngle = when (spokeIdx) {
+                0 -> 0f
+                1 -> Math.PI.toFloat()
+                else -> -halfPi
+            } + spinRad
+            for (step in 1..3) {
+                val r = radius * (step * 0.25f)
+                val rx = cos(spokeAngle) * r
+                val ry = sin(spokeAngle) * r
+                loc(
+                    rx,
+                    wheelY + ry * cosT,
+                    wheelZ - ry * sinT,
+                    0.038f, 0.038f, 0.028f,
+                    Color.rgb(168, 176, 190),
+                    MeshPrimitives.sphereLow,
+                )
+            }
+        }
+    }
+
+    internal fun drawSeatedDriver(
+        v: VehicleState,
+        h: HeroState,
+        lx: Float,
+        seatY: Float,
+        lz: Float,
+        sinY: Float,
+        cosY: Float,
+    ) {
+        val faceTex = when (h.id) {
+            0 -> textures.hero1Face
+            1 -> textures.hero2Face
+            else -> textures.hero3Face
+        }
+        fun loc(ox: Float, oy: Float, oz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, pitch: Float = 0f, tex: Int = 0, unlit: Boolean = false) {
+            val ax = lx + ox
+            val az = lz + oz
+            val wx = v.x + ax * cosY + az * sinY
+            val wz = v.z - ax * sinY + az * cosY
+            drawMesh(mesh, wx, v.y + seatY + oy, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + pitch, textureId = tex, unlit = unlit)
+        }
+        // Seated thighs + torso + arms reaching forward to steering wheel
+        loc(0f, 0.06f, 0.20f, 0.44f, 0.18f, 0.44f, h.pantsColor)
+        loc(0f, 0.34f, 0f, 0.52f, 0.54f, 0.30f, h.shirtColor)
+        loc(-0.32f, 0.42f, 0.20f, 0.16f, 0.18f, 0.46f, h.sleeveColor)
+        loc(0.32f, 0.42f, 0.20f, 0.16f, 0.18f, 0.46f, h.sleeveColor)
+        // Head + hair + face
+        loc(0f, 0.80f, 0.02f, 0.46f, 0.46f, 0.44f, Color.rgb(228, 192, 168))
+        loc(0f, 1.00f, 0.0f, 0.49f, 0.15f, 0.47f, h.hairColor)
+        loc(0f, 0.82f, -0.19f, 0.48f, 0.40f, 0.10f, h.hairColor)
+        if (h.id == 2) {
+            loc(-0.29f, 0.78f, -0.02f, 0.18f, 0.40f, 0.24f, h.hairColor)
+            loc(0.29f, 0.78f, -0.02f, 0.18f, 0.40f, 0.24f, h.hairColor)
+        }
+        loc(0f, 0.80f, 0.26f, 0.44f, 0.44f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = faceTex, unlit = true)
+
+        if (h.id == sim.activeHeroId) {
+            val bob = sin(sim.worldTime * 4.5f) * 0.08f
+            val markerColor = when (h.id) {
+                0 -> Color.rgb(255, 196, 24)
+                1 -> Color.rgb(255, 94, 108)
+                else -> Color.rgb(255, 126, 182)
+            }
+            loc(0f, 1.48f + bob, 0f, 0.36f, 0.26f, 0.36f, markerColor, mesh = MeshPrimitives.cone, pitch = 180f, unlit = true)
+        }
+    }
+
+    internal fun drawSeatedNpcDriver(
+        v: VehicleState,
+        lx: Float,
+        seatY: Float,
+        lz: Float,
+        shirtCol: Int,
+        hatCol: Int?,
+        sinY: Float,
+        cosY: Float,
+    ) {
+        fun loc(ox: Float, oy: Float, oz: Float, sx: Float, sy: Float, sz: Float, col: Int) {
+            val ax = lx + ox
+            val az = lz + oz
+            val wx = v.x + ax * cosY + az * sinY
+            val wz = v.z - ax * sinY + az * cosY
+            drawMesh(MeshPrimitives.cube, wx, v.y + seatY + oy, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch)
+        }
+        loc(0f, 0.32f, 0f, 0.48f, 0.50f, 0.28f, shirtCol)
+        loc(-0.30f, 0.40f, 0.18f, 0.15f, 0.16f, 0.40f, shirtCol)
+        loc(0.30f, 0.40f, 0.18f, 0.15f, 0.16f, 0.40f, shirtCol)
+        loc(0f, 0.74f, 0.02f, 0.40f, 0.40f, 0.38f, Color.rgb(232, 194, 166))
+        loc(0f, 0.94f, 0.02f, 0.44f, 0.14f, 0.42f, hatCol ?: Color.rgb(52, 42, 34))
+    }
+
+    private fun drawBikeRider(
+        v: VehicleState,
+        h: HeroState,
+        pivotLy: Float,
+        pivotLz: Float,
+        pitchRad: Float,
+        sinY: Float,
+        cosY: Float,
+        steerYaw: Float,
+        isScooter: Boolean = false,
+    ) {
+        val faceTex = when (h.id) {
+            0 -> textures.hero1Face
+            1 -> textures.hero2Face
+            else -> textures.hero3Face
+        }
+        val cosP = cos(pitchRad)
+        val sinP = sin(pitchRad)
+        fun rPart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, extraPitch: Float = 0f, extraYaw: Float = 0f, tex: Int = 0, unlit: Boolean = false) {
+            val ry: Float
+            val rz: Float
+            if (isScooter) {
+                ry = ly
+                rz = lz
+            } else {
+                val dy = ly - pivotLy
+                val dz = lz - pivotLz
+                ry = pivotLy + dy * cosP - dz * sinP
+                rz = pivotLz + dy * sinP + dz * cosP
+            }
+            val wx = v.x + lx * cosY + rz * sinY
+            val wz = v.z - lx * sinY + rz * cosY
+            drawMesh(mesh, wx, v.y + ry, wz, sx, sy, sz, col, yaw = v.yaw + extraYaw, pitch = v.pitch + extraPitch, textureId = tex, unlit = unlit)
+        }
+
+        val pedalSwing = if (isScooter) 0f else sin(v.wheelSpin * 0.055f) * 24f
+        val barRad = steerYaw * DEG_TO_RAD
+        val gripShiftZ = sin(barRad) * 0.36f
+        val gripCos = cos(barRad)
+
+        if (isScooter) {
+            // Legs resting forward on scooter deck + boots
+            rPart(-0.18f, 0.72f, 0.14f, 0.22f, 0.62f, 0.24f, h.pantsColor, extraPitch = -24f)
+            rPart(0.18f, 0.72f, 0.14f, 0.22f, 0.62f, 0.24f, h.pantsColor, extraPitch = -24f)
+            rPart(-0.18f, 0.42f, 0.26f, 0.24f, 0.16f, 0.34f, h.shoeColor)
+            rPart(0.18f, 0.42f, 0.26f, 0.24f, 0.16f, 0.34f, h.shoeColor)
+            // Torso on scooter seat
+            rPart(0f, 1.38f, -0.20f, 0.56f, 0.68f, 0.32f, h.shirtColor, extraPitch = 10f)
+            // Arms gripping turning scooter bars
+            rPart(-0.34f, 1.36f, 0.24f - gripShiftZ * 0.5f, 0.20f, 0.20f, 0.76f * gripCos.coerceAtLeast(0.65f), h.sleeveColor, extraPitch = 20f, extraYaw = steerYaw * 0.4f)
+            rPart(0.34f, 1.36f, 0.24f + gripShiftZ * 0.5f, 0.20f, 0.20f, 0.76f * gripCos.coerceAtLeast(0.65f), h.sleeveColor, extraPitch = 20f, extraYaw = steerYaw * 0.4f)
+            // Head + hair + face + pigtails
+            rPart(0f, 2.02f, -0.10f, 0.58f, 0.58f, 0.52f, Color.rgb(228, 192, 168))
+            rPart(0f, 2.28f, -0.12f, 0.61f, 0.16f, 0.56f, h.hairColor)
+            rPart(0f, 2.06f, -0.34f, 0.60f, 0.50f, 0.12f, h.hairColor)
+            if (h.id == 2) {
+                rPart(-0.36f, 1.98f, -0.16f, 0.22f, 0.52f, 0.28f, h.hairColor)
+                rPart(0.36f, 1.98f, -0.16f, 0.22f, 0.52f, 0.28f, h.hairColor)
+            }
+            rPart(0f, 2.02f, 0.18f, 0.54f, 0.54f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = faceTex, unlit = true)
+            if (h.id == sim.activeHeroId) {
+                val bob = sin(sim.worldTime * 4.5f) * 0.1f
+                val markerColor = when (h.id) {
+                    0 -> Color.rgb(255, 196, 24)
+                    1 -> Color.rgb(255, 94, 108)
+                    else -> Color.rgb(255, 126, 182)
+                }
+                rPart(0f, 2.75f + bob, -0.10f, 0.42f, 0.32f, 0.42f, markerColor, mesh = MeshPrimitives.cone, extraPitch = 180f, unlit = true)
+            }
+            return
+        }
+
+        // Bicycle rider seated on saddle (-0.36f) leaning forward toward turning handlebars (+0.52f)
+        rPart(-0.20f, 0.80f, -0.14f, 0.22f, 0.66f, 0.24f, h.pantsColor, extraPitch = -22f + pedalSwing)
+        rPart(0.20f, 0.80f, -0.14f, 0.22f, 0.66f, 0.24f, h.pantsColor, extraPitch = -22f - pedalSwing)
+        rPart(-0.20f, 0.50f + pedalSwing * 0.004f, 0.04f, 0.24f, 0.16f, 0.34f, h.shoeColor)
+        rPart(0.20f, 0.50f - pedalSwing * 0.004f, 0.04f, 0.24f, 0.16f, 0.34f, h.shoeColor)
+
+        rPart(0f, 1.46f, -0.26f, 0.56f, 0.68f, 0.32f, h.shirtColor, extraPitch = 16f)
+        rPart(-0.36f, 1.42f, 0.16f - gripShiftZ * 0.45f, 0.20f, 0.20f, 0.72f * gripCos.coerceAtLeast(0.65f), h.sleeveColor, extraPitch = 22f, extraYaw = steerYaw * 0.45f)
+        rPart(0.36f, 1.42f, 0.16f + gripShiftZ * 0.45f, 0.20f, 0.20f, 0.72f * gripCos.coerceAtLeast(0.65f), h.sleeveColor, extraPitch = 22f, extraYaw = steerYaw * 0.45f)
+
+        rPart(0f, 2.08f, -0.12f, 0.56f, 0.56f, 0.50f, Color.rgb(228, 192, 168))
+        rPart(0f, 2.33f, -0.14f, 0.59f, 0.16f, 0.54f, h.hairColor)
+        rPart(0f, 2.12f, -0.35f, 0.58f, 0.48f, 0.12f, h.hairColor)
+        if (h.id == 2) {
+            rPart(-0.34f, 2.04f, -0.18f, 0.22f, 0.50f, 0.28f, h.hairColor)
+            rPart(0.34f, 2.04f, -0.18f, 0.22f, 0.50f, 0.28f, h.hairColor)
+        }
+        rPart(0f, 2.08f, 0.15f, 0.52f, 0.52f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = faceTex, unlit = true)
+
+        if (h.id == sim.activeHeroId) {
+            val bob = sin(sim.worldTime * 4.5f) * 0.1f
+            val markerColor = when (h.id) {
+                0 -> Color.rgb(255, 196, 24)
+                1 -> Color.rgb(255, 94, 108)
+                else -> Color.rgb(255, 126, 182)
+            }
+            rPart(0f, 2.80f + bob, -0.12f, 0.42f, 0.32f, 0.42f, markerColor, mesh = MeshPrimitives.cone, extraPitch = 180f, unlit = true)
+        }
+    }
+
+    private fun drawVehicle(
+        v: VehicleState,
+        isPlayerCockpit: Boolean,
+        occupant: HeroState?,
+        detailLod: Boolean,
+    ) {
+        if (extraRenderer.drawSpecialVehicle(v, isPlayerCockpit, occupant, detailLod)) return
         val w = v.type.halfWidth * 2f
         val l = v.type.halfLength * 2f
         val bh = v.type.bodyHeight
@@ -941,85 +1365,176 @@ class DymerkaRenderer(
 
         drawMesh(MeshPrimitives.flatQuad, v.x, 0.09f, v.z, w * 1.15f, 1f, l * 1.1f, Color.BLACK, yaw = v.yaw, alpha = 0.32f, unlit = true)
 
-        val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
+        val rad = v.yaw * DEG_TO_RAD
         val sinY = sin(rad); val cosY = cos(rad)
-        fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false, roll: Float = 0f, extraPitch: Float = 0f, mode: Float = 2f, spec: Float = 0.72f, alpha: Float = 1f) {
+        fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false, roll: Float = 0f, extraPitch: Float = 0f, extraYaw: Float = 0f, mode: Float = 2f, spec: Float = 0.72f, alpha: Float = 1f) {
             val wx = v.x + lx * cosY + lz * sinY
             val wz = v.z - lx * sinY + lz * cosY
-            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + extraPitch, roll = roll, unlit = unlit, shaderMode = mode, specular = spec, alpha = alpha)
+            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw + extraYaw, pitch = v.pitch + extraPitch, roll = roll, unlit = unlit, shaderMode = mode, specular = spec, alpha = alpha)
         }
 
-        // Dedicated BMX Stunt Bicycle rendering (pivots around rear wheel during wheelies!)
+        // Dedicated BMX Stunt Bicycle with turning front fork, visible 3rd-person rider & 1st-person arms/handlebars
         if (v.type == VehicleType.BICYCLE) {
-            val pitchRad = Math.toRadians(v.pitch.toDouble()).toFloat()
+            val pitchRad = v.pitch * DEG_TO_RAD
+            val cosP = cos(pitchRad)
+            val sinP = sin(pitchRad)
             val pivotLz = -0.68f
             val pivotLy = 0.42f
-            fun bikePart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, extraPitch: Float = 0f, roll: Float = 0f, spec: Float = 0.6f) {
-                // Rotate around rear wheel pivot so the front lifts realistically!
+            val steerYaw = v.steerAngle * 0.9f
+            val steerRad = steerYaw * DEG_TO_RAD
+            val sinS = sin(steerRad)
+            val cosS = cos(steerRad)
+
+            fun bikePart(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, extraPitch: Float = 0f, extraYaw: Float = 0f, roll: Float = 0f, spec: Float = 0.6f) {
                 val dy = ly - pivotLy
                 val dz = lz - pivotLz
-                val ry = pivotLy + dy * cos(pitchRad) - dz * sin(pitchRad)
-                val rz = pivotLz + dy * sin(pitchRad) + dz * cos(pitchRad)
+                val ry = pivotLy + dy * cosP - dz * sinP
+                val rz = pivotLz + dy * sinP + dz * cosP
                 val wx = v.x + lx * cosY + rz * sinY
                 val wz = v.z - lx * sinY + rz * cosY
-                drawMesh(mesh, wx, v.y + ry, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + extraPitch, roll = roll, shaderMode = 2f, specular = spec)
+                drawMesh(mesh, wx, v.y + ry, wz, sx, sy, sz, col, yaw = v.yaw + extraYaw, pitch = v.pitch + extraPitch, roll = roll, shaderMode = 2f, specular = spec)
             }
-            // Rear & Front spoked tires
+
+            fun forkPart(fx: Float, fy: Float, fzOffset: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, extraPitch: Float = 0f, roll: Float = 0f, spec: Float = 0.6f) {
+                val lx = fx * cosS + fzOffset * sinS
+                val lz = 0.56f - fx * sinS + fzOffset * cosS
+                bikePart(lx, fy, lz, sx, sy, sz, col, mesh, extraPitch = extraPitch, extraYaw = steerYaw, roll = roll, spec = spec)
+            }
+
+            if (isPlayerCockpit) {
+                // Turning cockpit handlebars & rider's sleeves gripping them cleanly inside 1st-person view!
+                val sleeve = occupant?.sleeveColor ?: Color.rgb(42, 132, 224)
+                val barY = 1.56f
+                val barZ = 0.66f
+                fun cBar(fx: Float, fy: Float, fzOff: Float, sx: Float, sy: Float, sz: Float, col: Int, yawOff: Float = steerYaw) {
+                    val lx = fx * cosS + fzOff * sinS
+                    val lz = barZ - fx * sinS + fzOff * cosS
+                    bikePart(lx, fy, lz, sx, sy, sz, col, extraYaw = yawOff)
+                }
+                cBar(0f, barY, 0f, 0.72f, 0.06f, 0.06f, Color.rgb(34, 38, 46))
+                cBar(-0.32f, barY, -0.02f, 0.14f, 0.08f, 0.08f, Color.rgb(255, 82, 62))
+                cBar(0.32f, barY, -0.02f, 0.14f, 0.08f, 0.08f, Color.rgb(255, 82, 62))
+                // Left & right sleeves + hands reaching from camera chest toward grips
+                bikePart(-0.28f, barY - 0.04f, barZ - 0.24f - sinS * 0.15f, 0.12f, 0.12f, 0.36f, sleeve, extraPitch = 12f, extraYaw = steerYaw * 0.35f)
+                bikePart(0.28f, barY - 0.04f, barZ - 0.24f + sinS * 0.15f, 0.12f, 0.12f, 0.36f, sleeve, extraPitch = 12f, extraYaw = steerYaw * 0.35f)
+                cBar(-0.28f, barY + 0.01f, -0.04f, 0.11f, 0.10f, 0.12f, Color.rgb(228, 192, 168))
+                cBar(0.28f, barY + 0.01f, -0.04f, 0.11f, 0.10f, 0.12f, Color.rgb(228, 192, 168))
+                return
+            }
+
+            // Rear wheel + rim + pegs
             bikePart(0f, 0.42f, -0.68f, 0.14f, 0.84f, 0.84f, Color.rgb(26, 28, 34), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.25f)
-            bikePart(0f, 0.42f, 0.68f, 0.14f, 0.84f, 0.84f, Color.rgb(26, 28, 34), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.25f)
-            // Tire rims
             bikePart(0f, 0.42f, -0.68f, 0.10f, 0.66f, 0.66f, Color.rgb(220, 224, 232), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.9f)
-            bikePart(0f, 0.42f, 0.68f, 0.10f, 0.66f, 0.66f, Color.rgb(220, 224, 232), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.9f)
-            // BMX frame tubes
+            bikePart(0.22f, 0.42f, -0.68f, 0.26f, 0.09f, 0.09f, Color.rgb(220, 224, 232))
+            bikePart(-0.22f, 0.42f, -0.68f, 0.26f, 0.09f, 0.09f, Color.rgb(220, 224, 232))
+
+            // BMX frame & saddle
             bikePart(0f, 0.68f, 0.0f, 0.10f, 0.10f, 1.0f, v.color)
             bikePart(0f, 0.92f, -0.05f, 0.10f, 0.10f, 0.82f, v.color)
             bikePart(0f, 0.72f, -0.35f, 0.10f, 0.68f, 0.10f, v.color, extraPitch = -14f)
-            bikePart(0f, 0.78f, 0.54f, 0.11f, 0.88f, 0.11f, v.color, extraPitch = 16f)
-            // Saddle seat
             bikePart(0f, 1.06f, -0.44f, 0.26f, 0.11f, 0.42f, Color.rgb(34, 36, 42))
-            // Handlebars + grips (clearly visible in 1st-person wheelies!)
-            bikePart(0f, 1.24f, 0.52f, 0.96f, 0.09f, 0.09f, Color.rgb(34, 38, 46))
-            bikePart(-0.46f, 1.24f, 0.50f, 0.18f, 0.11f, 0.11f, Color.rgb(255, 82, 62))
-            bikePart(0.46f, 1.24f, 0.50f, 0.18f, 0.11f, 0.11f, Color.rgb(255, 82, 62))
-            // If 1st-person riding on bike, keep handlebars slightly lower/closer so view is super crisp!
-            if (isPlayerCockpit) {
-                return
+
+            // Turning front fork, front wheel & handlebars
+            forkPart(0f, 0.42f, 0.12f, 0.14f, 0.84f, 0.84f, Color.rgb(26, 28, 34), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.25f)
+            forkPart(0f, 0.42f, 0.12f, 0.10f, 0.66f, 0.66f, Color.rgb(220, 224, 232), MeshPrimitives.openCylinder, roll = 90f, extraPitch = v.wheelSpin, spec = 0.9f)
+            forkPart(0f, 0.78f, 0.0f, 0.11f, 0.88f, 0.11f, v.color, extraPitch = 16f)
+            forkPart(0f, 1.24f, -0.04f, 0.96f, 0.09f, 0.09f, Color.rgb(34, 38, 46))
+            forkPart(-0.46f, 1.24f, -0.06f, 0.18f, 0.11f, 0.11f, Color.rgb(255, 82, 62))
+            forkPart(0.46f, 1.24f, -0.06f, 0.18f, 0.11f, 0.11f, Color.rgb(255, 82, 62))
+
+            if (occupant != null) {
+                drawBikeRider(v, occupant, pivotLy, pivotLz, pitchRad, sinY, cosY, steerYaw, isScooter = false)
             }
-            // Rear wheel hub peg for stunts
-            bikePart(0.22f, 0.42f, -0.68f, 0.26f, 0.09f, 0.09f, Color.rgb(220, 224, 232))
-            bikePart(-0.22f, 0.42f, -0.68f, 0.26f, 0.09f, 0.09f, Color.rgb(220, 224, 232))
             return
         }
 
-        // Main lower body (visible as hood in 1st person!)
+        // Main lower chassis (visible as hood in 1st person!)
         drawLocal(0f, 0.42f + bh * 0.5f, 0f, w, bh, l, v.color)
 
         if (isPlayerCockpit) {
-            // Render sleek 1st-person dashboard + turning steering wheel!
-            drawLocal(0f, 0.42f + bh + 0.06f, 0.85f, w * 0.88f, 0.22f, 0.48f, Color.rgb(30, 34, 42), mode = 0f)
-            drawLocal(0f, 0.42f + bh + 0.22f, 0.65f, 0.54f, 0.54f, 0.08f, Color.rgb(20, 22, 26), mesh = MeshPrimitives.openCylinder, roll = -v.steerAngle * 2.2f, mode = 0f)
+            if (v.type == VehicleType.SCOOTER) {
+                val steerYaw = v.steerAngle * 0.85f
+                val steerRad = steerYaw * DEG_TO_RAD
+                val sinS = sin(steerRad)
+                val sleeve = occupant?.sleeveColor ?: Color.rgb(42, 132, 224)
+                drawLocal(0f, 1.56f, 0.66f, 0.74f, 0.07f, 0.07f, Color.rgb(218, 224, 232), extraYaw = steerYaw)
+                drawLocal(-0.30f, 1.52f, 0.42f - sinS * 0.14f, 0.12f, 0.12f, 0.34f, sleeve, extraPitch = 12f, extraYaw = steerYaw * 0.35f)
+                drawLocal(0.30f, 1.52f, 0.42f + sinS * 0.14f, 0.12f, 0.12f, 0.34f, sleeve, extraPitch = 12f, extraYaw = steerYaw * 0.35f)
+                return
+            }
+            drawCockpitSteeringWheel(v, bh, ch, w, sinY, cosY)
             return
         }
 
-        if (v.type == VehicleType.MINIBUS) {
-            drawLocal(0f, 0.42f + bh + ch * 0.45f, 0f, w * 0.96f, ch, l * 0.95f, v.color)
-            drawLocal(0f, 0.42f + bh + ch * 0.42f, 0f, w * 0.98f, ch * 0.45f, l * 0.88f, Color.rgb(34, 52, 76), spec = 0.95f)
-            drawLocal(0f, 0.65f, 0f, w + 0.05f, 0.2f, l + 0.02f, Color.rgb(32, 92, 186))
+        if (v.type == VehicleType.SCOOTER) {
+            val steerYaw = v.steerAngle * 0.85f
+            drawLocal(0f, 0.95f, -0.25f, w * 0.72f, 0.28f, l * 0.55f, Color.rgb(42, 46, 56), mode = 0f)
+            drawLocal(0f, 1.15f, 0.65f, w * 1.1f, 0.14f, 0.14f, Color.rgb(218, 224, 232), extraYaw = steerYaw)
+            drawLocal(0f, 0.85f, 0.72f, 0.28f, 0.65f, 0.28f, v.color, extraYaw = steerYaw)
+            if (occupant != null) {
+                drawBikeRider(v, occupant, 0.4f, 0f, 0f, sinY, cosY, steerYaw, isScooter = true)
+            }
         } else if (v.type == VehicleType.APC) {
-            // Heavy olive-green Army APC turret + cannon barrel (6 Stars!)
             drawLocal(0f, 0.42f + bh + 0.35f, -0.1f, w * 0.66f, ch, l * 0.42f, Color.rgb(62, 76, 48))
             drawLocal(0f, 0.42f + bh + 0.42f, 1.55f, 0.22f, 0.22f, 2.2f, Color.rgb(42, 48, 34))
-        } else if (v.type == VehicleType.SCOOTER) {
-            drawLocal(0f, 0.95f, -0.25f, w * 0.72f, 0.28f, l * 0.55f, Color.rgb(42, 46, 56), mode = 0f)
-            drawLocal(0f, 1.15f, 0.65f, w * 1.1f, 0.14f, 0.14f, Color.rgb(218, 224, 232))
-            drawLocal(0f, 0.85f, 0.72f, 0.28f, 0.65f, 0.28f, v.color)
         } else {
-            val cabinZ = if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) -0.15f else -0.22f
-            val cabinL = if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) l * 0.66f else l * 0.5f
+            // Hollow cabin + corner pillars + roof + seats + driver + UNTINTED CLEAR GLASS!
+            val isMinibus = v.type == VehicleType.MINIBUS
+            val cabinZ = if (isMinibus) 0f else if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) -0.15f else -0.22f
+            val cabinL = if (isMinibus) l * 0.94f else if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) l * 0.66f else l * 0.52f
+            val cabinW = if (isMinibus) w * 0.96f else w * 0.86f
             val cabinCol = if (v.type == VehicleType.POLICE) Color.rgb(248, 250, 255) else v.color
-            drawLocal(0f, 0.42f + bh + ch * 0.45f, cabinZ, w * 0.84f, ch, cabinL, cabinCol)
-            drawLocal(0f, 0.42f + bh + ch * 0.45f, cabinZ, w * 0.87f, ch * 0.56f, cabinL * 0.82f, Color.rgb(26, 42, 68), spec = 0.98f)
-            drawLocal(0f, 0.42f + bh + ch * 0.45f, cabinZ, w * 0.76f, ch * 0.56f, cabinL * 1.03f, Color.rgb(26, 42, 68), spec = 0.98f)
+            val cabBaseY = 0.42f + bh
+            val roofY = cabBaseY + ch - 0.06f
+
+            if (isMinibus) {
+                drawLocal(0f, 0.65f, 0f, w + 0.05f, 0.2f, l + 0.02f, Color.rgb(32, 92, 186))
+            }
+
+            if (!detailLod) {
+                // Fast far-LOD cabin silhouette
+                drawLocal(0f, cabBaseY + ch * 0.45f, cabinZ, cabinW, ch, cabinL, cabinCol)
+                drawLocal(0f, cabBaseY + ch * 0.46f, cabinZ, cabinW * 1.02f, ch * 0.52f, cabinL * 0.88f, Color.rgb(168, 206, 228), spec = 0.92f)
+            } else {
+                // Roof panel & 4 corner pillars
+                drawLocal(0f, roofY, cabinZ, cabinW, 0.12f, cabinL, cabinCol)
+                val px = cabinW * 0.44f
+                val pzF = cabinZ + cabinL * 0.45f
+                val pzB = cabinZ - cabinL * 0.45f
+                val py = cabBaseY + ch * 0.46f
+                drawLocal(-px, py, pzF, 0.11f, ch, 0.11f, cabinCol)
+                drawLocal(px, py, pzF, 0.11f, ch, 0.11f, cabinCol)
+                drawLocal(-px, py, pzB, 0.12f, ch, 0.12f, cabinCol)
+                drawLocal(px, py, pzB, 0.12f, ch, 0.12f, cabinCol)
+                if (isMinibus || v.type == VehicleType.SUV || v.type == VehicleType.SWAT) {
+                    drawLocal(-px, py, cabinZ, 0.10f, ch, 0.10f, cabinCol)
+                    drawLocal(px, py, cabinZ, 0.10f, ch, 0.10f, cabinCol)
+                }
+
+                // Interior dashboard + seats + seated driver (hero or AI)
+                val dashZ = cabinZ + cabinL * 0.34f
+                val seatY = cabBaseY + 0.12f
+                val frontSeatZ = cabinZ + cabinL * 0.08f
+                val rearSeatZ = cabinZ - cabinL * 0.24f
+                drawLocal(0f, cabBaseY + 0.16f, dashZ, cabinW * 0.84f, 0.26f, 0.26f, Color.rgb(28, 32, 38), mode = 0f)
+                drawLocal(0.28f, seatY + 0.08f, frontSeatZ, 0.48f, 0.32f, 0.46f, Color.rgb(42, 46, 54), mode = 0f)
+                drawLocal(-0.28f, seatY + 0.08f, frontSeatZ, 0.48f, 0.32f, 0.46f, Color.rgb(42, 46, 54), mode = 0f)
+                drawLocal(0f, seatY + 0.08f, rearSeatZ, cabinW * 0.78f, 0.32f, 0.44f, Color.rgb(42, 46, 54), mode = 0f)
+
+                val driverX = if (isMinibus) 0.32f else 0.26f
+                if (occupant != null) {
+                    drawSeatedDriver(v, occupant, driverX, seatY, frontSeatZ + 0.04f, sinY, cosY)
+                } else if (v.isTrafficAi || abs(v.speed) > 0.5f) {
+                    val isEnforcer = v.type == VehicleType.POLICE || v.type == VehicleType.SWAT
+                    val shirt = when {
+                        isEnforcer -> Color.rgb(24, 52, 114)
+                        isMinibus -> Color.rgb(52, 112, 178)
+                        else -> Color.rgb(186, 86, 62)
+                    }
+                    val hat = if (isEnforcer) Color.rgb(24, 52, 114) else null
+                    drawSeatedNpcDriver(v, driverX, seatY, frontSeatZ + 0.04f, shirt, hat, sinY, cosY)
+                }
+            }
         }
 
         // Flashing siren lights + ground glow on Police / SWAT / APC
@@ -1039,7 +1554,7 @@ class DymerkaRenderer(
             drawLocal(0f, 0.42f + bh + 0.28f, -v.type.halfLength + 0.25f, w * 0.95f, 0.14f, 0.48f, Color.rgb(28, 32, 40), mode = 0f)
         }
 
-        // Headlights + night beam pools
+        // Headlights + taillights
         drawLocal(-w * 0.34f, 0.72f, v.type.halfLength + 0.05f, 0.38f, 0.22f, 0.12f, Color.rgb(255, 244, 184), unlit = true, mode = 0f)
         drawLocal(w * 0.34f, 0.72f, v.type.halfLength + 0.05f, 0.38f, 0.22f, 0.12f, Color.rgb(255, 244, 184), unlit = true, mode = 0f)
         if (sim.timeOfDay == TimeOfDay.NIGHT) {
@@ -1048,24 +1563,62 @@ class DymerkaRenderer(
         drawLocal(-w * 0.34f, 0.72f, -v.type.halfLength - 0.05f, 0.38f, 0.2f, 0.12f, Color.rgb(255, 42, 42), unlit = true, mode = 0f)
         drawLocal(w * 0.34f, 0.72f, -v.type.halfLength - 0.05f, 0.38f, 0.2f, 0.12f, Color.rgb(255, 42, 42), unlit = true, mode = 0f)
 
+        // Wheels without list allocations
         val wheelR = if (v.type == VehicleType.SCOOTER) 0.56f else if (v.type == VehicleType.APC) 0.92f else 0.74f
         val wxOff = if (v.type == VehicleType.SCOOTER) 0f else v.type.halfWidth - 0.05f
         val wzOff = v.type.halfLength * 0.65f
-        val wheelPairs = if (v.type == VehicleType.SCOOTER) {
-            listOf(0f to wzOff, 0f to -wzOff)
+        if (v.type == VehicleType.SCOOTER) {
+            drawLocal(0f, wheelR * 0.5f, wzOff, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, extraYaw = v.steerAngle * 0.85f, mode = 0f, spec = 0.2f)
+            drawLocal(0f, wheelR * 0.5f, -wzOff, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
         } else {
-            listOf(-wxOff to wzOff, wxOff to wzOff, -wxOff to -wzOff, wxOff to -wzOff)
+            drawLocal(-wxOff, wheelR * 0.5f, wzOff, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
+            drawLocal(wxOff, wheelR * 0.5f, wzOff, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
+            drawLocal(-wxOff, wheelR * 0.5f, -wzOff, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
+            drawLocal(wxOff, wheelR * 0.5f, -wzOff, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
         }
-        for ((lx, lz) in wheelPairs) {
-            drawLocal(lx, wheelR * 0.5f, lz, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
+
+        // Animated hinged left driver door during carjack / entry / exit
+        if (detailLod && v.driverDoorAngle > 1.5f && v.type != VehicleType.SCOOTER && v.type != VehicleType.APC) {
+            val isMinibus = v.type == VehicleType.MINIBUS
+            val cabinZ = if (isMinibus) 0f else if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) -0.15f else -0.22f
+            val cabinL = if (isMinibus) l * 0.94f else if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) l * 0.66f else l * 0.52f
+            val doorLen = (cabinL * 0.46f).coerceIn(0.85f, 1.35f)
+            val halfDoor = doorLen * 0.5f
+            val hingeX = w * 0.49f
+            val hingeZ = cabinZ + cabinL * 0.32f
+            val dRad = -v.driverDoorAngle * DEG_TO_RAD
+            val doorCx = hingeX - sin(dRad) * halfDoor
+            val doorCz = hingeZ - cos(dRad) * halfDoor
+            val doorCol = if (v.type == VehicleType.POLICE) Color.rgb(248, 250, 255) else v.color
+            drawLocal(doorCx, 0.42f + bh * 0.56f, doorCz, 0.10f, bh * 0.85f, doorLen, doorCol, extraYaw = -v.driverDoorAngle)
+            GLES20.glDepthMask(false)
+            drawLocal(doorCx, 0.42f + bh + ch * 0.44f, doorCz, 0.07f, ch * 0.72f, doorLen * 0.86f, CLEAR_GLASS_COLOR, extraYaw = -v.driverDoorAngle, spec = 0.98f, alpha = 0.25f)
+            GLES20.glDepthMask(true)
+        }
+
+        // Untinted crystal-clear transparent glass drawn last for cars & minibus
+        if (detailLod && v.type != VehicleType.SCOOTER && v.type != VehicleType.APC) {
+            val isMinibus = v.type == VehicleType.MINIBUS
+            val cabinZ = if (isMinibus) 0f else if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) -0.15f else -0.22f
+            val cabinL = if (isMinibus) l * 0.94f else if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) l * 0.66f else l * 0.52f
+            val cabinW = if (isMinibus) w * 0.96f else w * 0.86f
+            val glassY = 0.42f + bh + ch * 0.46f
+            val glassH = ch * 0.82f
+
+            GLES20.glDepthMask(false)
+            drawLocal(0f, glassY, cabinZ, cabinW * 0.94f, glassH, cabinL * 0.94f, CLEAR_GLASS_COLOR, spec = 0.98f, alpha = 0.22f)
+            GLES20.glDepthMask(true)
         }
     }
 
     private fun drawHeroes() {
         val hideActive = sim.cameraMode == CameraMode.FIRST_PERSON && sim.phase == GamePhase.PLAYING
-        for (h in sim.snapshotHeroes()) {
+        val heroes = frameSnap.heroes
+        for (i in 0 until heroes.size) {
+            val h = heroes[i]
             if (h.inVehicleId != null) continue
             if (hideActive && h.id == sim.activeHeroId) continue
+            if (sim.currentInterior == null && !isVisible(h.x, h.z, 170f, 10f)) continue
             drawHero(h)
         }
     }
@@ -1080,7 +1633,7 @@ class DymerkaRenderer(
 
         drawMesh(MeshPrimitives.flatQuad, h.x, 0.086f, h.z, 1.15f, 1f, 1.15f, Color.BLACK, alpha = 0.32f, unlit = true)
 
-        val rad = Math.toRadians(h.yaw.toDouble()).toFloat()
+        val rad = h.yaw * DEG_TO_RAD
         val sinY = sin(rad); val cosY = cos(rad)
         fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, pitch: Float = 0f, tex: Int = 0, unlit: Boolean = false) {
             drawMesh(mesh, h.x + lx * cosY + lz * sinY, h.y + ly, h.z - lx * sinY + lz * cosY, sx, sy, sz, col, yaw = h.yaw, pitch = pitch, textureId = tex, unlit = unlit)
@@ -1108,7 +1661,6 @@ class DymerkaRenderer(
         drawLocal(0f, 1.88f, 0f, 0.62f, 0.62f, 0.56f, Color.rgb(228, 192, 168))
         drawLocal(0f, 2.15f, -0.02f, 0.65f, 0.18f, 0.60f, h.hairColor)
         drawLocal(0f, 1.92f, -0.26f, 0.64f, 0.54f, 0.12f, h.hairColor)
-        // Curly blonde side curls / pigtails for Каріна (hero 3)
         if (h.id == 2) {
             drawLocal(-0.38f, 1.86f, -0.06f, 0.24f, 0.56f, 0.30f, h.hairColor)
             drawLocal(0.38f, 1.86f, -0.06f, 0.24f, 0.56f, 0.30f, h.hairColor)
@@ -1130,7 +1682,9 @@ class DymerkaRenderer(
     }
 
     private fun drawParticles() {
-        for (p in sim.snapshotParticles()) {
+        val particles = frameSnap.particles
+        for (i in 0 until particles.size) {
+            val p = particles[i]
             val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
             drawMesh(MeshPrimitives.cube, p.x, p.y, p.z, p.size * alpha, p.size * alpha, p.size * alpha, p.color, alpha = alpha * 0.85f, unlit = true)
         }

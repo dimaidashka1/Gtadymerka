@@ -34,6 +34,7 @@ import com.example.ui.PauseMenuOverlay
 import com.example.ui.PhoneOverlay
 import com.example.ui.ShopOverlay
 import com.example.ui.TitleScreenOverlay
+import com.example.ui.TrainDestinationOverlay
 import com.example.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         window.decorView.post { hideSystemBars() }
+        simulation.radio.syncState(soundEngine.enabled, simulation.radio.inVehicle, false)
         try {
             glView?.onResume()
         } catch (t: Throwable) {
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         simulation.resetInput()
-        simulation.radio.paused = true
+        simulation.radio.syncState(soundEngine.enabled, simulation.radio.inVehicle, true)
         try {
             glView?.onPause()
         } catch (t: Throwable) {
@@ -121,8 +123,12 @@ private fun DymerkaGameRoot(
 ) {
     var hud by remember { mutableStateOf(sim.buildHudSnapshot()) }
 
-    BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage || hud.showMap || hud.showPhone || hud.activeShop != null) {
+    BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage || hud.showMap || hud.showPhone || hud.showTrainDestinations || hud.activeShop != null) {
         when {
+            hud.showTrainDestinations -> {
+                sim.closeTrainDestinations()
+                hud = sim.buildHudSnapshot()
+            }
             hud.activeShop != null -> {
                 sim.closeShop()
                 hud = sim.buildHudSnapshot()
@@ -198,7 +204,7 @@ private fun DymerkaGameRoot(
                 )
             }
             GamePhase.PLAYING -> {
-                if (!hud.showGarage && !hud.showMap && !hud.showPhone && hud.activeShop == null) {
+                if (!hud.showGarage && !hud.showMap && !hud.showPhone && !hud.showTrainDestinations && hud.activeShop == null) {
                     GameControlsOverlay(
                         hud = hud,
                         input = sim.input,
@@ -272,6 +278,22 @@ private fun DymerkaGameRoot(
                         },
                         onPetCat = {
                             sim.petActiveCat()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onBoardTrain = {
+                            sim.boardTrain()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onExitTrain = {
+                            sim.exitTrainToPlatform()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onSwitchTrainCompartment = {
+                            sim.switchTrainCompartment()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onOpenTrainDestinations = {
+                            sim.openTrainDestinations()
                             hud = sim.buildHudSnapshot()
                         },
                     )
@@ -407,6 +429,20 @@ private fun DymerkaGameRoot(
                 },
                 onBuyAvroraItem = { title, armor, heal, price ->
                     sim.buyAvroraItem(title, armor, heal, price)
+                    hud = sim.buildHudSnapshot()
+                },
+            )
+        }
+
+        if (hud.showTrainDestinations) {
+            TrainDestinationOverlay(
+                hud = hud,
+                onSelectDestination = { dest ->
+                    sim.travelToCity(dest)
+                    hud = sim.buildHudSnapshot()
+                },
+                onClose = {
+                    sim.closeTrainDestinations()
                     hud = sim.buildHudSnapshot()
                 },
             )

@@ -113,13 +113,18 @@ enum class EndState {
     BUSTED,
 }
 
-enum class RadioStation(val titleUk: String, val freqLabel: String) {
-    OFF("Вимк.", "FM"),
-    KALYNA("Ой у лузі калина", "101.4"),
-    SHCHEDRYK("Щедрик", "103.6"),
-    KOZAK_MARCH("Козацький марш", "105.2"),
-    MOONLIGHT("Ніч яка місячна", "106.8"),
-    KYIV_BEAT("Київський біт", "107.9"),
+enum class RadioStation(
+    val titleUk: String,
+    val freqLabel: String,
+    val streamUrl: String,
+    val backupUrl: String = "",
+) {
+    OFF("Вимк.", "FM", "", ""),
+    HIT_FM_UKR("Хіт FM Україна", "101.7", "https://online.hitfm.ua/HitFM_Ukr", "https://online.hitfm.ua/HitFM"),
+    LUX_FM("Люкс FM", "103.1", "https://lux.radio.tvstitch.com/kyiv/lux_adv_sd", "https://online.hitfm.ua/HitFM_Top"),
+    RADIO_ROKS("Radio ROKS", "103.6", "https://online.radioroks.ua/RadioROKS_Ukr", "https://online.radioroks.ua/RadioROKS"),
+    KISS_FM("Kiss FM", "106.5", "https://online.kissfm.ua/KissFM_Ukr", "https://online.kissfm.ua/KissFM"),
+    HIT_FM_TOP("Хіт FM Топ", "96.4", "https://online.hitfm.ua/HitFM_Top", "https://online.hitfm.ua/HitFM_HD"),
 }
 
 enum class PickupKind {
@@ -182,6 +187,51 @@ data class NpcPedestrian(
     var knockedYaw: Float = 0f,
     var hitFlash: Float = 0f,
     var droppedCash: Boolean = false,
+    var hostileTimer: Float = 0f,
+    var punchTimer: Float = 0f,
+    var punchCooldown: Float = 0f,
+    var isAngryOwner: Boolean = false,
+)
+
+data class DroppedLoot(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val cashAmount: Int,
+    val weapon: WeaponType? = null,
+    val ammoAmount: Int = 0,
+    var life: Float = 55f,
+)
+
+enum class TrainCarMode {
+    NONE,
+    PASSENGER,
+    DRIVER_CAB,
+}
+
+enum class TrainDestination(
+    val id: String,
+    val titleUk: String,
+    val subtitleUk: String,
+    val stationX: Float,
+    val spawnX: Float,
+    val spawnZ: Float,
+    val fare: Int,
+) {
+    DYMERKA("dymerka", "Велика Димерка", "Рідне місто • Центр", -24f, -24f, 89.2f, 0),
+    BROVARY("brovary", "Бровари", "Торговий проспект і ТЦ", -4800f, -4800f, 89.2f, 35),
+    BORYSPIL("boryspil", "Бориспіль", "Аеропорт і термінал", 6400f, 6400f, 89.2f, 55),
+    KYIV("kyiv", "Київ (Вокзал)", "Столиця, хмарочоси, Майдан", -12800f, -12800f, 89.2f, 80),
+}
+
+data class TrainPlatform(
+    val id: String,
+    val label: String,
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfD: Float,
 )
 
 data class PoliceOfficer(
@@ -306,6 +356,12 @@ data class HeroState(
     var trainOffsetX: Float = 0f,
     var trainSideZ: Float = -1.9f,
     var onTrainRoof: Boolean = false,
+    var aiGoalX: Float = x,
+    var aiGoalZ: Float = z,
+    var aiTimer: Float = 4f + id * 3f,
+    var aiDriveTimer: Float = 0f,
+    var aiWaypointIdx: Int = id,
+    var activityLabel: String = "Гуляє містом",
 )
 
 data class VehicleState(
@@ -334,6 +390,8 @@ data class VehicleState(
     var wheelieAngle: Float = 0f,
     var wheelieTime: Float = 0f,
     var officersDeployed: Boolean = false,
+    var driverDoorAngle: Float = 0f,
+    var aiRouteId: Int = 0,
 )
 
 data class Building(
@@ -531,9 +589,10 @@ data class GameHudState(
     val subtitleTo: String? = null,
     val subtitleText: String? = null,
     val subtitleAccentHex: Long = 0xFFFFB800L,
-    val radioStation: RadioStation = RadioStation.KALYNA,
-    val radioTitle: String = "Ой у лузі калина",
-    val radioFreq: String = "101.4",
+    val radioStation: RadioStation = RadioStation.HIT_FM_UKR,
+    val radioTitle: String = "Хіт FM Україна",
+    val radioFreq: String = "101.7",
+    val radioStatus: String = "Інтернет FM",
     val speedKmh: Int = 0,
     val nitroPercent: Float = 1f,
     val inVehicle: Boolean = false,
@@ -546,6 +605,14 @@ data class GameHudState(
     val canGrabTrain: Boolean = false,
     val isOnTrain: Boolean = false,
     val trainBonusCash: Int = 0,
+    val canBoardTrain: Boolean = false,
+    val trainMode: TrainCarMode = TrainCarMode.NONE,
+    val trainSpeedKmh: Int = 0,
+    val trainAtStationName: String? = null,
+    val showTrainDestinations: Boolean = false,
+    val trainTravelBanner: String? = null,
+    val currentCityName: String = "Велика Димерка",
+    val isCarjacking: Boolean = false,
     val nearbyNpcInPunchRange: Boolean = false,
     val currentVehicleName: String = "",
     val canEnterVehicle: Boolean = false,
