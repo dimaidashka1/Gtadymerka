@@ -580,6 +580,25 @@ class DymerkaRenderer(
         drawMesh(MeshPrimitives.flatQuad, sim.camX, 0.068f, z, 560f, 1f, 7f, Color.rgb(122, 118, 112))
         drawMesh(MeshPrimitives.cube, sim.camX, 0.17f, z - 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
         drawMesh(MeshPrimitives.cube, sim.camX, 0.17f, z + 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
+
+        // Overhead catenary wire (провод) along RAIL_Z at y = 4.5f
+        drawMesh(MeshPrimitives.cube, sim.camX, 4.5f, z, 560f, 0.05f, 0.05f, Color.rgb(200, 208, 220), unlit = true)
+
+        // Utility poles (стовби) and transformers along the track every 24 meters
+        val startX = (sim.camX - 250f).toInt()
+        val endX = (sim.camX + 250f).toInt()
+        for (px in (startX - (startX % 24))..(endX) step 24) {
+            val fx = px.toFloat()
+            // Pole north
+            drawMesh(MeshPrimitives.cylinder, fx, 2.2f, z - 3.8f, 0.22f, 4.5f, 0.22f, Color.rgb(88, 94, 102))
+            // Pole south
+            drawMesh(MeshPrimitives.cylinder, fx, 2.2f, z + 3.8f, 0.22f, 4.5f, 0.22f, Color.rgb(88, 94, 102))
+            // Transformer box on every 3rd pole
+            if (px % 72 == 0) {
+                drawMesh(MeshPrimitives.cube, fx, 4.1f, z - 3.8f, 0.7f, 0.9f, 0.8f, Color.rgb(64, 72, 82))
+                drawMesh(MeshPrimitives.cylinder, fx + 0.35f, 4.6f, z - 3.8f, 0.18f, 0.5f, 0.18f, Color.rgb(240, 192, 32))
+            }
+        }
     }
 
     private fun drawRailwayAndTrain() {

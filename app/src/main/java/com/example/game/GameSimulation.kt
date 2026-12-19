@@ -106,6 +106,56 @@ class GameSimulation(
     var nicknameError: String? = null
     var isOnlineMode: Boolean = false
 
+    data class MultiplayerPlayerModel(
+        val id: Int,
+        val nickname: String,
+        var assignedHeroId: Int,
+        val isHost: Boolean,
+    )
+
+    var multiplayerRoomCode: String? = null
+    val multiplayerPlayers: MutableList<MultiplayerPlayerModel> = mutableListOf()
+    var multiplayerIsHost: Boolean = false
+    var multiplayerJoinError: String? = null
+
+    fun createMultiplayerRoom(hostNickname: String): String = synchronized(lock) {
+        val code = (1000 + (Math.random() * 8999).toInt()).toString()
+        multiplayerRoomCode = code
+        multiplayerIsHost = true
+        multiplayerPlayers.clear()
+        multiplayerPlayers.add(MultiplayerPlayerModel(1, hostNickname, 0, isHost = true))
+        multiplayerJoinError = null
+        code
+    }
+
+    fun joinMultiplayerRoom(code: String, guestNickname: String): Boolean = synchronized(lock) {
+        val trimmed = code.trim()
+        if (trimmed != multiplayerRoomCode) {
+            multiplayerJoinError = "Кімнату з таким кодом не знайдено!"
+            return@synchronized false
+        }
+        if (multiplayerPlayers.size >= 3) {
+            multiplayerJoinError = "Кімната вже заповнена (максимум 3 гравці)!"
+            return@synchronized false
+        }
+        val assignedHero = when (multiplayerPlayers.size) {
+            1 -> 1
+            else -> 2
+        }
+        multiplayerPlayers.add(MultiplayerPlayerModel(multiplayerPlayers.size + 1, guestNickname, assignedHero, isHost = false))
+        multiplayerJoinError = null
+        multiplayerIsHost = false
+        true
+    }
+
+    fun assignPlayerRole(playerId: Int, heroId: Int) = synchronized(lock) {
+        if (!multiplayerIsHost) return@synchronized
+        val p = multiplayerPlayers.find { it.id == playerId }
+        if (p != null) {
+            p.assignedHeroId = heroId.coerceIn(0, 2)
+        }
+    }
+
     fun checkAndSetNickname(desired: String): Boolean = synchronized(lock) {
         val trimmed = desired.trim()
         if (trimmed.isEmpty()) {

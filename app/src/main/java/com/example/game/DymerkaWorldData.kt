@@ -5,15 +5,15 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object DymerkaWorldData {
-    // 30 km wide x 30 km forward! (30,000m x 30,000m open world)
-    const val WORLD_HALF = 15000f
-    const val AREA_LABEL = "30×30 км"
+    // 50 km wide x 50 km forward! (50,000m x 50,000m open world, zero water)
+    const val WORLD_HALF = 25000f
+    const val AREA_LABEL = "50×50 км"
 
-    // Lake bounds (Eastern park pond in Velyka Dymerka)
+    // Zero water (dry parkland instead of lake)
     const val LAKE_X = 76f
     const val LAKE_Z = -56f
-    const val LAKE_HALF_W = 28f
-    const val LAKE_HALF_D = 22f
+    const val LAKE_HALF_W = 0f
+    const val LAKE_HALF_D = 0f
 
     // Gas station repair / cool-down pads (shared single source of truth)
     const val GAS_PAD_X = -46f
@@ -519,6 +519,7 @@ object DymerkaWorldData {
         WorldLandmark("ВІЙСЬКОВА БАЗА", MILITARY_BASE_X, MILITARY_BASE_Z, Color.rgb(122, 178, 78)),
         WorldLandmark("Вокзал Бровари", -4800f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Аеропорт Бориспіль", 6400f, -60f, Color.rgb(52, 192, 255)),
+        WorldLandmark("КИЇВ • Майдан Незалежності", -12800f, -40f, Color.rgb(255, 214, 42)),
         WorldLandmark("КИЇВ • Вокзал і Центр", -12800f, 0f, Color.rgb(255, 208, 38)),
     )
 
