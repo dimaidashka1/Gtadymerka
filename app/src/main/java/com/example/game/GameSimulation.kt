@@ -9,7 +9,10 @@ import kotlin.math.hypot
 import kotlin.math.sign
 import kotlin.math.sin
 
-class GameSimulation(private val sound: SoundEngine) {
+class GameSimulation(
+    private val sound: SoundEngine,
+    val radio: UkrainianRadio = UkrainianRadio(),
+) {
     private val lock = Any()
 
     @Volatile var phase: GamePhase = GamePhase.TITLE
@@ -40,11 +43,18 @@ class GameSimulation(private val sound: SoundEngine) {
     @Volatile var activeHeroId: Int = 0
     val vehicles: MutableList<VehicleState> = DymerkaWorldData.createInitialVehicles()
     val npcs: MutableList<NpcPedestrian> = DymerkaWorldData.createInitialNpcs()
+    val officers: MutableList<PoliceOfficer> = DymerkaWorldData.createInitialOfficers()
+    val pickups: MutableList<PickupItem> = DymerkaWorldData.createInitialPickups()
     val coins: MutableList<CoinProp> = DymerkaWorldData.createInitialCoins()
+    val bullets: MutableList<BulletTracer> = mutableListOf()
     val particles: MutableList<Particle> = mutableListOf()
 
     var cash: Int = 500
     var score: Int = 0
+    @Volatile var health: Float = 100f
+    @Volatile var armor: Float = 0f
+    @Volatile var endState: EndState = EndState.NONE
+    private var endTimer: Float = 0f
     @Volatile var wantedStars: Int = 0
     private var wantedCooldown: Float = 0f
     private var wantedMaxCooldown: Float = 22f
@@ -59,6 +69,14 @@ class GameSimulation(private val sound: SoundEngine) {
     private var wheelieBonusTimer: Float = 0f
     private var wheelieComboCash: Int = 0
     private var lastPunchHitTimer: Float = 0f
+    private var arrestProgress: Float = 0f
+    private var isBeingArrested: Boolean = false
+    private var bankRobbing: Boolean = false
+    private var bankRobTimer: Float = 0f
+    private val bankRobDuration: Float = 5.5f
+    private var bankCooldown: Float = 0f
+    private var nextOfficerId: Int = 100
+    private var damageFlashTimer: Float = 0f
 
     @Volatile var activeMission: ActiveMission? = null
     var showGarage: Boolean = false
@@ -108,6 +126,7 @@ class GameSimulation(private val sound: SoundEngine) {
         input.jumpPressed = false
         input.punchPressed = false
         input.trainGrabPressed = false
+        input.robPressed = false
         input.throttle = 0f
         input.brake = 0f
         input.steer = 0f
@@ -169,6 +188,30 @@ class GameSimulation(private val sound: SoundEngine) {
 
     fun toggleSound() {
         sound.enabled = !sound.enabled
+        radio.enabled = sound.enabled
+    }
+
+    fun nextRadioStation() = synchronized(lock) {
+        val next = radio.nextStation()
+        sound.playRadioClick()
+        showBanner(
+            if (next == RadioStation.OFF) "Радіо вимкнено" else "Радіо: ${next.freqLabel} FM • ${next.titleUk}",
+            0xFF29A8FFL,
+            1.8f,
+        )
+    }
+
+    fun triggerBankRobbery() = synchronized(lock) {
+        if (bankRobbing || bankCooldown > 0f || endState != EndState.NONE) return@synchronized
+        val pos = playerPosition()
+        if (hypot(pos.first - DymerkaWorldData.BANK_ROB_X, pos.second - DymerkaWorldData.BANK_ROB_Z) <= DymerkaWorldData.BANK_ROB_RADIUS + 1.5f) {
+            bankRobbing = true
+            bankRobTimer = 0f
+            sound.playAlarm()
+            showBanner("ПОГРАБУВАННЯ БАНКУ! Тримайся поруч!", 0xFFFFB800L, 2.8f)
+            raiseWantedStar("Тривога у банку!")
+            if (wantedStars < 2) raiseWantedStar("Сейф зламано!")
+        }
     }
 
     fun triggerWantedStar() = synchronized(lock) {
@@ -178,7 +221,11 @@ class GameSimulation(private val sound: SoundEngine) {
     fun clearWantedStars() = synchronized(lock) {
         wantedStars = 0
         peakWantedReached = 0
+        arrestProgress = 0f
+        isBeingArrested = false
         vehicles.removeAll { it.isChaseSpawn && it.id != activeHero.inVehicleId }
+        officers.removeAll { it.fromVehicleId != null }
+        for (v in vehicles) v.officersDeployed = false
         showBanner("Розшук знято!", 0xFF22E58BL, 1.8f)
     }
 
@@ -433,21 +480,48 @@ class GameSimulation(private val sound: SoundEngine) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
 
-        // Train crosses the entire 12 km² map and slows gently near Central Station for easy grabbing!
-        val nearStation = trainX > -72f && trainX < 38f
-        val trainSpeed = if (nearStation) 7.5f else 15.5f
+        // Sync Ukrainian car radio playback state cleanly
+        radio.enabled = sound.enabled
+        radio.inVehicle = activeVehicle() != null && phase == GamePhase.PLAYING && endState == EndState.NONE
+        radio.paused = phase != GamePhase.PLAYING || showGarage
+
+        // Frequent commuter train looping smoothly around Velyka Dymerka
+        val nearStation = trainX > -70f && trainX < 34f
+        val trainSpeed = if (nearStation) 8.2f else 17.5f
+        val prevTrainX = trainX
         trainX += dt * trainSpeed
-        if (trainX > 1680f) trainX = -1680f
+        if (prevTrainX < -72f && trainX >= -72f && phase == GamePhase.PLAYING) {
+            sound.playHorn()
+        }
+        if (trainX > DymerkaWorldData.TRAIN_LOOP_MAX_X) {
+            trainX = DymerkaWorldData.TRAIN_LOOP_MIN_X
+            if (activeHero.attachedToTrain) {
+                activeHero.x = trainX + activeHero.trainOffsetX
+            }
+        }
 
         if (phase == GamePhase.TITLE) {
             updateTitleCamera()
             updateTrafficAI(dt)
             updateNpcs(dt)
+            updateOfficers(dt)
             updatePoliceAI(dt)
+            updateBullets(dt)
             updateParticles(dt)
             return@synchronized
         }
         if (phase == GamePhase.PAUSED || showGarage) return@synchronized
+
+        // Wasted / Busted cinematic respawn countdown
+        if (endState != EndState.NONE) {
+            endTimer -= dt
+            updateParticles(dt)
+            updateBullets(dt)
+            if (endTimer <= 0f) {
+                completeRespawn()
+            }
+            return@synchronized
+        }
 
         if (bannerTimer > 0f) {
             bannerTimer -= dt
@@ -512,20 +586,32 @@ class GameSimulation(private val sound: SoundEngine) {
             updateBuddyHeroOnFoot(dt)
         }
 
+        if (input.robPressed) {
+            input.robPressed = false
+            triggerBankRobbery()
+        }
+
         updateTrafficAI(dt)
         updateNpcs(dt)
+        updateOfficers(dt)
         updatePoliceAI(dt)
+        updateBullets(dt)
+        updatePickups(dt)
+        updateBankRobbery(dt)
         updateCoins(dt)
         updateMission(dt)
         updateGasPad()
         updateParticles(dt)
         updateGameplayCamera(dt)
 
+        if (damageFlashTimer > 0f) damageFlashTimer = (damageFlashTimer - dt).coerceAtLeast(0f)
+
         input.cameraYawDelta = 0f
         input.cameraPitchDelta = 0f
         input.jumpPressed = false
         input.punchPressed = false
         input.trainGrabPressed = false
+        input.robPressed = false
     }
 
     private fun updateTitleCamera() {
@@ -663,6 +749,47 @@ class GameSimulation(private val sound: SoundEngine) {
                     raiseWantedStar("Напад на перехожого!")
                     bumpCooldown = 3.5f
                 }
+            }
+            return
+        }
+
+        // Also allow punching Police Officers!
+        val offTarget = officers
+            .filter { it.knockdownTimer <= 0f }
+            .map { it to hypot(it.x - h.x, it.z - h.z) }
+            .filter { (off, dist) ->
+                if (dist > 3.9f) return@filter false
+                if (dist < 1.9f) return@filter true
+                val dot = ((off.x - h.x) / dist) * fx + ((off.z - h.z) / dist) * fz
+                dot > 0.2f
+            }
+            .minByOrNull { it.second }
+            ?.first
+
+        if (offTarget != null) {
+            val dx = offTarget.x - h.x
+            val dz = offTarget.z - h.z
+            val d = hypot(dx, dz).coerceAtLeast(0.1f)
+            val pushX = (dx / d) * 1.35f
+            val pushZ = (dz / d) * 1.35f
+            if (!collidesWorld(offTarget.x + pushX, offTarget.z, 0.45f)) offTarget.x += pushX
+            if (!collidesWorld(offTarget.x, offTarget.z + pushZ, 0.45f)) offTarget.z += pushZ
+            offTarget.hitFlash = 0.18f
+            offTarget.hp -= 1
+            lastPunchHitTimer = 0.5f
+            spawnBurst(offTarget.x, 1.4f, offTarget.z, Color.rgb(120, 198, 255), 9)
+            if (offTarget.hp <= 0) {
+                offTarget.knockdownTimer = 5.5f
+                offTarget.knockedYaw = h.yaw
+                arrestProgress = 0f
+                cash += 120
+                score += 120
+                sound.playCoin()
+                showBanner("ЗНЕШКОДИВ ОФІЦЕРА! +120 ₴", 0xFFFF4757L, 2.0f)
+                raiseWantedStar("Напад на поліцейського!")
+            } else if (wantedStars < 2 || bumpCooldown <= 0f) {
+                raiseWantedStar("Удар по офіцеру!")
+                bumpCooldown = 2.8f
             }
         } else {
             // Subtle air whiff spark
@@ -1138,8 +1265,8 @@ class GameSimulation(private val sound: SoundEngine) {
             }
 
             val desiredSpeed = when {
-                wantedStars > 0 && phase == GamePhase.PLAYING && dist > 6f -> 15f + wantedStars * 2.4f
-                wantedStars > 0 && phase == GamePhase.PLAYING && dist <= 6f -> 0f
+                wantedStars > 0 && phase == GamePhase.PLAYING && dist > 11f -> 15.5f + wantedStars * 2.2f
+                wantedStars > 0 && phase == GamePhase.PLAYING && dist <= 11f -> 0f
                 else -> 11.5f
             }
             val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
@@ -1150,6 +1277,345 @@ class GameSimulation(private val sound: SoundEngine) {
             if (!collidesWorld(nx, v.z, 1.5f)) v.x = nx
             if (!collidesWorld(v.x, nz, 1.5f)) v.z = nz
             v.wheelSpin += desiredSpeed * dt * 150f
+
+            // Officers exit patrol cars on foot when close to a wanted player!
+            if (
+                wantedStars > 0 &&
+                phase == GamePhase.PLAYING &&
+                !v.officersDeployed &&
+                dist < 17f &&
+                officers.size < 20
+            ) {
+                v.officersDeployed = true
+                val ox = v.x - cos(rad) * (v.type.halfWidth + 1.4f)
+                val oz = v.z + sin(rad) * (v.type.halfWidth + 1.4f)
+                val sx = if (!collidesWorld(ox, oz, 0.45f)) ox else v.x + cos(rad) * (v.type.halfWidth + 1.4f)
+                val sz = if (!collidesWorld(ox, oz, 0.45f)) oz else v.z - sin(rad) * (v.type.halfWidth + 1.4f)
+                officers.add(
+                    PoliceOfficer(
+                        id = nextOfficerId++,
+                        x = sx, y = 0f, z = sz,
+                        yaw = targetYaw,
+                        speed = 4.6f,
+                        homeX = sx, homeZ = sz,
+                        fromVehicleId = v.id,
+                        pursuing = true,
+                        shootCooldown = 1.0f,
+                    ),
+                )
+                if (wantedStars >= 3) {
+                    val ox2 = v.x + cos(rad) * (v.type.halfWidth + 1.6f)
+                    val oz2 = v.z - sin(rad) * (v.type.halfWidth + 1.6f)
+                    if (!collidesWorld(ox2, oz2, 0.45f)) {
+                        officers.add(
+                            PoliceOfficer(
+                                id = nextOfficerId++,
+                                x = ox2, y = 0f, z = oz2,
+                                yaw = targetYaw,
+                                speed = 4.8f,
+                                homeX = ox2, homeZ = oz2,
+                                fromVehicleId = v.id,
+                                pursuing = true,
+                                shootCooldown = 1.3f,
+                            ),
+                        )
+                    }
+                }
+                showBanner("Офіцер вийшов з машини!", 0xFFFF4757L, 1.8f)
+                sound.playSirenChirp()
+            }
+        }
+    }
+
+    private fun updateOfficers(dt: Float) {
+        val pos = playerPosition()
+        val driving = activeVehicle()
+        val playerSpeedAbs = abs(driving?.speed ?: 0f)
+        var arrestingAny = false
+
+        for (off in officers) {
+            if (off.hitFlash > 0f) off.hitFlash = (off.hitFlash - dt).coerceAtLeast(0f)
+            if (off.muzzleFlashTimer > 0f) off.muzzleFlashTimer = (off.muzzleFlashTimer - dt).coerceAtLeast(0f)
+
+            val dx = pos.first - off.x
+            val dz = pos.second - off.z
+            if (abs(dx) > 220f || abs(dz) > 220f) continue
+            val dist = hypot(dx, dz)
+
+            if (off.knockdownTimer > 0f) {
+                off.knockdownTimer -= dt
+                if (off.knockdownTimer <= 0f) {
+                    off.hp = 4
+                }
+                continue
+            }
+
+            // Friendly knock-out if player car hits officer at speed
+            if (driving != null && dist < 2.2f && playerSpeedAbs > 7.5f) {
+                off.knockdownTimer = 4.8f
+                off.knockedYaw = driving.yaw
+                spawnBurst(off.x, 1.2f, off.z, Color.rgb(120, 198, 255), 8)
+                sound.playPunch()
+                if (bumpCooldown <= 0f) {
+                    raiseWantedStar("Наїзд на поліцію!")
+                    bumpCooldown = 2.6f
+                }
+                continue
+            }
+
+            val shouldChase = wantedStars > 0 && phase == GamePhase.PLAYING && endState == EndState.NONE && dist < 78f
+            off.pursuing = shouldChase
+
+            if (shouldChase) {
+                val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                off.yaw = lerpAngle(off.yaw, targetYaw, (dt * 9f).coerceAtMost(1f))
+
+                // Move toward player unless right on top
+                if (dist > 1.9f) {
+                    val chaseSpd = (3.6f + wantedStars * 0.42f).coerceAtMost(6.2f)
+                    val vx = (dx / dist) * chaseSpd
+                    val vz = (dz / dist) * chaseSpd
+                    if (!collidesWorld(off.x + vx * dt, off.z, 0.42f)) off.x += vx * dt
+                    if (!collidesWorld(off.x, off.z + vz * dt, 0.42f)) off.z += vz * dt
+                    off.walkPhase += dt * 11f
+                }
+
+                // Armed shooting when wanted >= 2 (or officer chasing after bank robbery)
+                if (wantedStars >= 2 && dist in 4.2f..24f) {
+                    off.shootCooldown -= dt
+                    if (off.shootCooldown <= 0f) {
+                        off.shootCooldown = (1.85f - wantedStars * 0.16f).coerceAtLeast(0.75f)
+                        off.muzzleFlashTimer = 0.14f
+                        fireOfficerBullet(off, pos.first, pos.second)
+                    }
+                }
+
+                // Arrest attempt when close enough and player isn't speeding away
+                val canArrestHere = dist < 2.8f && (driving == null || playerSpeedAbs < 6.0f) && !activeHero.attachedToTrain
+                if (canArrestHere) {
+                    arrestingAny = true
+                }
+            } else {
+                // Calm street foot patrol around assigned post
+                val move = off.speed * 0.72f * off.dir * dt
+                if (off.axisX) {
+                    off.x += move
+                    off.yaw = if (off.dir > 0f) 90f else -90f
+                    if (abs(off.x - off.homeX) > off.patrolDist) off.dir *= -1f
+                } else {
+                    off.z += move
+                    off.yaw = if (off.dir > 0f) 0f else 180f
+                    if (abs(off.z - off.homeZ) > off.patrolDist) off.dir *= -1f
+                }
+                off.walkPhase += dt * 6f
+            }
+        }
+
+        if (arrestingAny && wantedStars > 0 && endState == EndState.NONE) {
+            isBeingArrested = true
+            arrestProgress = (arrestProgress + dt * 0.56f).coerceAtMost(1f)
+            if (arrestProgress >= 1f) {
+                triggerBusted()
+            }
+        } else {
+            isBeingArrested = false
+            arrestProgress = (arrestProgress - dt * 0.8f).coerceAtLeast(0f)
+        }
+    }
+
+    private fun fireOfficerBullet(off: PoliceOfficer, tx: Float, tz: Float) {
+        sound.playGunshot()
+        val dx = tx - off.x
+        val dz = tz - off.z
+        val d = hypot(dx, dz).coerceAtLeast(0.1f)
+        val spd = 42f
+        val startX = off.x + (dx / d) * 0.55f
+        val startZ = off.z + (dz / d) * 0.55f
+        val spread = (Math.random().toFloat() - 0.5f) * 2.2f
+        bullets.add(
+            BulletTracer(
+                x = startX,
+                y = 1.25f,
+                z = startZ,
+                vx = (dx / d) * spd + spread,
+                vy = 0f,
+                vz = (dz / d) * spd - spread,
+                life = 0.62f,
+                maxLife = 0.62f,
+            ),
+        )
+        if (bullets.size > 28) bullets.removeAt(0)
+    }
+
+    private fun updateBullets(dt: Float) {
+        val pos = playerPosition()
+        val hitRadius = if (activeVehicle() != null) 1.65f else 0.95f
+        val it = bullets.iterator()
+        while (it.hasNext()) {
+            val b = it.next()
+            b.life -= dt
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            b.z += b.vz * dt
+            if (b.life <= 0f || collidesWorld(b.x, b.z, 0.1f)) {
+                it.remove()
+                continue
+            }
+            if (
+                phase == GamePhase.PLAYING &&
+                endState == EndState.NONE &&
+                hypot(b.x - pos.first, b.z - pos.second) < hitRadius
+            ) {
+                val dmg = if (activeVehicle() != null) 6f else 11f
+                applyPlayerDamage(dmg)
+                spawnBurst(b.x, 1.2f, b.z, Color.rgb(255, 92, 62), 4)
+                it.remove()
+            }
+        }
+    }
+
+    private fun applyPlayerDamage(amount: Float) {
+        if (endState != EndState.NONE) return
+        damageFlashTimer = 0.25f
+        var rem = amount
+        if (armor > 0f) {
+            val absorbed = minOf(armor, rem * 0.85f)
+            armor = (armor - absorbed).coerceAtLeast(0f)
+            rem = (rem - absorbed).coerceAtLeast(0f)
+        }
+        health = (health - rem).coerceAtLeast(0f)
+        if (health <= 0f) {
+            triggerWasted()
+        }
+    }
+
+    private fun triggerWasted() {
+        if (endState != EndState.NONE) return
+        endState = EndState.WASTED
+        endTimer = 2.6f
+        bankRobbing = false
+        arrestProgress = 0f
+        isBeingArrested = false
+        resetInput()
+        sound.playWasted()
+        showBanner("ВИ ЗАГИНУЛИ! Доставка в лікарню...", 0xFFFF4757L, 2.5f)
+    }
+
+    private fun triggerBusted() {
+        if (endState != EndState.NONE) return
+        endState = EndState.BUSTED
+        endTimer = 2.6f
+        bankRobbing = false
+        arrestProgress = 0f
+        isBeingArrested = false
+        resetInput()
+        sound.playBusted()
+        showBanner("ЗААРЕШТОВАНО! Доставка у відділок...", 0xFF29A8FFL, 2.5f)
+    }
+
+    private fun completeRespawn() {
+        val wasArrested = endState == EndState.BUSTED
+        val fee = if (wasArrested) minOf(cash, 200) else minOf(cash, 150)
+        cash -= fee
+
+        // Eject safely from vehicle/train
+        activeHero.inVehicleId = null
+        buddyHero.inVehicleId = null
+        activeHero.attachedToTrain = false
+        activeHero.onTrainRoof = false
+        activeHero.vy = 0f
+        activeHero.y = 0f
+        activeHero.grounded = true
+        activeHero.speed = 0f
+
+        val rx = if (wasArrested) DymerkaWorldData.POLICE_SPAWN_X else DymerkaWorldData.HOSPITAL_SPAWN_X
+        val rz = if (wasArrested) DymerkaWorldData.POLICE_SPAWN_Z else DymerkaWorldData.HOSPITAL_SPAWN_Z
+        activeHero.x = rx
+        activeHero.z = rz
+        activeHero.yaw = 0f
+        buddyHero.x = rx + 2.2f
+        buddyHero.z = rz + 1.0f
+        buddyHero.y = 0f
+        lookYaw = 0f
+        lookPitch = 2f
+        thirdPersonYawOffset = 0f
+
+        health = 100f
+        if (wasArrested) armor = 0f
+        wantedStars = 0
+        peakWantedReached = 0
+        arrestProgress = 0f
+        isBeingArrested = false
+        bullets.clear()
+        vehicles.removeAll { it.isChaseSpawn }
+        officers.removeAll { it.fromVehicleId != null }
+        for (v in vehicles) v.officersDeployed = false
+
+        endState = EndState.NONE
+        endTimer = 0f
+        showBanner(
+            if (wasArrested) "Випущено з відділку поліції (-$fee ₴)" else "Виписано з лікарні (-$fee ₴)",
+            if (wasArrested) 0xFF29A8FFL else 0xFF22E58BL,
+            2.6f,
+        )
+    }
+
+    private fun updatePickups(dt: Float) {
+        val pos = playerPosition()
+        for (p in pickups) {
+            if (p.collected) {
+                p.respawnTimer -= dt
+                if (p.respawnTimer <= 0f) p.collected = false
+                continue
+            }
+            val d = hypot(p.x - pos.first, p.z - pos.second)
+            if (d < 2.8f) {
+                when (p.kind) {
+                    PickupKind.HEALTH -> if (health < 100f) {
+                        health = (health + 50f).coerceAtMost(100f)
+                        p.collected = true
+                        p.respawnTimer = 35f
+                        sound.playPickup()
+                        spawnBurst(p.x, p.y, p.z, Color.rgb(34, 229, 139), 8)
+                        showBanner("АПТЕЧКА! +50 Здоров'я", 0xFF22E58BL, 1.8f)
+                    }
+                    PickupKind.ARMOR -> if (armor < 100f) {
+                        armor = (armor + 50f).coerceAtMost(100f)
+                        p.collected = true
+                        p.respawnTimer = 40f
+                        sound.playPickup()
+                        spawnBurst(p.x, p.y, p.z, Color.rgb(42, 198, 255), 8)
+                        showBanner("БРОНЕЖИЛЕТ! +50 Броні", 0xFF29A8FFL, 1.8f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateBankRobbery(dt: Float) {
+        if (bankCooldown > 0f) bankCooldown = (bankCooldown - dt).coerceAtLeast(0f)
+        if (!bankRobbing) return
+        val pos = playerPosition()
+        val dist = hypot(pos.first - DymerkaWorldData.BANK_ROB_X, pos.second - DymerkaWorldData.BANK_ROB_Z)
+        if (dist > 14f) {
+            bankRobbing = false
+            bankRobTimer = 0f
+            showBanner("Пограбування скасовано — ти відійшов від банку!", 0xFFFF4757L, 2.0f)
+            return
+        }
+        bankRobTimer += dt
+        if (bankRobTimer >= bankRobDuration) {
+            bankRobbing = false
+            bankRobTimer = 0f
+            bankCooldown = 45f
+            cash += DymerkaWorldData.BANK_ROB_REWARD
+            score += DymerkaWorldData.BANK_ROB_REWARD
+            sound.playMissionComplete()
+            spawnBurst(DymerkaWorldData.BANK_ROB_X, 2.0f, DymerkaWorldData.BANK_ROB_Z, Color.rgb(255, 214, 42), 20)
+            while (wantedStars < 4) {
+                raiseWantedStar("Банк пограбовано!")
+            }
+            showBanner("БАНК ПОГРАБОВАНО! +${DymerkaWorldData.BANK_ROB_REWARD} ₴!", 0xFFFFB800L, 3.0f)
         }
     }
 
@@ -1421,12 +1887,32 @@ class GameSimulation(private val sound: SoundEngine) {
             for ((gx, gz) in gasPads) {
                 add(RadarBlip(gx, gz, BlipKind.GAS, Color.rgb(42, 168, 255)))
             }
+            add(RadarBlip(DymerkaWorldData.BANK_ROB_X, DymerkaWorldData.BANK_ROB_Z, BlipKind.BANK, Color.rgb(255, 208, 38)))
+            add(RadarBlip(DymerkaWorldData.POLICE_X, DymerkaWorldData.POLICE_Z, BlipKind.POLICE_STATION, Color.rgb(52, 128, 255)))
+            add(RadarBlip(DymerkaWorldData.HOSPITAL_X, DymerkaWorldData.HOSPITAL_Z, BlipKind.HOSPITAL, Color.rgb(255, 68, 78)))
+            add(RadarBlip(trainX - 20f, DymerkaWorldData.RAIL_Z, BlipKind.TRAIN, Color.rgb(180, 224, 255)))
+            for (p in pickups) {
+                if (!p.collected) {
+                    add(
+                        RadarBlip(
+                            p.x, p.z,
+                            if (p.kind == PickupKind.HEALTH) BlipKind.HEALTH else BlipKind.ARMOR,
+                            if (p.kind == PickupKind.HEALTH) Color.rgb(34, 229, 139) else Color.rgb(42, 198, 255),
+                        ),
+                    )
+                }
+            }
             if (buddyHero.inVehicleId == null) {
                 add(RadarBlip(buddyHero.x, buddyHero.z, BlipKind.BUDDY, Color.rgb(34, 229, 139)))
             }
             for (npc in npcs) {
                 if (abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
                     add(RadarBlip(npc.x, npc.z, BlipKind.NPC, Color.rgb(188, 200, 220)))
+                }
+            }
+            for (off in officers) {
+                if (off.knockdownTimer <= 0f && abs(off.x - pos.first) < 110f && abs(off.z - pos.second) < 110f) {
+                    add(RadarBlip(off.x, off.z, BlipKind.POLICE, Color.rgb(52, 128, 255)))
                 }
             }
             for (veh in vehicles) {
@@ -1455,9 +1941,11 @@ class GameSimulation(private val sound: SoundEngine) {
         }
 
         val camFwdYaw = Math.toDegrees(atan2((camLookX - camX).toDouble(), (camLookZ - camZ).toDouble())).toFloat()
-        val npcInPunchRange = v == null && !activeHero.attachedToTrain && npcs.any {
-            it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f
-        }
+        val npcInPunchRange = v == null && !activeHero.attachedToTrain && (
+            npcs.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f } ||
+                officers.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f }
+            )
+        val distToBank = hypot(pos.first - DymerkaWorldData.BANK_ROB_X, pos.second - DymerkaWorldData.BANK_ROB_Z)
 
         GameHudState(
             phase = phase,
@@ -1468,8 +1956,21 @@ class GameSimulation(private val sound: SoundEngine) {
             hero2Name = heroes[1].name,
             cash = cash,
             score = score,
+            health = health.toInt().coerceIn(0, 100),
+            armor = armor.toInt().coerceIn(0, 100),
+            endState = endState,
+            endTimerSec = endTimer.toInt().coerceAtLeast(0),
             wantedStars = wantedStars,
             wantedCooldownProgress = if (wantedStars > 0) (wantedCooldown / wantedMaxCooldown).coerceIn(0f, 1f) else 0f,
+            isBeingArrested = isBeingArrested,
+            arrestProgress = arrestProgress.coerceIn(0f, 1f),
+            canRobBank = !bankRobbing && bankCooldown <= 0f && distToBank <= DymerkaWorldData.BANK_ROB_RADIUS,
+            bankRobbing = bankRobbing,
+            bankRobProgress = (bankRobTimer / bankRobDuration).coerceIn(0f, 1f),
+            bankCooldownSec = bankCooldown.toInt().coerceAtLeast(0),
+            radioStation = radio.station,
+            radioTitle = radio.station.titleUk,
+            radioFreq = radio.station.freqLabel,
             speedKmh = ((abs(v?.speed ?: (if (activeHero.attachedToTrain) 15.5f else 0f)) * 3.8f).toInt()),
             nitroPercent = (v?.nitro ?: 100f) / 100f,
             inVehicle = v != null,
@@ -1511,5 +2012,8 @@ class GameSimulation(private val sound: SoundEngine) {
     fun snapshotVehicles(): List<VehicleState> = synchronized(lock) { vehicles.map { it.copy() } }
     fun snapshotHeroes(): List<HeroState> = synchronized(lock) { heroes.map { it.copy() } }
     fun snapshotNpcs(): List<NpcPedestrian> = synchronized(lock) { npcs.map { it.copy() } }
+    fun snapshotOfficers(): List<PoliceOfficer> = synchronized(lock) { officers.map { it.copy() } }
+    fun snapshotPickups(): List<PickupItem> = synchronized(lock) { pickups.map { it.copy() } }
+    fun snapshotBullets(): List<BulletTracer> = synchronized(lock) { bullets.map { it.copy() } }
     fun snapshotCoins(): List<CoinProp> = synchronized(lock) { coins.map { it.copy() } }
 }

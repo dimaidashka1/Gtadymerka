@@ -36,6 +36,9 @@ class TextureFactory(private val context: Context) {
     var signGas = 0
     var signStation = 0
     var signDymerka = 0
+    var signBank = 0
+    var signPolice = 0
+    var signHospital = 0
     var wallWindows = 0
     var wallSchool = 0
     var wallHouse = 0
@@ -61,6 +64,9 @@ class TextureFactory(private val context: Context) {
         signGas = uploadAndRecycle(makeSign("АЗС", "РЕМОНТ • НІТРО", Color.rgb(18, 118, 212), Color.WHITE, Color.rgb(255, 212, 42)), repeat = false)
         signStation = uploadAndRecycle(makeSign("СТАНЦІЯ", "ВЕЛИКА ДИМЕРКА", Color.rgb(34, 62, 118), Color.WHITE, Color.rgb(142, 218, 255)), repeat = false)
         signDymerka = uploadAndRecycle(makeSign("ВЕЛИКА", "ДИМЕРКА", Color.rgb(20, 42, 86), Color.rgb(255, 212, 42), Color.rgb(62, 178, 255)), repeat = false)
+        signBank = uploadAndRecycle(makeSign("БАНК", "ВЕЛИКА ДИМЕРКА • СЕЙФ", Color.rgb(18, 96, 52), Color.rgb(255, 214, 48), Color.rgb(255, 214, 48)), repeat = false)
+        signPolice = uploadAndRecycle(makeSign("ПОЛІЦІЯ", "ВІДДІЛОК №1", Color.rgb(18, 48, 128), Color.WHITE, Color.rgb(255, 68, 78)), repeat = false)
+        signHospital = uploadAndRecycle(makeSign("ЛІКАРНЯ", "ШВИДКА ДОПОМОГА 103", Color.rgb(246, 248, 252), Color.rgb(214, 34, 44), Color.rgb(214, 34, 44)), repeat = false)
         wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(62, 96, 134)), repeat = true)
         wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(58, 92, 128)), repeat = false)
         wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(74, 112, 146)), repeat = false)

@@ -15,6 +15,8 @@ import com.example.game.GamePhase
 import com.example.game.GameSimulation
 import com.example.game.HeroState
 import com.example.game.NpcPedestrian
+import com.example.game.PickupKind
+import com.example.game.PoliceOfficer
 import com.example.game.PropKind
 import com.example.game.TimeOfDay
 import com.example.game.VehicleState
@@ -187,12 +189,16 @@ class DymerkaRenderer(
             drawTrees()
             drawLamps()
             drawGasPads()
+            drawBankPad()
+            drawPickups()
             drawCoins()
             drawMissionBeacons()
             drawNpcs()
+            drawOfficers()
             drawVehicles()
             drawHeroes()
             drawFirstPersonFist()
+            drawBullets()
             drawParticles()
         } catch (t: Throwable) {
             Log.e("DymerkaRenderer", "onDrawFrame failed", t)
@@ -512,6 +518,28 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.4f, b.z, w + 1.4f, 2.8f, d + 1.4f, b.roofColor)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.6f, b.z - b.halfD - 0.12f, 12f, 3.4f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signStation, unlit = true)
             }
+            BuildingKind.BANK -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.55f, b.z, w + 1.2f, 1.1f, d + 1.2f, b.roofColor)
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 1.25f, b.z, w * 0.8f, 0.35f, d * 0.8f, Color.rgb(255, 208, 38), shaderMode = 2f, specular = 0.9f)
+                for (cx in listOf(-7.6f, -3.8f, 3.8f, 7.6f)) {
+                    drawMesh(MeshPrimitives.cylinder, b.x + cx, b.height * 0.45f, b.z - b.halfD - 0.55f, 0.78f, b.height * 0.9f, 0.78f, Color.rgb(246, 242, 232))
+                }
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.0f, b.z - b.halfD - 0.25f, 13.5f, 3.6f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signBank, unlit = true)
+            }
+            BuildingKind.POLICE_STATION -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.45f, b.z, w + 0.8f, 0.9f, d + 0.8f, b.roofColor)
+                val flash = sin(sim.worldTime * 6.5f) > 0f
+                drawMesh(MeshPrimitives.cube, b.x - 1.4f, b.height + 1.25f, b.z, 1.2f, 0.55f, 0.9f, if (flash) Color.rgb(255, 42, 52) else Color.rgb(72, 16, 20), unlit = flash)
+                drawMesh(MeshPrimitives.cube, b.x + 1.4f, b.height + 1.25f, b.z, 1.2f, 0.55f, 0.9f, if (!flash) Color.rgb(42, 132, 255) else Color.rgb(16, 36, 82), unlit = !flash)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.1f, b.z + b.halfD + 0.14f, 13f, 3.4f, 1f, Color.WHITE, textureId = textures.signPolice, unlit = true)
+            }
+            BuildingKind.HOSPITAL -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.45f, b.z, w + 0.9f, 0.9f, d + 0.9f, Color.rgb(220, 48, 56))
+                // Big rooftop red cross
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 1.2f, b.z, 5.2f, 0.4f, 1.4f, Color.rgb(232, 34, 46), unlit = true)
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 1.2f, b.z, 1.4f, 0.4f, 5.2f, Color.rgb(232, 34, 46), unlit = true)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.2f, b.z + b.halfD + 0.14f, 14f, 3.6f, 1f, Color.WHITE, textureId = textures.signHospital, unlit = true)
+            }
             BuildingKind.WAREHOUSE -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.8f, 0.8f, d + 0.8f, b.roofColor)
             }
@@ -633,6 +661,88 @@ class DymerkaRenderer(
         loc(0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = swing)
         loc(0f, 1.72f, 0f, 0.44f, 0.46f, 0.42f, n.skinColor)
         loc(0f, 1.94f, 0f, 0.48f, 0.16f, 0.46f, n.hairColor)
+    }
+
+    private fun drawBankPad() {
+        val bx = DymerkaWorldData.BANK_ROB_X
+        val bz = DymerkaWorldData.BANK_ROB_Z
+        if (!isVisible(bx, bz, 220f, 14f)) return
+        val pulse = 0.9f + sin(sim.worldTime * 4.5f) * 0.12f
+        drawMesh(MeshPrimitives.openCylinder, bx, 0.25f, bz, DymerkaWorldData.BANK_ROB_RADIUS * 1.15f * pulse, 0.55f, DymerkaWorldData.BANK_ROB_RADIUS * 1.15f * pulse, Color.rgb(255, 208, 38), alpha = 0.58f, unlit = true)
+        drawMesh(MeshPrimitives.openCylinder, bx, 2.2f, bz, 2.6f * pulse, 4.4f, 2.6f * pulse, Color.rgb(255, 208, 38), alpha = 0.24f, unlit = true)
+    }
+
+    private fun drawPickups() {
+        val spin = sim.worldTime * 95f
+        for (p in sim.snapshotPickups()) {
+            if (p.collected || !isVisible(p.x, p.z, 195f, 10f)) continue
+            val bob = sin(sim.worldTime * 3.8f + p.id) * 0.2f
+            val py = p.y + bob
+            if (p.kind == PickupKind.HEALTH) {
+                drawMesh(MeshPrimitives.cube, p.x, py, p.z, 1.05f, 0.85f, 0.55f, Color.rgb(248, 250, 252), yaw = spin, unlit = true)
+                drawMesh(MeshPrimitives.cube, p.x, py, p.z, 0.65f, 0.2f, 0.62f, Color.rgb(232, 34, 46), yaw = spin, unlit = true)
+                drawMesh(MeshPrimitives.cube, p.x, py, p.z, 0.2f, 0.62f, 0.62f, Color.rgb(232, 34, 46), yaw = spin, unlit = true)
+            } else {
+                drawMesh(MeshPrimitives.cube, p.x, py, p.z, 0.95f, 1.05f, 0.45f, Color.rgb(42, 198, 255), yaw = spin, unlit = true)
+                drawMesh(MeshPrimitives.cube, p.x, py + 0.08f, p.z, 0.62f, 0.62f, 0.54f, Color.rgb(24, 96, 178), yaw = spin, unlit = true)
+            }
+        }
+    }
+
+    private fun drawOfficers() {
+        for (o in sim.snapshotOfficers()) {
+            if (!isVisible(o.x, o.z, 165f, 10f)) continue
+            drawOfficer(o)
+        }
+    }
+
+    private fun drawOfficer(o: PoliceOfficer) {
+        val flash = o.hitFlash > 0f
+        val knocked = o.knockdownTimer > 0f
+        val swing = if (knocked) 0f else sin(o.walkPhase) * 28f
+        val drawYaw = if (knocked) o.knockedYaw else o.yaw
+        drawMesh(MeshPrimitives.flatQuad, o.x, 0.06f, o.z, if (knocked) 1.6f else 1.0f, 1f, if (knocked) 1.6f else 1.0f, Color.BLACK, alpha = 0.28f, unlit = true)
+
+        val rad = Math.toRadians(drawYaw.toDouble()).toFloat()
+        val sinY = sin(rad); val cosY = cos(rad)
+        fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, pitch: Float = 0f, unlit: Boolean = false) {
+            val useCol = if (flash) Color.rgb(255, 224, 150) else col
+            if (knocked) {
+                drawMesh(MeshPrimitives.cube, o.x + lx * cosY + (ly - 0.9f) * sinY, 0.26f, o.z - lx * sinY + (ly - 0.9f) * cosY, sx, sy, sz, useCol, yaw = drawYaw, pitch = 90f, unlit = flash || unlit)
+            } else {
+                drawMesh(MeshPrimitives.cube, o.x + lx * cosY + lz * sinY, ly, o.z - lx * sinY + lz * cosY, sx, sy, sz, useCol, yaw = drawYaw, pitch = pitch, unlit = flash || unlit)
+            }
+        }
+        val uniform = Color.rgb(24, 52, 114)
+        val darkGear = Color.rgb(26, 30, 38)
+        loc(-0.14f, 0.42f, 0f, 0.22f, 0.68f, 0.24f, darkGear, pitch = swing)
+        loc(0.14f, 0.42f, 0f, 0.22f, 0.68f, 0.24f, darkGear, pitch = -swing)
+        loc(0f, 1.08f, 0f, 0.56f, 0.74f, 0.32f, uniform)
+        // Badge on chest
+        loc(0.14f, 1.24f, 0.17f, 0.12f, 0.12f, 0.05f, Color.rgb(255, 214, 48), unlit = true)
+        loc(-0.37f, 1.08f, 0f, 0.2f, 0.62f, 0.22f, uniform, pitch = -swing)
+        // Right arm raised holding weapon when pursuing!
+        val aimPitch = if (o.pursuing && !knocked) -86f else swing
+        val armZ = if (o.pursuing && !knocked) 0.28f else 0f
+        loc(0.37f, 1.12f, armZ, 0.2f, 0.60f, 0.22f, uniform, pitch = aimPitch)
+        if (!knocked) {
+            // Visible police pistol
+            loc(0.37f, if (o.pursuing) 1.22f else 0.85f, if (o.pursuing) 0.68f else 0.22f, 0.10f, 0.14f, 0.42f, darkGear)
+            if (o.muzzleFlashTimer > 0f) {
+                loc(0.37f, 1.24f, 0.96f, 0.26f, 0.26f, 0.26f, Color.rgb(255, 224, 92), unlit = true)
+            }
+        }
+        loc(0f, 1.72f, 0f, 0.44f, 0.44f, 0.42f, Color.rgb(232, 194, 166))
+        // Police cap + yellow badge stripe
+        loc(0f, 1.98f, 0f, 0.50f, 0.16f, 0.48f, uniform)
+        loc(0f, 1.92f, 0.26f, 0.48f, 0.07f, 0.20f, darkGear)
+    }
+
+    private fun drawBullets() {
+        for (b in sim.snapshotBullets()) {
+            val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
+            drawMesh(MeshPrimitives.sphereLow, b.x, b.y, b.z, 0.22f, 0.22f, 0.22f, Color.rgb(255, 214, 62), alpha = alpha, unlit = true)
+        }
     }
 
     private fun drawVehicles() {

@@ -134,6 +134,12 @@ fun DymerkaRadar(
                     BlipKind.BUDDY -> drawCircle(RadarMint, radius = 4.2f, center = Offset(bx, by))
                     BlipKind.POLICE -> drawCircle(ActionCrimson, radius = 4.4f, center = Offset(bx, by))
                     BlipKind.GAS -> drawCircle(SkyBlue, radius = 4.4f, center = Offset(bx, by))
+                    BlipKind.HEALTH -> drawCircle(RadarMint, radius = 3.8f, center = Offset(bx, by))
+                    BlipKind.ARMOR -> drawCircle(SkyBlue, radius = 3.8f, center = Offset(bx, by))
+                    BlipKind.BANK -> drawCircle(SunsetGold, radius = 5.4f, center = Offset(bx, by))
+                    BlipKind.POLICE_STATION -> drawCircle(Color(0xFF3A8BFF), radius = 5.0f, center = Offset(bx, by))
+                    BlipKind.HOSPITAL -> drawCircle(ActionCrimson, radius = 5.0f, center = Offset(bx, by))
+                    BlipKind.TRAIN -> drawRect(Color(0xFFB4E4FF), topLeft = Offset(bx - 5f, by - 2.5f), size = Size(10f, 5f))
                     BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {
                         drawCircle(SunsetGold.copy(alpha = 0.45f), radius = 8.0f, center = Offset(bx, by))

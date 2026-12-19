@@ -45,10 +45,15 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Garage
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Videocam
@@ -84,7 +89,9 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.CameraMode
 import com.example.game.ControlInput
+import com.example.game.EndState
 import com.example.game.GameHudState
+import com.example.game.RadioStation
 import com.example.ui.theme.ActionCrimson
 import com.example.ui.theme.AsphaltCard
 import com.example.ui.theme.DeepNight
@@ -107,6 +114,8 @@ fun GameControlsOverlay(
     onCycleTime: () -> Unit,
     onToggleSound: () -> Unit,
     onPause: () -> Unit,
+    onNextRadio: () -> Unit,
+    onRobBank: () -> Unit,
 ) {
     // Track steering buttons independently so releasing one never sticks the other
     var leftSteerHeld by remember { mutableStateOf(false) }
@@ -179,6 +188,30 @@ fun GameControlsOverlay(
                             color = RadarMint,
                             style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                        )
+                    }
+                    // Health & Armor bars
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xBB101828))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    ) {
+                        Icon(Icons.Filled.LocalHospital, contentDescription = "Здоров'я", tint = if (hud.health < 35) ActionCrimson else RadarMint, modifier = Modifier.size(12.dp))
+                        LinearProgressIndicator(
+                            progress = { (hud.health / 100f).coerceIn(0f, 1f) },
+                            color = if (hud.health < 35) ActionCrimson else RadarMint,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.width(44.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        )
+                        Icon(Icons.Filled.Shield, contentDescription = "Броня", tint = SkyBlue, modifier = Modifier.size(12.dp))
+                        LinearProgressIndicator(
+                            progress = { (hud.armor / 100f).coerceIn(0f, 1f) },
+                            color = SkyBlue,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.width(34.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
                         )
                     }
                     Surface(
@@ -299,6 +332,58 @@ fun GameControlsOverlay(
                     }
                 }
 
+                AnimatedVisibility(visible = hud.bankRobbing, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(
+                        color = Color(0xEE181410),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, SunsetGold),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "ПОГРАБУВАННЯ БАНКУ... ${(hud.bankRobProgress * 100).toInt()}%",
+                                color = SunsetGold,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                            LinearProgressIndicator(
+                                progress = { hud.bankRobProgress.coerceIn(0f, 1f) },
+                                color = SunsetGold,
+                                trackColor = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.width(150.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = hud.isBeingArrested, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(
+                        color = Color(0xEE1C0F14),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, if (sirenPulse > 0.5f) ActionCrimson else SkyBlue),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "АРЕШТ! ВТІКАЙ!",
+                                color = if (sirenPulse > 0.5f) ActionCrimson else SkyBlue,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                            LinearProgressIndicator(
+                                progress = { hud.arrestProgress.coerceIn(0f, 1f) },
+                                color = ActionCrimson,
+                                trackColor = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.width(140.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                    }
+                }
+
                 AnimatedVisibility(visible = hud.bannerText != null, enter = fadeIn(), exit = fadeOut()) {
                     hud.bannerText?.let { msg ->
                         Surface(
@@ -412,9 +497,67 @@ fun GameControlsOverlay(
                 )
             }
 
-            // Center compact Speedometer + Nitro / Wheelie / Train Surfing gauge
+            // Center compact Speedometer + Ukrainian Radio Switcher + Wheelie / Train Surfing gauge
             if (hud.inVehicle || hud.isOnTrain) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (hud.inVehicle && hud.canRobBank) {
+                        Surface(
+                            color = SunsetGold,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .testTag("rob_bank_car_button")
+                                .height(48.dp)
+                                .clickable(onClick = onRobBank),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.Storefront, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                Text("ПОГРАБУВАТИ БАНК!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    if (hud.inVehicle) {
+                        Surface(
+                            color = Color(0xE0101828),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.2.dp,
+                                if (hud.radioStation == RadioStation.OFF) Color.White.copy(alpha = 0.25f) else SkyBlue,
+                            ),
+                            modifier = Modifier
+                                .testTag("radio_switch_button")
+                                .height(48.dp)
+                                .clickable(onClick = onNextRadio),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (hud.radioStation == RadioStation.OFF) Icons.Filled.Radio else Icons.Filled.MusicNote,
+                                    contentDescription = "Перемкнути радіо",
+                                    tint = if (hud.radioStation == RadioStation.OFF) Color.White.copy(alpha = 0.6f) else SunsetGold,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Column {
+                                    Text(
+                                        text = "${hud.radioFreq} • ${hud.radioTitle}",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Text(
+                                        text = "РАДІО • НАТИСНИ",
+                                        color = SkyBlue.copy(alpha = 0.85f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (hud.isWheelieActive) {
                         Surface(
                             color = SunsetGold,
@@ -571,6 +714,24 @@ fun GameControlsOverlay(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (hud.canRobBank) {
+                        Surface(
+                            color = SunsetGold,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .testTag("rob_bank_button")
+                                .clickable(onClick = onRobBank),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.Storefront, contentDescription = null, tint = DeepNight)
+                                Text("ПОГРАБУВАТИ!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
                     if (hud.canGrabTrain) {
                         Surface(
                             color = SunsetGold,
@@ -628,6 +789,40 @@ fun GameControlsOverlay(
                         onClick = { input.jumpPressed = true },
                         modifier = Modifier.size(66.dp).testTag("jump_button"),
                     )
+                }
+            }
+        }
+
+        // Dramatic Wasted / Busted overlay with Hospital / Police Station respawn indicator
+        if (hud.endState != EndState.NONE) {
+            val isBusted = hud.endState == EndState.BUSTED
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(if (isBusted) Color(0xAA0C1D3A) else Color(0xAA2E0B10)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    color = Color(0xEE101624),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(2.dp, if (isBusted) SkyBlue else ActionCrimson),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (isBusted) "ЗААРЕШТОВАНО!" else "ВИ ЗАГИНУЛИ!",
+                            color = if (isBusted) SkyBlue else ActionCrimson,
+                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp),
+                        )
+                        Text(
+                            text = if (isBusted) "Доставка у відділок поліції..." else "Доставка до лікарні...",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }

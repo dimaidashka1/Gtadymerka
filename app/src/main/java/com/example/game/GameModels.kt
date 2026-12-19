@@ -55,6 +55,29 @@ enum class BuildingKind {
     HOUSE,
     APARTMENT,
     MONUMENT,
+    BANK,
+    POLICE_STATION,
+    HOSPITAL,
+}
+
+enum class EndState {
+    NONE,
+    WASTED,
+    BUSTED,
+}
+
+enum class RadioStation(val titleUk: String, val freqLabel: String) {
+    OFF("Вимк.", "FM"),
+    KALYNA("Ой у лузі калина", "101.4"),
+    SHCHEDRYK("Щедрик", "103.6"),
+    KOZAK_MARCH("Козацький марш", "105.2"),
+    MOONLIGHT("Ніч яка місячна", "106.8"),
+    KYIV_BEAT("Київський біт", "107.9"),
+}
+
+enum class PickupKind {
+    HEALTH,
+    ARMOR,
 }
 
 enum class MissionType(val titleUk: String) {
@@ -112,6 +135,50 @@ data class NpcPedestrian(
     var droppedCash: Boolean = false,
 )
 
+data class PoliceOfficer(
+    val id: Int,
+    var x: Float,
+    var y: Float = 0f,
+    var z: Float,
+    var yaw: Float = 0f,
+    var speed: Float = 2.1f,
+    var walkPhase: Float = 0f,
+    val homeX: Float,
+    val homeZ: Float,
+    val axisX: Boolean = true,
+    val patrolDist: Float = 12f,
+    var dir: Float = 1f,
+    var hp: Int = 4,
+    var knockdownTimer: Float = 0f,
+    var knockedYaw: Float = 0f,
+    var hitFlash: Float = 0f,
+    var shootCooldown: Float = 1.4f,
+    var muzzleFlashTimer: Float = 0f,
+    var fromVehicleId: Int? = null,
+    var pursuing: Boolean = false,
+)
+
+data class PickupItem(
+    val id: Int,
+    val kind: PickupKind,
+    val x: Float,
+    val y: Float = 1.1f,
+    val z: Float,
+    var collected: Boolean = false,
+    var respawnTimer: Float = 0f,
+)
+
+data class BulletTracer(
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var life: Float,
+    var maxLife: Float,
+)
+
 data class HeroState(
     val id: Int,
     var name: String,
@@ -162,6 +229,7 @@ data class VehicleState(
     var health: Float = 100f,
     var wheelieAngle: Float = 0f,
     var wheelieTime: Float = 0f,
+    var officersDeployed: Boolean = false,
 )
 
 data class Building(
@@ -263,6 +331,7 @@ data class ControlInput(
     @Volatile var jumpPressed: Boolean = false,
     @Volatile var punchPressed: Boolean = false,
     @Volatile var trainGrabPressed: Boolean = false,
+    @Volatile var robPressed: Boolean = false,
     @Volatile var throttle: Float = 0f,
     @Volatile var brake: Float = 0f,
     @Volatile var steer: Float = 0f,
@@ -290,6 +359,12 @@ enum class BlipKind {
     MISSION,
     MISSION_START,
     GAS,
+    HEALTH,
+    ARMOR,
+    BANK,
+    POLICE_STATION,
+    HOSPITAL,
+    TRAIN,
 }
 
 data class GameHudState(
@@ -301,8 +376,21 @@ data class GameHudState(
     val hero2Name: String = "Макс",
     val cash: Int = 500,
     val score: Int = 0,
+    val health: Int = 100,
+    val armor: Int = 0,
+    val endState: EndState = EndState.NONE,
+    val endTimerSec: Int = 0,
     val wantedStars: Int = 0,
     val wantedCooldownProgress: Float = 0f,
+    val isBeingArrested: Boolean = false,
+    val arrestProgress: Float = 0f,
+    val canRobBank: Boolean = false,
+    val bankRobbing: Boolean = false,
+    val bankRobProgress: Float = 0f,
+    val bankCooldownSec: Int = 0,
+    val radioStation: RadioStation = RadioStation.KALYNA,
+    val radioTitle: String = "Ой у лузі калина",
+    val radioFreq: String = "101.4",
     val speedKmh: Int = 0,
     val nitroPercent: Float = 1f,
     val inVehicle: Boolean = false,

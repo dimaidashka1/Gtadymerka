@@ -34,6 +34,26 @@ object DymerkaWorldData {
     const val RAIL_Z = 96f
     const val TRAIN_LENGTH_BACK = 53.5f
     const val TRAIN_LENGTH_FRONT = 7.0f
+    const val TRAIN_LOOP_MIN_X = -260f
+    const val TRAIN_LOOP_MAX_X = 280f
+
+    // Bank robbery, Police Station (arrest respawn), Hospital (death respawn)
+    const val BANK_X = -24f
+    const val BANK_Z = 34f
+    const val BANK_ROB_X = -24f
+    const val BANK_ROB_Z = 22.5f
+    const val BANK_ROB_RADIUS = 7.2f
+    const val BANK_ROB_REWARD = 1500
+
+    const val POLICE_X = 46f
+    const val POLICE_Z = 44f
+    const val POLICE_SPAWN_X = 46f
+    const val POLICE_SPAWN_Z = 54.5f
+
+    const val HOSPITAL_X = -92f
+    const val HOSPITAL_Z = -26f
+    const val HOSPITAL_SPAWN_X = -92f
+    const val HOSPITAL_SPAWN_Z = -13.5f
 
     // Flagpoles at Central Square
     val flagPositions: List<Pair<Float, Float>> = listOf(
@@ -110,6 +130,9 @@ object DymerkaWorldData {
         add(Building("gas", "АЗС Димерка", BuildingKind.GAS_STATION, -46f, 29f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
         add(Building("church", "Свято-Покровський храм", BuildingKind.CHURCH, 0f, -84f, 8.5f, 10f, 11.5f, Color.rgb(250, 248, 242), Color.rgb(245, 192, 34)))
         add(Building("station", "Станція В. Димерка", BuildingKind.STATION, -24f, 82f, 15f, 4.8f, 5.4f, Color.rgb(214, 226, 238), Color.rgb(42, 114, 178), true))
+        add(Building("bank", "БАНК Димерки", BuildingKind.BANK, BANK_X, BANK_Z, 10.5f, 7.0f, 9.2f, Color.rgb(232, 236, 242), Color.rgb(24, 134, 72)))
+        add(Building("police_station", "Поліцейський відділок", BuildingKind.POLICE_STATION, POLICE_X, POLICE_Z, 10.5f, 6.8f, 8.2f, Color.rgb(214, 224, 242), Color.rgb(24, 62, 142)))
+        add(Building("hospital", "Лікарня", BuildingKind.HOSPITAL, HOSPITAL_X, HOSPITAL_Z, 11.5f, 8.0f, 10.2f, Color.rgb(246, 248, 250), Color.rgb(214, 48, 56)))
 
         // East residential high-rises
         add(Building("apt_1", "Квартал на Броварській", BuildingKind.APARTMENT, 96f, 22f, 8.5f, 11f, 15.5f, Color.rgb(212, 204, 188), Color.rgb(92, 98, 108)))
@@ -350,6 +373,9 @@ object DymerkaWorldData {
         WorldLandmark("Станція В. Димерка", -24f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Кафе і Пекарня", 24f, 22f, Color.rgb(245, 134, 62)),
         WorldLandmark("Аптека", 18f, 38f, Color.rgb(28, 152, 78)),
+        WorldLandmark("БАНК Димерки", BANK_X, BANK_Z, Color.rgb(255, 208, 38)),
+        WorldLandmark("Поліцейський відділок", POLICE_X, POLICE_Z, Color.rgb(52, 128, 255)),
+        WorldLandmark("Лікарня", HOSPITAL_X, HOSPITAL_Z, Color.rgb(255, 68, 78)),
         WorldLandmark("Промзона / Склади", -138f, 26f, Color.rgb(168, 178, 192)),
         WorldLandmark("ЖК Димерка", 134f, 26f, Color.rgb(222, 226, 234)),
         WorldLandmark("Пшеничні поля", -380f, -260f, Color.rgb(248, 208, 62)),
@@ -448,6 +474,8 @@ object DymerkaWorldData {
         VehicleState(11, VehicleType.MINIBUS, -150f, 0f, -3.5f, 90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 1),
         VehicleState(7, VehicleType.POLICE, -52f, 0f, -56f, 90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 0),
         VehicleState(8, VehicleType.POLICE, 68f, 0f, 44f, 180f, color = Color.rgb(245, 248, 255), aiTargetIndex = 4),
+        VehicleState(14, VehicleType.POLICE, 38f, 0f, 55f, 90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 3),
+        VehicleState(15, VehicleType.POLICE, 54f, 0f, 55f, -90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 4),
     )
 
     fun createInitialNpcs(): MutableList<NpcPedestrian> = buildList {
@@ -525,4 +553,41 @@ object DymerkaWorldData {
             add(CoinProp(id = idx + 1, x = cx, y = 1.25f, z = cz))
         }
     }.toMutableList()
+
+    fun createInitialPickups(): MutableList<PickupItem> = mutableListOf(
+        // Health kits (Аптечки)
+        PickupItem(1, PickupKind.HEALTH, HOSPITAL_SPAWN_X - 4f, 1.15f, HOSPITAL_SPAWN_Z),
+        PickupItem(2, PickupKind.HEALTH, 18f, 1.15f, 30.5f), // Near Pharmacy
+        PickupItem(3, PickupKind.HEALTH, -8f, 1.15f, 19.5f), // Central Square
+        PickupItem(4, PickupKind.HEALTH, -30f, 1.15f, -12.5f), // FORA
+        PickupItem(5, PickupKind.HEALTH, 36f, 1.15f, -12.5f), // School
+        PickupItem(6, PickupKind.HEALTH, -46f, 1.15f, 12.5f), // Gas station
+        PickupItem(7, PickupKind.HEALTH, -24f, 1.15f, 72f), // Station
+        PickupItem(8, PickupKind.HEALTH, 46f, 1.15f, 12.5f), // ATB
+        PickupItem(9, PickupKind.HEALTH, 260f, 1.15f, -12f),
+        PickupItem(10, PickupKind.HEALTH, -260f, 1.15f, 12f),
+        // Body Armor (Бронежилети)
+        PickupItem(101, PickupKind.ARMOR, POLICE_SPAWN_X + 5f, 1.15f, POLICE_SPAWN_Z),
+        PickupItem(102, PickupKind.ARMOR, BANK_ROB_X - 7f, 1.15f, BANK_ROB_Z + 1f),
+        PickupItem(103, PickupKind.ARMOR, 9.5f, 1.15f, 19.5f), // Central Square (easy to find!)
+        PickupItem(104, PickupKind.ARMOR, -48f, 1.15f, -12.5f), // Nova Poshta
+        PickupItem(105, PickupKind.ARMOR, 0f, 1.15f, -66f), // Church square
+        PickupItem(106, PickupKind.ARMOR, -138f, 1.15f, 12f), // Industrial zone
+        PickupItem(107, PickupKind.ARMOR, 108f, 1.15f, 12f), // East apartments
+        PickupItem(108, PickupKind.ARMOR, HOSPITAL_SPAWN_X + 5f, 1.15f, HOSPITAL_SPAWN_Z),
+    )
+
+    fun createInitialOfficers(): MutableList<PoliceOfficer> = mutableListOf(
+        // Officers guarding Police Station
+        PoliceOfficer(1, POLICE_SPAWN_X - 5f, 0f, POLICE_SPAWN_Z + 2f, yaw = 0f, homeX = POLICE_SPAWN_X - 5f, homeZ = POLICE_SPAWN_Z + 2f, axisX = true, patrolDist = 9f),
+        PoliceOfficer(2, POLICE_SPAWN_X + 5f, 0f, POLICE_SPAWN_Z + 4f, yaw = 180f, homeX = POLICE_SPAWN_X + 5f, homeZ = POLICE_SPAWN_Z + 4f, axisX = false, patrolDist = 7f),
+        // Officer guarding the Bank!
+        PoliceOfficer(3, BANK_ROB_X + 8.5f, 0f, BANK_ROB_Z - 1f, yaw = 90f, homeX = BANK_ROB_X + 6f, homeZ = BANK_ROB_Z - 1f, axisX = true, patrolDist = 10f),
+        PoliceOfficer(4, BANK_ROB_X - 8.5f, 0f, BANK_ROB_Z - 3f, yaw = -90f, homeX = BANK_ROB_X - 6f, homeZ = BANK_ROB_Z - 3f, axisX = true, patrolDist = 9f),
+        // Street patrol officers around Central Square, Station & Hospital
+        PoliceOfficer(5, -14f, 0f, -12.5f, yaw = 90f, homeX = -14f, homeZ = -12.5f, axisX = true, patrolDist = 14f),
+        PoliceOfficer(6, 16f, 0f, -12.5f, yaw = -90f, homeX = 16f, homeZ = -12.5f, axisX = true, patrolDist = 14f),
+        PoliceOfficer(7, -14f, 0f, 70f, yaw = 90f, homeX = -14f, homeZ = 70f, axisX = true, patrolDist = 16f),
+        PoliceOfficer(8, HOSPITAL_SPAWN_X + 4f, 0f, HOSPITAL_SPAWN_Z + 1f, yaw = 90f, homeX = HOSPITAL_SPAWN_X, homeZ = HOSPITAL_SPAWN_Z + 1f, axisX = true, patrolDist = 10f),
+    )
 }

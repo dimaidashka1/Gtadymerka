@@ -48,6 +48,18 @@ class SoundEngine {
 
     fun playUpgrade() = playToneSeq(listOf(440f to 0.08f, 587f to 0.08f, 880f to 0.16f), 0.22f)
 
+    fun playGunshot() = playSweep(420f, 75f, 0.085f, 0.26f)
+
+    fun playAlarm() = playToneSeq(listOf(980f to 0.11f, 640f to 0.11f, 980f to 0.11f), 0.18f)
+
+    fun playPickup() = playToneSeq(listOf(660f to 0.06f, 990f to 0.09f), 0.22f)
+
+    fun playRadioClick() = playSweep(520f, 840f, 0.05f, 0.16f)
+
+    fun playBusted() = playToneSeq(listOf(440f to 0.14f, 349f to 0.16f, 261f to 0.28f), 0.24f)
+
+    fun playWasted() = playToneSeq(listOf(330f to 0.18f, 247f to 0.18f, 165f to 0.34f), 0.26f)
+
     private fun submit(block: () -> Unit) {
         if (!enabled || released.get() || executor.isShutdown) return
         if (!playing.compareAndSet(false, true)) return

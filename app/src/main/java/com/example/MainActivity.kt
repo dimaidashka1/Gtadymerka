@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
         soundEngine = SoundEngine()
         simulation = GameSimulation(soundEngine)
+        simulation.radio.start()
 
         setContent {
             MyApplicationTheme {
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         simulation.resetInput()
+        simulation.radio.paused = true
         try {
             glView?.onPause()
         } catch (t: Throwable) {
@@ -96,6 +98,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try {
+            simulation.radio.release()
             soundEngine.release()
         } catch (t: Throwable) {
             Log.w("MainActivity", "soundEngine.release failed", t)
@@ -206,6 +209,14 @@ private fun DymerkaGameRoot(
                         },
                         onPause = {
                             sim.togglePause()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onNextRadio = {
+                            sim.nextRadioStation()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onRobBank = {
+                            sim.triggerBankRobbery()
                             hud = sim.buildHudSnapshot()
                         },
                     )
