@@ -82,9 +82,13 @@ fun TitleScreenOverlay(
     onRenameHero: (Int, String) -> Unit,
     onPlay: () -> Unit,
     onLoadGame: () -> Unit,
+    onCheckNickname: (String) -> Boolean,
 ) {
     var editingHeroId by remember { mutableStateOf<Int?>(null) }
     var draftName by remember { mutableStateOf("") }
+    var showOnlineDialog by remember { mutableStateOf(false) }
+    var nickInput by remember { mutableStateOf(hud.playerNickname) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = Modifier
@@ -118,7 +122,7 @@ fun TitleScreenOverlay(
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
-                        text = "30×30 КМ • 3 ГЕРОЇ • МІСІЇ • 6★",
+                        text = "30×30 КМ • 3 ГЕРОЇ • ОНЛАЙН СІТЬ • 6★",
                         color = DeepNight,
                         style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp, fontSize = 11.sp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -135,21 +139,35 @@ fun TitleScreenOverlay(
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = onPlay,
                         colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .width(172.dp)
+                            .width(152.dp)
                             .height(54.dp)
                             .testTag("play_button"),
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "ГРАТИ",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showOnlineDialog = true },
+                        border = BorderStroke(1.8.dp, SkyBlue),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("online_lobby_button"),
+                    ) {
+                        Text(
+                            text = "ОНЛАЙН СІТЬ",
+                            color = SkyBlue,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         )
                     }
                     if (hud.hasSavedGame) {
@@ -162,9 +180,9 @@ fun TitleScreenOverlay(
                                 .testTag("title_load_button"),
                         ) {
                             Text(
-                                text = "ПРОДОВЖИТИ",
+                                text = "ЗАТЯГТИ",
                                 color = RadarMint,
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                             )
                         }
                     }
@@ -261,6 +279,50 @@ fun TitleScreenOverlay(
             dismissButton = {
                 TextButton(onClick = { editingHeroId = null }) {
                     Text("СКАСУВАТИ", color = TextMuted)
+                }
+            },
+        )
+    }
+
+    if (showOnlineDialog) {
+        AlertDialog(
+            onDismissRequest = { showOnlineDialog = false },
+            containerColor = AsphaltDark,
+            title = { Text("ОНЛАЙН СІТЬ • Вибір ніку", color = SunsetGold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Введіть свій унікальний нік для гри онлайн в Димерці:", color = Color.White)
+                    OutlinedTextField(
+                        value = nickInput,
+                        onValueChange = { nickInput = it.take(16); errorMessage = null },
+                        label = { Text("Ваш нікнейм") },
+                        singleLine = true,
+                    )
+                    if (errorMessage != null) {
+                        Text(text = errorMessage ?: "", color = ActionCrimson, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text("Активні гравці в мережі: Артем99, Каріна_Про, Богдан_Укр, Тарас_Бровари", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ok = onCheckNickname(nickInput)
+                        if (ok) {
+                            showOnlineDialog = false
+                            onPlay()
+                        } else {
+                            errorMessage = "Такий нік уже зайнятий! Оберіть інший."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
+                ) {
+                    Text("Увійти в мережу")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOnlineDialog = false }) {
+                    Text("Скасувати", color = Color.White)
                 }
             },
         )

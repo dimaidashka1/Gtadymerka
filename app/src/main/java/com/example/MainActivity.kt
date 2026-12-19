@@ -201,6 +201,11 @@ private fun DymerkaGameRoot(
                         sim.loadGame()
                         hud = sim.buildHudSnapshot()
                     },
+                    onCheckNickname = { name ->
+                        val ok = sim.checkAndSetNickname(name)
+                        hud = sim.buildHudSnapshot()
+                        ok
+                    },
                 )
             }
             GamePhase.PLAYING -> {

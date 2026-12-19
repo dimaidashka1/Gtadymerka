@@ -85,6 +85,54 @@ class GameSimulation(
 
     @Volatile var activeHeroId: Int = 0
     private var saveStore: GameSaveStore? = null
+    data class OnlinePlayerModel(
+        val id: Int,
+        var name: String,
+        val heroId: Int,
+        var x: Float,
+        var z: Float,
+        var yaw: Float,
+        var activity: String,
+    )
+
+    val onlinePlayers: MutableList<OnlinePlayerModel> = mutableListOf(
+        OnlinePlayerModel(1, "Артем99", 1, 16f, 18f, 0f, "Гуляє по Димерці"),
+        OnlinePlayerModel(2, "Каріна_Про", 2, -22f, 25f, 90f, "У магазині Sensei"),
+        OnlinePlayerModel(3, "Богдан_Укр", 0, 50f, -35f, 180f, "В поїзді Укрзалізниці"),
+        OnlinePlayerModel(4, "Тарас_Бровари", 1, -65f, -45f, 45f, "Тренується в тирі"),
+    )
+
+    var playerNickname: String = "Козак_Діма"
+    var nicknameError: String? = null
+    var isOnlineMode: Boolean = false
+
+    fun checkAndSetNickname(desired: String): Boolean = synchronized(lock) {
+        val trimmed = desired.trim()
+        if (trimmed.isEmpty()) {
+            nicknameError = "Нік не може бути порожнім!"
+            return@synchronized false
+        }
+        val collision = onlinePlayers.any { it.name.equals(trimmed, ignoreCase = true) } ||
+            heroes.any { it.name.equals(trimmed, ignoreCase = true) }
+        if (collision) {
+            nicknameError = "Такий нік уже зайнятий! Оберіть інший."
+            return@synchronized false
+        }
+        playerNickname = trimmed
+        nicknameError = null
+        isOnlineMode = true
+        true
+    }
+
+    private fun updateOnlinePlayers(dt: Float) {
+        for (op in onlinePlayers) {
+            op.yaw += (Math.random().toFloat() - 0.5f) * 1.2f * dt
+            val speed = 2.0f
+            op.x += sin(Math.toRadians(op.yaw.toDouble())).toFloat() * speed * dt
+            op.z += cos(Math.toRadians(op.yaw.toDouble())).toFloat() * speed * dt
+        }
+    }
+
     val vehicles: MutableList<VehicleState> = DymerkaWorldData.createInitialVehicles()
     val npcs: MutableList<NpcPedestrian> = DymerkaWorldData.createInitialNpcs()
     val officers: MutableList<PoliceOfficer> = DymerkaWorldData.createInitialOfficers()
@@ -1512,6 +1560,7 @@ class GameSimulation(
         syncRadioState()
 
         updateTrainSystem(dt)
+        updateOnlinePlayers(dt)
 
         if (phase == GamePhase.TITLE) {
             updateTitleCamera()
