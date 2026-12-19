@@ -127,9 +127,18 @@ class ShaderProgram {
                 n = normalize(vec3(w1 * 0.14, 1.0, w2 * 0.14));
             }
 
+            // Mode 5: Golden Ukrainian wheat field waving gently in the wind
+            float wheatWave = 0.0;
+            if (uShaderMode > 4.5) {
+                wheatWave = sin(vWorldPos.x * 0.18 + vWorldPos.z * 0.12 + uTime * 2.2) * 0.5 + 0.5;
+            }
+
             vec4 baseColor = uColor;
             if (uUseTexture > 0.5) {
                 baseColor = texture2D(uTexture, uv) * uColor;
+            }
+            if (uShaderMode > 4.5) {
+                baseColor.rgb = mix(vec3(0.76, 0.58, 0.14), vec3(0.98, 0.84, 0.28), wheatWave);
             }
             if (baseColor.a < 0.05) discard;
 

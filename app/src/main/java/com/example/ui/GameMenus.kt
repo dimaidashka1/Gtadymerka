@@ -115,9 +115,9 @@ fun TitleScreenOverlay(
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
-                        text = "ВІДКРИТИЙ 3D СВІТ • ШЕЙДЕРИ",
+                        text = "3.0 КМ² • 1-ША ОСОБА • NPC • 6★",
                         color = DeepNight,
-                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp, fontSize = 12.sp),
+                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontSize = 12.sp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                     )
                 }
@@ -283,6 +283,8 @@ fun PauseMenuOverlay(
     hud: GameHudState,
     onResume: () -> Unit,
     onOpenGarage: () -> Unit,
+    onTriggerWanted: () -> Unit,
+    onClearWanted: () -> Unit,
     onReturnToTitle: () -> Unit,
 ) {
     Box(
@@ -325,6 +327,30 @@ fun PauseMenuOverlay(
                         modifier = Modifier.weight(1f).height(50.dp),
                     ) {
                         Text("ГАРАЖ", color = SkyBlue, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onTriggerWanted,
+                        border = BorderStroke(1.5.dp, SunsetGold),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("trigger_wanted_button"),
+                    ) {
+                        Text("+1★ ПОГОНЯ (${hud.wantedStars}/6)", color = SunsetGold, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp))
+                    }
+                    OutlinedButton(
+                        onClick = onClearWanted,
+                        enabled = hud.wantedStars > 0,
+                        border = BorderStroke(1.5.dp, if (hud.wantedStars > 0) RadarMint else Color.White.copy(alpha = 0.2f)),
+                        modifier = Modifier.weight(0.72f).height(48.dp).testTag("clear_wanted_button"),
+                    ) {
+                        Text(
+                            "ЗНЯТИ ★",
+                            color = if (hud.wantedStars > 0) RadarMint else TextMuted,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        )
                     }
                 }
                 OutlinedButton(

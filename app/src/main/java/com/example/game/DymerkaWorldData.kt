@@ -5,404 +5,437 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object DymerkaWorldData {
-    const val WORLD_HALF = 128f
+    // 1732m x 1732m = 2,999,824 m² ≈ 3.0 km²!
+    const val WORLD_HALF = 866f
+    const val AREA_LABEL = "3.0 км²"
 
     // Lake bounds (Eastern park pond in Velyka Dymerka)
-    const val LAKE_X = 68f
-    const val LAKE_Z = -48f
-    const val LAKE_HALF_W = 24f
-    const val LAKE_HALF_D = 18f
+    const val LAKE_X = 76f
+    const val LAKE_Z = -56f
+    const val LAKE_HALF_W = 28f
+    const val LAKE_HALF_D = 22f
 
-    // Gas station repair / cool-down pad
+    // Gas station repair / cool-down pad (main + outer ring)
     const val GAS_PAD_X = -46f
     const val GAS_PAD_Z = 18f
-    const val GAS_PAD_RADIUS = 7.5f
+    const val GAS_PAD_RADIUS = 8.5f
 
-    // Railway tracks line along South side
-    const val RAIL_Z = 82f
+    // Railway tracks line along South side running across the entire 3 km² map
+    const val RAIL_Z = 96f
 
     // Flagpoles at Central Square
     val flagPositions: List<Pair<Float, Float>> = listOf(
         -7.5f to -7.5f,
         7.5f to -7.5f,
+        0f to -30f,
+    )
+
+    // Golden Ukrainian wheat fields surrounding the village inside the 3 km² zone
+    val wheatFields: List<WheatField> = listOf(
+        WheatField(-380f, -260f, 110f, 80f),
+        WheatField(380f, -260f, 115f, 85f),
+        WheatField(-420f, 340f, 120f, 90f),
+        WheatField(420f, 360f, 115f, 85f),
+        WheatField(0f, -520f, 140f, 85f),
+        WheatField(0f, 520f, 140f, 85f),
+        WheatField(-620f, 0f, 80f, 130f),
+        WheatField(620f, 0f, 80f, 130f),
     )
 
     val roads: List<RoadRect> = buildList {
-        // Sidewalks around central plaza
-        add(RoadRect(0f, 0f, 22f, 22f, horizontal = true, isSidewalk = true))
+        // Central Square paved plaza
+        add(RoadRect(0f, 0f, 24f, 24f, horizontal = true, isSidewalk = true))
 
-        // Main avenue: вул. Броварська (East-West at z = 0)
-        add(RoadRect(0f, 0f, 118f, 7.2f, horizontal = true))
-        // Cross avenue: вул. Соборна (North-South at x = 0)
-        add(RoadRect(0f, 0f, 7.2f, 108f, horizontal = false))
-        // Secondary street: вул. Київська (East-West North at z = -52)
-        add(RoadRect(-18f, -52f, 64f, 5.4f, horizontal = true))
-        // Secondary street: вул. Залізнична (East-West South at z = 54)
-        add(RoadRect(0f, 54f, 104f, 5.4f, horizontal = true))
-        // West loop: x = -60
-        add(RoadRect(-60f, 1f, 5.4f, 58f, horizontal = false))
-        // East loop: x = 62 (south of lake)
-        add(RoadRect(62f, 27f, 5.4f, 32f, horizontal = false))
+        // Main avenue: вул. Броварська (full East-West highway across 1.64 km!)
+        add(RoadRect(0f, 0f, 820f, 8.2f, horizontal = true))
+        // Cross avenue: вул. Соборна (full North-South highway across 1.56 km!)
+        add(RoadRect(0f, 0f, 8.2f, 780f, horizontal = false))
+
+        // Inner town streets
+        add(RoadRect(0f, -56f, 260f, 6.0f, horizontal = true))
+        add(RoadRect(0f, 64f, 260f, 6.0f, horizontal = true))
+        add(RoadRect(-68f, 4f, 6.0f, 140f, horizontal = false))
+        add(RoadRect(68f, 34f, 6.0f, 120f, horizontal = false))
+
+        // Ring Boulevard (Кільцева дорога ±260m)
+        add(RoadRect(0f, -260f, 260f, 6.8f, horizontal = true))
+        add(RoadRect(0f, 260f, 260f, 6.8f, horizontal = true))
+        add(RoadRect(-260f, 0f, 6.8f, 260f, horizontal = false))
+        add(RoadRect(260f, 0f, 6.8f, 260f, horizontal = false))
+
+        // Outer Highway / Об'їзна (±560m)
+        add(RoadRect(0f, -560f, 560f, 7.6f, horizontal = true))
+        add(RoadRect(0f, 560f, 560f, 7.6f, horizontal = true))
+        add(RoadRect(-560f, 0f, 7.6f, 560f, horizontal = false))
+        add(RoadRect(560f, 0f, 7.6f, 560f, horizontal = false))
     }
 
-    val buildings: List<Building> = listOf(
-        // Central Square Monument pedestal
-        Building(
-            id = "monument",
-            label = "Центральна площа",
-            kind = BuildingKind.MONUMENT,
-            x = 0f, z = 0f,
-            halfW = 2.6f, halfD = 2.6f, height = 3.2f,
-            wallColor = Color.rgb(218, 212, 198),
-            roofColor = Color.rgb(255, 198, 45),
-        ),
-        // ФОРА Supermarket (North-West of central crossroads)
-        Building(
-            id = "fora",
-            label = "ФОРА Супермаркет",
-            kind = BuildingKind.FORA,
-            x = -29f, z = -22f,
-            halfW = 12f, halfD = 8f, height = 6.8f,
-            wallColor = Color.rgb(240, 244, 240),
-            roofColor = Color.rgb(34, 152, 82),
-        ),
-        // Димерський Ліцей (School, North-East)
-        Building(
-            id = "school",
-            label = "Димерський Ліцей",
-            kind = BuildingKind.SCHOOL,
-            x = 34f, z = -24f,
-            halfW = 15f, halfD = 8.5f, height = 9.5f,
-            wallColor = Color.rgb(236, 198, 128),
-            roofColor = Color.rgb(165, 68, 52),
-            hasGableRoof = true,
-        ),
-        // Кафе / Пекарня (South-East near square)
-        Building(
-            id = "cafe",
-            label = "Кафе і Пекарня",
-            kind = BuildingKind.CAFE,
-            x = 24f, z = 20f,
-            halfW = 7.5f, halfD = 6f, height = 5.4f,
-            wallColor = Color.rgb(245, 224, 196),
-            roofColor = Color.rgb(214, 102, 48),
-            hasGableRoof = true,
-        ),
-        // АТБ Маркет (East along Brovarska)
-        Building(
-            id = "atb",
-            label = "АТБ Маркет",
-            kind = BuildingKind.ATB,
-            x = 46f, z = 22f,
-            halfW = 10.5f, halfD = 7.2f, height = 6.2f,
-            wallColor = Color.rgb(228, 234, 244),
-            roofColor = Color.rgb(18, 66, 152),
-        ),
-        // Нова Пошта №1 (West near ФОРА)
-        Building(
-            id = "novaposhta",
-            label = "Нова Пошта №1",
-            kind = BuildingKind.NOVA_POSHTA,
-            x = -46f, z = -22f,
-            halfW = 6.5f, halfD = 5.5f, height = 4.9f,
-            wallColor = Color.rgb(246, 244, 244),
-            roofColor = Color.rgb(220, 32, 42),
-        ),
-        // Димерська селищна рада (North-West of Soborna near center)
-        Building(
-            id = "townhall",
-            label = "Селищна рада",
-            kind = BuildingKind.TOWN_HALL,
-            x = -24f, z = -39f,
-            halfW = 9.5f, halfD = 6.2f, height = 8.4f,
-            wallColor = Color.rgb(242, 236, 222),
-            roofColor = Color.rgb(52, 86, 138),
-            hasGableRoof = true,
-        ),
-        // Аптека near center
-        Building(
-            id = "pharmacy",
-            label = "Аптека",
-            kind = BuildingKind.PHARMACY,
-            x = 18f, z = 36f,
-            halfW = 5.2f, halfD = 4.5f, height = 4.6f,
-            wallColor = Color.rgb(242, 248, 244),
-            roofColor = Color.rgb(28, 152, 78),
-        ),
-        // АЗС Gas Station (West along Brovarska)
-        Building(
-            id = "gas",
-            label = "АЗС Димерка",
-            kind = BuildingKind.GAS_STATION,
-            x = -46f, z = 28f,
-            halfW = 6.5f, halfD = 4.2f, height = 5.0f,
-            wallColor = Color.rgb(238, 240, 246),
-            roofColor = Color.rgb(22, 134, 222),
-        ),
-        // Свято-Покровський храм (North end of Soborna street)
-        Building(
-            id = "church",
-            label = "Свято-Покровський храм",
-            kind = BuildingKind.CHURCH,
-            x = 0f, z = -76f,
-            halfW = 8.5f, halfD = 10f, height = 11.5f,
-            wallColor = Color.rgb(250, 248, 242),
-            roofColor = Color.rgb(245, 192, 34),
-        ),
-        // Залізнична станція (South near tracks)
-        Building(
-            id = "station",
-            label = "Станція В. Димерка",
-            kind = BuildingKind.STATION,
-            x = -24f, z = 71f,
-            halfW = 14f, halfD = 4.5f, height = 5.2f,
-            wallColor = Color.rgb(214, 226, 238),
-            roofColor = Color.rgb(42, 114, 178),
-            hasGableRoof = true,
-        ),
-        // Apartment blocks (East residential quarter)
-        Building(
-            id = "apt_1",
-            label = "Будинок на Броварській",
-            kind = BuildingKind.APARTMENT,
-            x = 84f, z = 20f,
-            halfW = 8.5f, halfD = 11f, height = 14.5f,
-            wallColor = Color.rgb(212, 204, 188),
-            roofColor = Color.rgb(92, 98, 108),
-        ),
-        Building(
-            id = "apt_2",
-            label = "Новобудова",
-            kind = BuildingKind.APARTMENT,
-            x = 84f, z = -18f,
-            halfW = 7.5f, halfD = 8.5f, height = 16.5f,
-            wallColor = Color.rgb(228, 196, 176),
-            roofColor = Color.rgb(86, 94, 106),
-        ),
-        // Private Ukrainian village sector (West & South-West & North-West)
-        Building("h1", "Приватний сектор", BuildingKind.HOUSE, -34f, -72f, 5.5f, 4.5f, 4.4f, Color.rgb(244, 236, 214), Color.rgb(176, 68, 52), true),
-        Building("h2", "Приватний сектор", BuildingKind.HOUSE, -56f, -72f, 5.2f, 4.5f, 4.2f, Color.rgb(220, 236, 224), Color.rgb(62, 128, 86), true),
-        Building("h3", "Приватний сектор", BuildingKind.HOUSE, -82f, -24f, 5.8f, 4.8f, 4.5f, Color.rgb(242, 228, 200), Color.rgb(74, 104, 152), true),
-        Building("h4", "Приватний сектор", BuildingKind.HOUSE, -82f, 22f, 5.6f, 4.8f, 4.4f, Color.rgb(248, 240, 228), Color.rgb(186, 86, 48), true),
-        Building("h5", "Приватний сектор", BuildingKind.HOUSE, -84f, 48f, 5.2f, 4.4f, 4.1f, Color.rgb(230, 238, 248), Color.rgb(58, 102, 148), true),
-        Building("h6", "Приватний сектор", BuildingKind.HOUSE, -24f, 34f, 5.2f, 4.2f, 4.0f, Color.rgb(246, 230, 198), Color.rgb(162, 74, 48), true),
-        Building("h7", "Приватний сектор", BuildingKind.HOUSE, 38f, 42f, 5.5f, 4.5f, 4.3f, Color.rgb(234, 242, 228), Color.rgb(76, 134, 72), true),
-        Building("h8", "Приватний сектор", BuildingKind.HOUSE, 34f, 69f, 5.4f, 4.4f, 4.2f, Color.rgb(246, 234, 212), Color.rgb(176, 72, 54), true),
-        Building("h9", "Приватний сектор", BuildingKind.HOUSE, 28f, -72f, 5.4f, 4.5f, 4.4f, Color.rgb(236, 238, 246), Color.rgb(66, 108, 158), true),
-    )
+    val buildings: List<Building> = buildList {
+        // --- CENTRAL VELYKA DYMERKA ---
+        add(Building("monument", "Центральна площа", BuildingKind.MONUMENT, 0f, 0f, 2.6f, 2.6f, 3.4f, Color.rgb(218, 212, 198), Color.rgb(255, 198, 45)))
+        add(Building("fora", "ФОРА Супермаркет", BuildingKind.FORA, -30f, -24f, 12f, 8f, 6.8f, Color.rgb(240, 244, 240), Color.rgb(34, 152, 82)))
+        add(Building("school", "Димерський Ліцей", BuildingKind.SCHOOL, 36f, -25f, 15f, 8.5f, 9.5f, Color.rgb(236, 198, 128), Color.rgb(165, 68, 52), true))
+        add(Building("cafe", "Кафе і Пекарня", BuildingKind.CAFE, 24f, 22f, 7.5f, 6f, 5.4f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
+        add(Building("atb", "АТБ Маркет", BuildingKind.ATB, 46f, 24f, 10.5f, 7.2f, 6.2f, Color.rgb(228, 234, 244), Color.rgb(18, 66, 152)))
+        add(Building("novaposhta", "Нова Пошта №1", BuildingKind.NOVA_POSHTA, -48f, -22f, 6.5f, 5.5f, 4.9f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
+        add(Building("townhall", "Селищна рада", BuildingKind.TOWN_HALL, -26f, -40f, 9.5f, 6.2f, 8.6f, Color.rgb(242, 236, 222), Color.rgb(52, 86, 138), true))
+        add(Building("pharmacy", "Аптека", BuildingKind.PHARMACY, 18f, 38f, 5.2f, 4.5f, 4.6f, Color.rgb(242, 248, 244), Color.rgb(28, 152, 78)))
+        add(Building("gas", "АЗС Димерка", BuildingKind.GAS_STATION, -46f, 29f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
+        add(Building("church", "Свято-Покровський храм", BuildingKind.CHURCH, 0f, -84f, 8.5f, 10f, 11.5f, Color.rgb(250, 248, 242), Color.rgb(245, 192, 34)))
+        add(Building("station", "Станція В. Димерка", BuildingKind.STATION, -24f, 82f, 15f, 4.8f, 5.4f, Color.rgb(214, 226, 238), Color.rgb(42, 114, 178), true))
+
+        // East residential high-rises
+        add(Building("apt_1", "Квартал на Броварській", BuildingKind.APARTMENT, 96f, 22f, 8.5f, 11f, 15.5f, Color.rgb(212, 204, 188), Color.rgb(92, 98, 108)))
+        add(Building("apt_2", "Новобудова", BuildingKind.APARTMENT, 96f, -18f, 7.5f, 8.5f, 18.0f, Color.rgb(228, 196, 176), Color.rgb(86, 94, 106)))
+        add(Building("apt_3", "ЖК Димерка", BuildingKind.APARTMENT, 134f, 26f, 10f, 10f, 17.5f, Color.rgb(222, 226, 234), Color.rgb(74, 88, 108)))
+        add(Building("apt_4", "ЖК Соборний", BuildingKind.APARTMENT, 134f, -26f, 10f, 9f, 16.0f, Color.rgb(232, 212, 192), Color.rgb(86, 94, 106)))
+
+        // West industrial & warehouse zone (Промзона)
+        add(Building("wh_1", "Промзона / Склад", BuildingKind.WAREHOUSE, -138f, 26f, 16f, 10f, 8.5f, Color.rgb(174, 180, 190), Color.rgb(84, 96, 114)))
+        add(Building("wh_2", "Автобаза", BuildingKind.WAREHOUSE, -138f, -26f, 18f, 10f, 7.8f, Color.rgb(188, 182, 172), Color.rgb(98, 86, 76)))
+        add(Building("wh_3", "Елеватор / Ангар", BuildingKind.WAREHOUSE, -206f, 34f, 18f, 12f, 10.5f, Color.rgb(196, 202, 210), Color.rgb(66, 98, 138)))
+        add(Building("water_tower_1", "Водонапірна вежа", BuildingKind.WATER_TOWER, -172f, -110f, 3.8f, 3.8f, 18.5f, Color.rgb(172, 178, 186), Color.rgb(34, 118, 188)))
+        add(Building("water_tower_2", "Водонапірна вежа", BuildingKind.WATER_TOWER, 210f, 170f, 3.8f, 3.8f, 17.5f, Color.rgb(172, 178, 186), Color.rgb(34, 118, 188)))
+
+        // Dense private Ukrainian village neighborhoods across all 4 quadrants!
+        val wallPalette = listOf(
+            Color.rgb(246, 238, 218),
+            Color.rgb(226, 238, 224),
+            Color.rgb(244, 226, 206),
+            Color.rgb(232, 238, 248),
+            Color.rgb(248, 242, 232),
+        )
+        val roofPalette = listOf(
+            Color.rgb(178, 68, 52),
+            Color.rgb(62, 128, 86),
+            Color.rgb(62, 104, 152),
+            Color.rgb(188, 92, 46),
+            Color.rgb(94, 72, 62),
+        )
+
+        var houseIdx = 0
+        // North-West private sector
+        for (ix in 0 until 4) {
+            for (iz in 0 until 3) {
+                val hx = -112f - ix * 36f
+                val hz = -92f - iz * 44f
+                add(Building("hnw_$houseIdx", "Приватний сектор", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.3f + (houseIdx % 2) * 0.4f, wallPalette[houseIdx % wallPalette.size], roofPalette[houseIdx % roofPalette.size], true))
+                houseIdx++
+            }
+        }
+        // North-East private sector (Дачі біля лісу)
+        for (ix in 0 until 4) {
+            for (iz in 0 until 3) {
+                val hx = 132f + ix * 38f
+                val hz = -92f - iz * 44f
+                add(Building("hne_$houseIdx", "Дачний масив", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.2f + (houseIdx % 3) * 0.35f, wallPalette[houseIdx % wallPalette.size], roofPalette[houseIdx % roofPalette.size], true))
+                houseIdx++
+            }
+        }
+        // South-West private sector
+        for (ix in 0 until 4) {
+            for (iz in 0 until 3) {
+                val hx = -104f - ix * 38f
+                val hz = 132f + iz * 38f
+                add(Building("hsw_$houseIdx", "Південний квартал", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.2f, wallPalette[houseIdx % wallPalette.size], roofPalette[houseIdx % roofPalette.size], true))
+                houseIdx++
+            }
+        }
+        // South-East private sector
+        for (ix in 0 until 4) {
+            for (iz in 0 until 3) {
+                val hx = 104f + ix * 38f
+                val hz = 132f + iz * 38f
+                add(Building("hse_$houseIdx", "Залізничний масив", BuildingKind.HOUSE, hx, hz, 5.6f, 4.8f, 4.4f, wallPalette[houseIdx % wallPalette.size], roofPalette[houseIdx % roofPalette.size], true))
+                houseIdx++
+            }
+        }
+        // Outer satellite village clusters along the 3 km² highways
+        val clusters = listOf(
+            -420f to -38f, -455f to 38f, 415f to -38f, 455f to 38f,
+            -42f to -380f, 42f to -415f, -42f to 380f, 42f to 415f,
+            -320f to -315f, 320f to -315f, -320f to 315f, 320f to 315f,
+        )
+        clusters.forEachIndexed { idx, (cx, cz) ->
+            add(Building("out_h_$idx", "Околиця Димерки", BuildingKind.HOUSE, cx, cz, 6.2f, 5.2f, 4.6f, wallPalette[idx % wallPalette.size], roofPalette[idx % roofPalette.size], true))
+            add(Building("out_h2_$idx", "Околиця Димерки", BuildingKind.HOUSE, cx + 22f, cz, 5.5f, 4.8f, 4.2f, wallPalette[(idx + 1) % wallPalette.size], roofPalette[(idx + 2) % roofPalette.size], true))
+        }
+        // Outer highway mini-shops / gas stations
+        add(Building("out_gas_e", "АЗС Східна", BuildingKind.GAS_STATION, 360f, 32f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
+        add(Building("out_gas_w", "АЗС Броварська", BuildingKind.GAS_STATION, -360f, -32f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
+        add(Building("out_fora_n", "Маркет Північ", BuildingKind.ATB, 34f, -320f, 10f, 7f, 6.0f, Color.rgb(228, 234, 244), Color.rgb(18, 66, 152)))
+        add(Building("out_cafe_s", "Придорожнє Кафе", BuildingKind.CAFE, -34f, 320f, 7.5f, 6f, 5.2f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
+    }
 
     val busStops: List<Pair<Float, Float>> = listOf(
-        18f to -9.5f,
-        -28f to 9.5f,
+        18f to -10.5f,
+        -28f to 10.5f,
+        180f to -10.5f,
+        -180f to 10.5f,
+        -10.5f to -180f,
+        10.5f to 180f,
     )
+
+    val props: List<WorldProp> = buildList {
+        // Central Square flowerbeds & benches
+        add(WorldProp(PropKind.FLOWERBED, -13f, -13f))
+        add(WorldProp(PropKind.FLOWERBED, 13f, -13f))
+        add(WorldProp(PropKind.FLOWERBED, -13f, 13f))
+        add(WorldProp(PropKind.FLOWERBED, 13f, 13f))
+        add(WorldProp(PropKind.BENCH, -10f, 16f, yaw = 0f))
+        add(WorldProp(PropKind.BENCH, 10f, 16f, yaw = 0f))
+        add(WorldProp(PropKind.BENCH, -16f, -10f, yaw = 90f))
+        add(WorldProp(PropKind.BENCH, 16f, -10f, yaw = -90f))
+
+        // Park benches near the Lake
+        add(WorldProp(PropKind.BENCH, LAKE_X - LAKE_HALF_W - 4f, LAKE_Z - 6f, yaw = 90f))
+        add(WorldProp(PropKind.BENCH, LAKE_X - LAKE_HALF_W - 4f, LAKE_Z + 8f, yaw = 90f))
+        add(WorldProp(PropKind.BENCH, LAKE_X, LAKE_Z + LAKE_HALF_D + 4f, yaw = 180f))
+
+        // Traffic lights at main intersections
+        val intersections = listOf(0f to 0f, 0f to -56f, 0f to 64f, -68f to 0f, 68f to 0f, 260f to 0f, -260f to 0f)
+        for ((ix, iz) in intersections) {
+            add(WorldProp(PropKind.TRAFFIC_LIGHT, ix + 10.5f, iz + 10.5f, yaw = 0f))
+            add(WorldProp(PropKind.TRAFFIC_LIGHT, ix - 10.5f, iz - 10.5f, yaw = 180f))
+        }
+
+        // Wooden fences along private yards on Brovarska/Soborna
+        for (fx in listOf(-86f, -96f, 86f, 96f, -120f, 120f)) {
+            add(WorldProp(PropKind.FENCE, fx, -11.5f, yaw = 0f))
+            add(WorldProp(PropKind.FENCE, fx, 11.5f, yaw = 0f))
+        }
+
+        // Highway billboards across the 3 km² map
+        add(WorldProp(PropKind.BILLBOARD, 115f, -12f, yaw = 0f))
+        add(WorldProp(PropKind.BILLBOARD, -115f, 12f, yaw = 180f))
+        add(WorldProp(PropKind.BILLBOARD, 12f, -140f, yaw = 90f))
+        add(WorldProp(PropKind.BILLBOARD, -12f, 160f, yaw = -90f))
+        add(WorldProp(PropKind.BILLBOARD, 310f, -12f, yaw = 0f))
+        add(WorldProp(PropKind.BILLBOARD, -310f, 12f, yaw = 180f))
+
+        // Golden hay bales scattered around wheat fields!
+        for (wf in wheatFields) {
+            add(WorldProp(PropKind.HAY_BALE, wf.x - 18f, wf.z + 12f, yaw = 20f))
+            add(WorldProp(PropKind.HAY_BALE, wf.x - 14f, wf.z + 15f, yaw = 45f))
+            add(WorldProp(PropKind.HAY_BALE, wf.x + 22f, wf.z - 16f, yaw = 80f))
+            add(WorldProp(PropKind.HAY_BALE, wf.x + 26f, wf.z - 12f, yaw = 10f))
+        }
+    }
 
     val ramps: List<RampProp> = listOf(
         RampProp(x = 34f, z = 0f, halfW = 3.2f, halfL = 5.5f, height = 2.4f, yaw = 90f),
-        RampProp(x = -34f, z = 54f, halfW = 3.2f, halfL = 5.0f, height = 2.2f, yaw = -90f),
-        RampProp(x = 62f, z = 24f, halfW = 3.0f, halfL = 5.0f, height = 2.5f, yaw = 0f),
-        RampProp(x = -60f, z = -22f, halfW = 3.0f, halfL = 5.0f, height = 2.2f, yaw = 180f),
+        RampProp(x = -34f, z = 64f, halfW = 3.2f, halfL = 5.0f, height = 2.2f, yaw = -90f),
+        RampProp(x = 68f, z = 24f, halfW = 3.0f, halfL = 5.0f, height = 2.5f, yaw = 0f),
+        RampProp(x = -68f, z = -22f, halfW = 3.0f, halfL = 5.0f, height = 2.2f, yaw = 180f),
+        RampProp(x = 180f, z = 0f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = 90f),
+        RampProp(x = -180f, z = 0f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = -90f),
+        RampProp(x = 0f, z = -190f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = 180f),
+        RampProp(x = 0f, z = 200f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = 0f),
     )
 
     val trees: List<TreeProp> = buildList {
         // Park around the lake
-        val lakeAngles = listOf(0.2f, 0.7f, 1.3f, 2.0f, 2.6f, 3.3f, 4.0f, 4.7f, 5.4f)
-        for (a in lakeAngles) {
-            add(
-                TreeProp(
-                    x = LAKE_X + cos(a) * (LAKE_HALF_W + 7.5f),
-                    z = LAKE_Z + sin(a) * (LAKE_HALF_D + 7.0f),
-                    scale = 1.0f + (a % 0.4f),
-                    isPine = a.toInt() % 2 == 0,
-                ),
-            )
+        for (i in 0 until 16) {
+            val a = i * (2f * Math.PI.toFloat() / 16f)
+            add(TreeProp(LAKE_X + cos(a) * (LAKE_HALF_W + 9.5f), LAKE_Z + sin(a) * (LAKE_HALF_D + 9.0f), 1.0f + (i % 3) * 0.2f, isPine = i % 2 == 0))
         }
-        // Alley along Brovarska & Soborna
-        val avenuePositions = listOf(
-            -16f to 13f, -16f to -13f, 16f to 13f, 16f to -13f,
-            46f to -13f, 70f to 13f, -40f to 13f,
-            -13f to -38f, 13f to -38f, -13f to 32f, 13f to 32f,
-            -13f to -64f, 13f to -64f, 14f to 70f, 4f to 70f,
-            -48f to -54f, -72f to -48f, -72f to 0f, -72f to 32f,
-            48f to 42f, 72f to 42f, 94f to 38f, 96f to -4f,
-        )
-        avenuePositions.forEachIndexed { idx, (tx, tz) ->
-            add(TreeProp(tx, tz, 0.9f + (idx % 3) * 0.18f, isPine = idx % 3 == 0))
+        // Alley along Brovarska ave (every 42m)
+        for (x in -520..520 step 42) {
+            if (kotlin.math.abs(x) < 28) continue
+            add(TreeProp(x.toFloat(), 14.5f, 1.0f + ((x / 42).and(1)) * 0.22f, isPine = (x / 42) % 3 == 0))
+            add(TreeProp(x.toFloat(), -14.5f, 1.0f + ((x / 42).and(1)) * 0.18f, isPine = (x / 42) % 2 == 0))
         }
-        // Outer forest ring for lush horizon
-        for (i in 0 until 40) {
-            val angle = i * (2f * Math.PI.toFloat() / 40f)
-            val rad = 112f + (i % 3) * 6f
-            add(
-                TreeProp(
-                    x = cos(angle) * rad,
-                    z = sin(angle) * rad,
-                    scale = 1.35f + (i % 4) * 0.2f,
-                    isPine = i % 2 == 0,
-                ),
-            )
+        // Alley along Soborna ave
+        for (z in -500..500 step 44) {
+            if (kotlin.math.abs(z) < 28 || kotlin.math.abs(z - RAIL_Z.toInt()) < 16) continue
+            add(TreeProp(14.5f, z.toFloat(), 1.05f, isPine = (z / 44) % 2 == 0))
+            add(TreeProp(-14.5f, z.toFloat(), 0.98f, isPine = (z / 44) % 3 == 0))
+        }
+        // Scenic pine groves around the 3 km² perimeter
+        for (i in 0 until 72) {
+            val angle = i * (2f * Math.PI.toFloat() / 72f)
+            val rad = 720f + (i % 4) * 32f
+            add(TreeProp(cos(angle) * rad, sin(angle) * rad, 1.8f + (i % 3) * 0.3f, isPine = true))
         }
     }
 
     val lamps: List<LampProp> = buildList {
-        val xs = listOf(-46f, -24f, 24f, 48f, 74f)
-        for (x in xs) {
-            add(LampProp(x, 9.2f, 180f))
-            add(LampProp(x, -9.2f, 0f))
+        for (x in -340..340 step 42) {
+            if (kotlin.math.abs(x) < 16) continue
+            add(LampProp(x.toFloat(), 9.8f, 180f))
+            add(LampProp(x.toFloat(), -9.8f, 0f))
         }
-        val zs = listOf(-40f, -22f, 22f, 40f, 64f)
-        for (z in zs) {
-            add(LampProp(9.2f, z, -90f))
-            add(LampProp(-9.2f, z, 90f))
+        for (z in -300..300 step 44) {
+            if (kotlin.math.abs(z) < 16) continue
+            add(LampProp(9.8f, z.toFloat(), -90f))
+            add(LampProp(-9.8f, z.toFloat(), 90f))
         }
     }
 
     val landmarks: List<WorldLandmark> = listOf(
         WorldLandmark("Центральна площа", 0f, 0f, Color.rgb(255, 198, 45)),
-        WorldLandmark("ФОРА Супермаркет", -29f, -22f, Color.rgb(34, 152, 82)),
-        WorldLandmark("АТБ Маркет", 46f, 22f, Color.rgb(24, 92, 198)),
-        WorldLandmark("Нова Пошта №1", -46f, -22f, Color.rgb(220, 32, 42)),
-        WorldLandmark("Селищна рада", -24f, -39f, Color.rgb(255, 214, 52)),
-        WorldLandmark("Димерський Ліцей", 34f, -24f, Color.rgb(236, 178, 72)),
-        WorldLandmark("Свято-Покровський храм", 0f, -76f, Color.rgb(255, 214, 72)),
+        WorldLandmark("ФОРА Супермаркет", -30f, -24f, Color.rgb(34, 152, 82)),
+        WorldLandmark("АТБ Маркет", 46f, 24f, Color.rgb(24, 92, 198)),
+        WorldLandmark("Нова Пошта №1", -48f, -22f, Color.rgb(220, 32, 42)),
+        WorldLandmark("Селищна рада", -26f, -40f, Color.rgb(255, 214, 52)),
+        WorldLandmark("Димерський Ліцей", 36f, -25f, Color.rgb(236, 178, 72)),
+        WorldLandmark("Свято-Покровський храм", 0f, -84f, Color.rgb(255, 214, 72)),
         WorldLandmark("АЗС Димерка", -46f, 18f, Color.rgb(42, 168, 255)),
         WorldLandmark("Озеро / Ставок", LAKE_X, LAKE_Z, Color.rgb(52, 178, 245)),
-        WorldLandmark("Станція В. Димерка", -24f, 71f, Color.rgb(112, 178, 240)),
-        WorldLandmark("Кафе і Пекарня", 24f, 20f, Color.rgb(245, 134, 62)),
-        WorldLandmark("Аптека", 18f, 36f, Color.rgb(28, 152, 78)),
+        WorldLandmark("Станція В. Димерка", -24f, 82f, Color.rgb(112, 178, 240)),
+        WorldLandmark("Кафе і Пекарня", 24f, 22f, Color.rgb(245, 134, 62)),
+        WorldLandmark("Аптека", 18f, 38f, Color.rgb(28, 152, 78)),
+        WorldLandmark("Промзона / Склади", -138f, 26f, Color.rgb(168, 178, 192)),
+        WorldLandmark("ЖК Димерка", 134f, 26f, Color.rgb(222, 226, 234)),
+        WorldLandmark("Пшеничні поля", -380f, -260f, Color.rgb(248, 208, 62)),
+        WorldLandmark("АЗС Східна", 360f, 32f, Color.rgb(42, 168, 255)),
+        WorldLandmark("АЗС Броварська", -360f, -32f, Color.rgb(42, 168, 255)),
     )
 
     val missionStarts: List<MissionStartMarker> = listOf(
-        MissionStartMarker(MissionType.DELIVERY, 20f, 12f, "Доставка піци", 400),
-        MissionStartMarker(MissionType.RACE, -14f, 0f, "Перегони по Броварській", 600),
-        MissionStartMarker(MissionType.TOUR, 0f, -26f, "Тур по Димерці", 500),
+        MissionStartMarker(MissionType.DELIVERY, 20f, 12f, "Доставка піци", 450),
+        MissionStartMarker(MissionType.RACE, -14f, 0f, "Перегони по Броварській", 700),
+        MissionStartMarker(MissionType.TOUR, 0f, -26f, "Тур по Димерці", 600),
     )
 
     val patrolWaypoints: List<Pair<Float, Float>> = listOf(
-        0f to -52f,
-        -60f to -52f,
-        -60f to 54f,
-        62f to 54f,
-        62f to 0f,
-        0f to 0f,
+        0f to -56f, -68f to -56f, -68f to 64f, 68f to 64f, 68f to 0f, 260f to 0f,
+        260f to -260f, -260f to -260f, -260f to 260f, 260f to 260f,
     )
 
     val trafficLoopWaypoints: List<Pair<Float, Float>> = listOf(
-        -60f to 0f,
-        62f to 0f,
-        62f to 54f,
-        -60f to 54f,
+        -260f to 0f, 260f to 0f, 260f to 260f, -260f to 260f,
     )
+
+    fun districtName(x: Float, z: Float): String {
+        val dist = kotlin.math.hypot(x, z)
+        return when {
+            dist < 65f -> "Центр • $AREA_LABEL"
+            x < -100f && kotlin.math.abs(z) < 90f -> "Промзона • $AREA_LABEL"
+            x > 100f && kotlin.math.abs(z) < 90f -> "ЖК / Ставок • $AREA_LABEL"
+            z > 82f && z < 160f -> "Станція • $AREA_LABEL"
+            dist < 300f -> "Приватний сектор • $AREA_LABEL"
+            else -> "Поля і траси • $AREA_LABEL"
+        }
+    }
 
     fun createMission(type: MissionType): ActiveMission = when (type) {
         MissionType.DELIVERY -> ActiveMission(
             type = type,
             title = "Доставка піци по Димерці",
             checkpoints = listOf(
-                MissionCheckpoint(-29f, -10f, "ФОРА"),
+                MissionCheckpoint(-30f, -10f, "ФОРА"),
                 MissionCheckpoint(46f, 10f, "АТБ"),
-                MissionCheckpoint(34f, -10f, "Ліцей"),
-                MissionCheckpoint(-24f, 54f, "Станція"),
+                MissionCheckpoint(36f, -10f, "Ліцей"),
+                MissionCheckpoint(-24f, 64f, "Станція"),
                 MissionCheckpoint(24f, 10f, "Кафе"),
             ),
-            timeLeft = 80f,
+            timeLeft = 85f,
             reward = 450,
         )
         MissionType.RACE -> ActiveMission(
             type = type,
-            title = "Перегони по Броварській",
+            title = "Гран-прі Броварської",
             checkpoints = listOf(
-                MissionCheckpoint(48f, 0f, "Східний поворот"),
-                MissionCheckpoint(62f, 54f, "Південний кут"),
-                MissionCheckpoint(-60f, 54f, "Західний поворот"),
-                MissionCheckpoint(-60f, 0f, "Північний виїзд"),
+                MissionCheckpoint(140f, 0f, "Східна пряма"),
+                MissionCheckpoint(260f, 0f, "Кільце Схід"),
+                MissionCheckpoint(260f, 260f, "Південний поворот"),
+                MissionCheckpoint(-260f, 260f, "Західна траса"),
+                MissionCheckpoint(-260f, 0f, "Броварський виїзд"),
                 MissionCheckpoint(0f, 0f, "Фініш на площі"),
             ),
-            timeLeft = 80f,
-            reward = 650,
+            timeLeft = 115f,
+            reward = 750,
         )
         MissionType.TOUR -> ActiveMission(
             type = type,
             title = "Великий тур по Димерці",
             checkpoints = listOf(
-                MissionCheckpoint(0f, -58f, "Храм"),
-                MissionCheckpoint(-46f, -10f, "Нова Пошта"),
+                MissionCheckpoint(0f, -64f, "Храм"),
+                MissionCheckpoint(-48f, -10f, "Нова Пошта"),
                 MissionCheckpoint(-46f, 18f, "АЗС"),
-                MissionCheckpoint(44f, -44f, "Ставок"),
+                MissionCheckpoint(48f, -48f, "Ставок"),
                 MissionCheckpoint(0f, 14f, "Центральна площа"),
             ),
-            timeLeft = 90f,
-            reward = 550,
+            timeLeft = 95f,
+            reward = 600,
         )
     }
 
     fun createInitialVehicles(): MutableList<VehicleState> = mutableListOf(
-        // Classic bright red sedan right near the central square
-        VehicleState(
-            id = 1, type = VehicleType.CLASSIC,
-            x = -12f, y = 0f, z = 14f, yaw = 90f,
-            color = Color.rgb(224, 52, 56), isPlayerOwned = true,
-        ),
-        // Iconic yellow Ukrainian minibus (Маршрутка) cruising Brovarska ave
-        VehicleState(
-            id = 2, type = VehicleType.MINIBUS,
-            x = 22f, y = 0f, z = -3.8f, yaw = -90f,
-            color = Color.rgb(252, 198, 28),
-            isTrafficAi = true, aiTargetIndex = 0,
-        ),
-        // Golden sunset sports coupe near ФОРА
-        VehicleState(
-            id = 3, type = VehicleType.SPORT,
-            x = -20f, y = 0f, z = -10f, yaw = 0f,
-            color = Color.rgb(255, 132, 24),
-        ),
-        // Forest green SUV near School
-        VehicleState(
-            id = 4, type = VehicleType.SUV,
-            x = 34f, y = 0f, z = -11f, yaw = 90f,
-            color = Color.rgb(42, 118, 78),
-        ),
-        // Mint scooter near Cafe
-        VehicleState(
-            id = 5, type = VehicleType.SCOOTER,
-            x = 18f, y = 0f, z = 14f, yaw = -45f,
-            color = Color.rgb(42, 214, 158),
-        ),
-        // Sky blue classic cruising town loop
-        VehicleState(
-            id = 6, type = VehicleType.CLASSIC,
-            x = -18f, y = 0f, z = 54f, yaw = 90f,
-            color = Color.rgb(48, 156, 232),
-            isTrafficAi = true, aiTargetIndex = 2,
-        ),
-        // White SUV cruising south-east loop
-        VehicleState(
-            id = 9, type = VehicleType.SUV,
-            x = 62f, y = 0f, z = 22f, yaw = 180f,
-            color = Color.rgb(232, 238, 244),
-            isTrafficAi = true, aiTargetIndex = 2,
-        ),
-        // Patrol cars cruising the main avenues
-        VehicleState(
-            id = 7, type = VehicleType.POLICE,
-            x = -52f, y = 0f, z = -52f, yaw = 90f,
-            color = Color.rgb(245, 248, 255),
-            aiTargetIndex = 0,
-        ),
-        VehicleState(
-            id = 8, type = VehicleType.POLICE,
-            x = 62f, y = 0f, z = 44f, yaw = 180f,
-            color = Color.rgb(245, 248, 255),
-            aiTargetIndex = 4,
-        ),
+        VehicleState(1, VehicleType.CLASSIC, -12f, 0f, 14f, 90f, color = Color.rgb(224, 52, 56), isPlayerOwned = true),
+        VehicleState(2, VehicleType.MINIBUS, 28f, 0f, -3.5f, -90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 0),
+        VehicleState(3, VehicleType.SPORT, -20f, 0f, -10f, 0f, color = Color.rgb(255, 132, 24)),
+        VehicleState(4, VehicleType.SUV, 34f, 0f, -11f, 90f, color = Color.rgb(42, 118, 78)),
+        VehicleState(5, VehicleType.SCOOTER, 18f, 0f, 14f, -45f, color = Color.rgb(42, 214, 158)),
+        VehicleState(6, VehicleType.CLASSIC, -18f, 0f, 64f, 90f, color = Color.rgb(48, 156, 232), isTrafficAi = true, aiTargetIndex = 2),
+        VehicleState(9, VehicleType.SUV, 68f, 0f, 22f, 180f, color = Color.rgb(232, 238, 244), isTrafficAi = true, aiTargetIndex = 1),
+        VehicleState(10, VehicleType.SPORT, 140f, 0f, 3.5f, 90f, color = Color.rgb(255, 62, 112), isTrafficAi = true, aiTargetIndex = 1),
+        VehicleState(11, VehicleType.MINIBUS, -150f, 0f, -3.5f, 90f, color = Color.rgb(252, 198, 28), isTrafficAi = true, aiTargetIndex = 1),
+        VehicleState(7, VehicleType.POLICE, -52f, 0f, -56f, 90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 0),
+        VehicleState(8, VehicleType.POLICE, 68f, 0f, 44f, 180f, color = Color.rgb(245, 248, 255), aiTargetIndex = 4),
     )
 
+    fun createInitialNpcs(): MutableList<NpcPedestrian> = buildList {
+        val shirts = listOf(
+            Color.rgb(232, 82, 74), Color.rgb(52, 134, 218), Color.rgb(245, 196, 48),
+            Color.rgb(56, 178, 112), Color.rgb(168, 92, 218), Color.rgb(244, 244, 248),
+            Color.rgb(242, 128, 42), Color.rgb(44, 52, 68),
+        )
+        val pants = listOf(Color.rgb(42, 54, 78), Color.rgb(34, 36, 44), Color.rgb(88, 72, 58), Color.rgb(56, 86, 128))
+        val hairs = listOf(Color.rgb(62, 42, 26), Color.rgb(34, 26, 20), Color.rgb(168, 128, 68), Color.rgb(122, 64, 38))
+        val skins = listOf(Color.rgb(234, 196, 168), Color.rgb(224, 182, 152), Color.rgb(242, 208, 182))
+
+        val spots = mutableListOf<Triple<Float, Float, Boolean>>()
+        // Central sidewalks along Brovarska
+        for (x in -150..150 step 22) {
+            if (kotlin.math.abs(x) < 12) continue
+            spots.add(Triple(x.toFloat(), 11.2f, true))
+            spots.add(Triple(x.toFloat(), -11.2f, true))
+        }
+        // Central sidewalks along Soborna
+        for (z in -140..140 step 24) {
+            if (kotlin.math.abs(z) < 14 || kotlin.math.abs(z - RAIL_Z.toInt()) < 12) continue
+            spots.add(Triple(11.2f, z.toFloat(), false))
+            spots.add(Triple(-11.2f, z.toFloat(), false))
+        }
+        // Around the Lake park
+        spots.add(Triple(LAKE_X - LAKE_HALF_W - 6f, LAKE_Z, false))
+        spots.add(Triple(LAKE_X - 10f, LAKE_Z + LAKE_HALF_D + 6f, true))
+        // Around the Square
+        spots.add(Triple(-18f, 18f, true))
+        spots.add(Triple(18f, -18f, true))
+
+        spots.forEachIndexed { idx, (px, pz, axisX) ->
+            add(
+                NpcPedestrian(
+                    id = idx + 1,
+                    x = px, z = pz,
+                    yaw = if (axisX) 90f else 0f,
+                    speed = 1.6f + (idx % 4) * 0.35f,
+                    walkPhase = (idx * 1.1f),
+                    shirtColor = shirts[idx % shirts.size],
+                    pantsColor = pants[idx % pants.size],
+                    hairColor = hairs[idx % hairs.size],
+                    skinColor = skins[idx % skins.size],
+                    homeX = px, homeZ = pz,
+                    axisX = axisX,
+                    patrolDist = 14f + (idx % 5) * 6f,
+                    dir = if (idx % 2 == 0) 1f else -1f,
+                ),
+            )
+        }
+    }.toMutableList()
+
     fun createInitialCoins(): MutableList<CoinProp> = buildList {
-        val pts = listOf(
+        val pts = mutableListOf(
             0f to 16f, 16f to 0f, -16f to 0f, 0f to -16f,
-            -38f to 0f, 44f to 0f, 66f to 0f, -60f to 22f,
-            -60f to -28f, -24f to -52f, 24f to -52f, 0f to -40f,
-            0f to 36f, -30f to 54f, 26f to 54f, 62f to 32f,
+            -38f to 0f, 44f to 0f, 66f to 0f, -68f to 22f,
+            -68f to -28f, -24f to -56f, 24f to -56f, 0f to -40f,
+            0f to 36f, -30f to 64f, 26f to 64f, 68f to 32f,
             40f to -34f, -46f to 18f, 46f to 11f, -46f to -11f,
+            140f to 0f, 220f to 0f, -140f to 0f, -220f to 0f,
+            0f to 160f, 0f to -160f, 260f to 120f, -260f to -120f,
         )
         pts.forEachIndexed { idx, (cx, cz) ->
             add(CoinProp(id = idx + 1, x = cx, y = 1.25f, z = cz))

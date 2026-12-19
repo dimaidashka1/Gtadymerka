@@ -7,16 +7,23 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.game.Building
 import com.example.game.BuildingKind
+import com.example.game.CameraMode
 import com.example.game.DymerkaWorldData
 import com.example.game.GameHudState
+import com.example.game.GamePhase
 import com.example.game.GameSimulation
 import com.example.game.HeroState
+import com.example.game.NpcPedestrian
+import com.example.game.PropKind
 import com.example.game.TimeOfDay
 import com.example.game.VehicleState
 import com.example.game.VehicleType
+import com.example.game.WorldProp
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 class DymerkaRenderer(
@@ -37,6 +44,10 @@ class DymerkaRenderer(
     private var lastFrameNanos = 0L
     private var hudTimer = 0f
 
+    // Fast camera frustum cull cache per frame
+    private var camFwdX = 0f
+    private var camFwdZ = -1f
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -50,7 +61,21 @@ class DymerkaRenderer(
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         val aspect = width.toFloat() / height.coerceAtLeast(1).toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 58f, aspect, 0.5f, 340f)
+        Matrix.perspectiveM(projMatrix, 0, 62f, aspect, 0.35f, 380f)
+    }
+
+    private fun isVisible(x: Float, z: Float, maxDist: Float, pad: Float = 18f): Boolean {
+        val dx = x - sim.camX
+        val dz = z - sim.camZ
+        if (abs(dx) > maxDist || abs(dz) > maxDist) return false
+        val distSq = dx * dx + dz * dz
+        if (distSq > maxDist * maxDist) return false
+        // Skip objects strictly behind the camera (keep close ones for shadows/hood)
+        if (distSq > pad * pad) {
+            val dot = dx * camFwdX + dz * camFwdZ
+            if (dot < -pad) return false
+        }
+        return true
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -60,12 +85,18 @@ class DymerkaRenderer(
 
         sim.step(dt)
         hudTimer += dt
-        if (hudTimer >= 0.055f) {
+        if (hudTimer >= 0.06f) {
             hudTimer = 0f
             onHudUpdate(sim.buildHudSnapshot())
         }
 
-        // Atmosphere per TimeOfDay
+        // Update cached camera forward vector for fast culling
+        val fdx = sim.camLookX - sim.camX
+        val fdz = sim.camLookZ - sim.camZ
+        val flen = hypot(fdx, fdz).coerceAtLeast(0.001f)
+        camFwdX = fdx / flen
+        camFwdZ = fdz / flen
+
         val nightFactor = when (sim.timeOfDay) {
             TimeOfDay.DAY -> 0f
             TimeOfDay.SUNSET -> 0.22f
@@ -97,8 +128,8 @@ class DymerkaRenderer(
         GLES20.glUniform3f(shader.uCameraPos, sim.camX, sim.camY, sim.camZ)
         GLES20.glUniform3f(shader.uFogColor, skyTopR, skyTopG, skyTopB)
         GLES20.glUniform3f(shader.uFogHorizonColor, horR, horG, horB)
-        GLES20.glUniform1f(shader.uFogStart, 78f)
-        GLES20.glUniform1f(shader.uFogEnd, 200f)
+        GLES20.glUniform1f(shader.uFogStart, 118f)
+        GLES20.glUniform1f(shader.uFogEnd, 245f)
         GLES20.glUniform1f(shader.uTime, sim.worldTime)
         GLES20.glUniform1f(shader.uNightFactor, nightFactor)
 
@@ -125,18 +156,21 @@ class DymerkaRenderer(
 
         drawSkyDome()
         drawGroundAndRoads()
+        drawWheatFields()
         drawFootballPitch()
         drawLakeAndPier()
         drawRailwayAndTrain()
         drawBuildings()
         drawBusStops()
+        drawProps()
         drawCentralFlags()
         drawRamps()
         drawTrees()
         drawLamps()
-        drawGasPad()
+        drawGasPads()
         drawCoins()
         drawMissionBeacons()
+        drawNpcs()
         drawVehicles()
         drawHeroes()
         drawParticles()
@@ -189,22 +223,16 @@ class DymerkaRenderer(
 
     private fun drawSkyDome() {
         GLES20.glDepthMask(false)
-        drawMesh(
-            MeshPrimitives.sphereLow,
-            sim.camX, sim.camY, sim.camZ,
-            420f, 420f, 420f,
-            Color.WHITE,
-            unlit = true,
-            shaderMode = 4f,
-        )
+        drawMesh(MeshPrimitives.sphereLow, sim.camX, sim.camY, sim.camZ, 480f, 480f, 480f, Color.WHITE, unlit = true, shaderMode = 4f)
         GLES20.glDepthMask(true)
     }
 
     private fun drawGroundAndRoads() {
+        // Huge 3 km² lush ground meadow following camera softly so horizon is endless
         drawMesh(
             MeshPrimitives.flatQuad,
             0f, -0.02f, 0f,
-            360f, 1f, 360f,
+            1900f, 1f, 1900f,
             Color.WHITE,
             textureId = textures.grass,
             specular = 0.02f,
@@ -222,28 +250,37 @@ class DymerkaRenderer(
                 r.halfW * 2f, 1f, r.halfD * 2f,
                 Color.WHITE,
                 textureId = tex,
-                specular = if (r.isSidewalk) 0.05f else 0.14f,
+                specular = if (r.isSidewalk) 0.05f else 0.18f,
             )
         }
-        drawMesh(
-            MeshPrimitives.flatQuad,
-            0f, 0.05f, 0f,
-            15f, 1f, 15f,
-            Color.rgb(54, 58, 68),
-            specular = 0.14f,
-        )
+        if (isVisible(0f, 0f, 240f, 30f)) {
+            drawMesh(MeshPrimitives.flatQuad, 0f, 0.05f, 0f, 17f, 1f, 17f, Color.rgb(54, 58, 68), specular = 0.18f)
+        }
+    }
+
+    private fun drawWheatFields() {
+        // Golden Ukrainian wheat fields with wind-wave shader (mode 5)
+        for (wf in DymerkaWorldData.wheatFields) {
+            if (abs(wf.x - sim.camX) > 360f || abs(wf.z - sim.camZ) > 360f) continue
+            drawMesh(
+                MeshPrimitives.flatQuad,
+                wf.x, 0.03f, wf.z,
+                wf.halfW * 2f, 1f, wf.halfD * 2f,
+                Color.WHITE,
+                shaderMode = 5f,
+                specular = 0.14f,
+            )
+        }
     }
 
     private fun drawFootballPitch() {
-        // School sports ground beside Димерський Ліцей
-        val px = 34f
-        val pz = -40f
+        val px = 36f
+        val pz = -42f
+        if (!isVisible(px, pz, 220f, 28f)) return
         drawMesh(MeshPrimitives.flatQuad, px, 0.02f, pz, 22f, 1f, 12f, Color.rgb(52, 162, 72))
-        // White field markings
         drawMesh(MeshPrimitives.flatQuad, px, 0.03f, pz, 21f, 1f, 0.25f, Color.WHITE)
         drawMesh(MeshPrimitives.flatQuad, px, 0.03f, pz - 5.5f, 21f, 1f, 0.25f, Color.WHITE)
         drawMesh(MeshPrimitives.flatQuad, px, 0.03f, pz + 5.5f, 21f, 1f, 0.25f, Color.WHITE)
-        // Goals
         for (dx in listOf(-10.5f, 10.5f)) {
             drawMesh(MeshPrimitives.cube, px + dx, 1.1f, pz - 1.8f, 0.18f, 2.2f, 0.18f, Color.WHITE)
             drawMesh(MeshPrimitives.cube, px + dx, 1.1f, pz + 1.8f, 0.18f, 2.2f, 0.18f, Color.WHITE)
@@ -252,14 +289,13 @@ class DymerkaRenderer(
     }
 
     private fun drawLakeAndPier() {
-        // Sandy shore border
+        if (abs(DymerkaWorldData.LAKE_X - sim.camX) > 290f || abs(DymerkaWorldData.LAKE_Z - sim.camZ) > 290f) return
         drawMesh(
             MeshPrimitives.flatQuad,
             DymerkaWorldData.LAKE_X, 0.02f, DymerkaWorldData.LAKE_Z,
             DymerkaWorldData.LAKE_HALF_W * 2f + 5f, 1f, DymerkaWorldData.LAKE_HALF_D * 2f + 5f,
             Color.rgb(212, 194, 146),
         )
-        // Animated shimmering water shader (mode = 1)
         drawMesh(
             MeshPrimitives.flatQuad,
             DymerkaWorldData.LAKE_X, 0.08f, DymerkaWorldData.LAKE_Z,
@@ -270,7 +306,6 @@ class DymerkaRenderer(
             shaderMode = 1f,
             specular = 0.85f,
         )
-        // Wooden pier extending into lake
         drawMesh(
             MeshPrimitives.cube,
             DymerkaWorldData.LAKE_X - DymerkaWorldData.LAKE_HALF_W + 4.5f, 0.35f, DymerkaWorldData.LAKE_Z + 2f,
@@ -281,26 +316,67 @@ class DymerkaRenderer(
 
     private fun drawBusStops() {
         for ((bx, bz) in DymerkaWorldData.busStops) {
+            if (!isVisible(bx, bz, 190f, 12f)) continue
             drawMesh(MeshPrimitives.cube, bx, 1.4f, bz, 4.4f, 2.8f, 0.2f, Color.rgb(66, 84, 112))
             drawMesh(MeshPrimitives.cube, bx, 2.85f, bz + 0.9f, 4.8f, 0.18f, 2.2f, Color.rgb(24, 62, 128))
-            drawMesh(
-                MeshPrimitives.frontFaceQuad,
-                bx, 2.15f, bz + 0.14f,
-                4.2f, 1.25f, 1f,
-                Color.WHITE,
-                textureId = textures.signBusStop,
-                unlit = true,
-            )
+            drawMesh(MeshPrimitives.frontFaceQuad, bx, 2.15f, bz + 0.14f, 4.2f, 1.25f, 1f, Color.WHITE, textureId = textures.signBusStop, unlit = true)
+        }
+    }
+
+    private fun drawProps() {
+        for (p in DymerkaWorldData.props) {
+            if (!isVisible(p.x, p.z, 175f, 12f)) continue
+            drawProp(p)
+        }
+    }
+
+    private fun drawProp(p: WorldProp) {
+        when (p.kind) {
+            PropKind.BENCH -> {
+                drawMesh(MeshPrimitives.cube, p.x, 0.45f, p.z, 2.2f, 0.16f, 0.65f, Color.rgb(142, 92, 48), yaw = p.yaw)
+                drawMesh(MeshPrimitives.cube, p.x, 0.85f, p.z - 0.26f, 2.2f, 0.48f, 0.12f, Color.rgb(122, 76, 40), yaw = p.yaw)
+                drawMesh(MeshPrimitives.cube, p.x - 0.85f, 0.25f, p.z, 0.14f, 0.5f, 0.58f, Color.rgb(46, 52, 62), yaw = p.yaw)
+                drawMesh(MeshPrimitives.cube, p.x + 0.85f, 0.25f, p.z, 0.14f, 0.5f, 0.58f, Color.rgb(46, 52, 62), yaw = p.yaw)
+            }
+            PropKind.FENCE -> {
+                drawMesh(MeshPrimitives.cube, p.x, 0.7f, p.z, 7.2f, 1.3f, 0.18f, Color.rgb(148, 102, 58), yaw = p.yaw)
+                drawMesh(MeshPrimitives.cube, p.x - 3.4f, 0.85f, p.z, 0.25f, 1.7f, 0.25f, Color.rgb(104, 68, 38), yaw = p.yaw)
+                drawMesh(MeshPrimitives.cube, p.x + 3.4f, 0.85f, p.z, 0.25f, 1.7f, 0.25f, Color.rgb(104, 68, 38), yaw = p.yaw)
+            }
+            PropKind.HAY_BALE -> {
+                drawMesh(MeshPrimitives.cylinder, p.x, 0.9f, p.z, 1.9f, 1.6f, 1.9f, Color.rgb(228, 186, 62), yaw = p.yaw, pitch = 90f)
+            }
+            PropKind.TRAFFIC_LIGHT -> {
+                drawMesh(MeshPrimitives.cylinder, p.x, 2.7f, p.z, 0.22f, 5.4f, 0.22f, Color.rgb(54, 60, 72))
+                drawMesh(MeshPrimitives.cube, p.x, 4.9f, p.z, 0.55f, 1.45f, 0.45f, Color.rgb(28, 32, 38), yaw = p.yaw)
+                val phase = (sim.worldTime * 0.4f).toInt() % 3
+                drawMesh(MeshPrimitives.cube, p.x, 5.32f, p.z + 0.25f, 0.28f, 0.28f, 0.08f, if (phase == 0) Color.rgb(255, 48, 48) else Color.rgb(68, 18, 18), unlit = phase == 0)
+                drawMesh(MeshPrimitives.cube, p.x, 4.9f, p.z + 0.25f, 0.28f, 0.28f, 0.08f, if (phase == 1) Color.rgb(255, 210, 42) else Color.rgb(68, 56, 18), unlit = phase == 1)
+                drawMesh(MeshPrimitives.cube, p.x, 4.48f, p.z + 0.25f, 0.28f, 0.28f, 0.08f, if (phase == 2) Color.rgb(34, 229, 139) else Color.rgb(18, 58, 34), unlit = phase == 2)
+            }
+            PropKind.FLOWERBED -> {
+                drawMesh(MeshPrimitives.cylinder, p.x, 0.28f, p.z, 3.6f, 0.56f, 3.6f, Color.rgb(198, 192, 182))
+                drawMesh(MeshPrimitives.cylinder, p.x, 0.52f, p.z, 3.0f, 0.25f, 3.0f, Color.rgb(64, 138, 54))
+                drawMesh(MeshPrimitives.sphereLow, p.x - 0.6f, 0.72f, p.z + 0.4f, 0.8f, 0.6f, 0.8f, Color.rgb(255, 92, 112))
+                drawMesh(MeshPrimitives.sphereLow, p.x + 0.6f, 0.72f, p.z - 0.3f, 0.85f, 0.6f, 0.85f, Color.rgb(255, 214, 48))
+            }
+            PropKind.BILLBOARD -> {
+                drawMesh(MeshPrimitives.cylinder, p.x, 3.6f, p.z, 0.42f, 7.2f, 0.42f, Color.rgb(72, 78, 88))
+                drawMesh(MeshPrimitives.cube, p.x, 7.2f, p.z, 8.6f, 3.0f, 0.4f, Color.rgb(28, 34, 46), yaw = p.yaw)
+                drawMesh(MeshPrimitives.frontFaceQuad, p.x, 7.2f, p.z + (if (abs(p.yaw) < 45f) 0.24f else -0.24f), 8.2f, 2.6f, 1f, Color.WHITE, yaw = p.yaw, textureId = textures.signDymerka, unlit = true)
+            }
         }
     }
 
     private fun drawRailwayAndTrain() {
         val z = DymerkaWorldData.RAIL_Z
-        drawMesh(MeshPrimitives.flatQuad, 0f, 0.02f, z, 280f, 1f, 7f, Color.rgb(122, 118, 112))
-        drawMesh(MeshPrimitives.cube, 0f, 0.14f, z - 1.2f, 280f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
-        drawMesh(MeshPrimitives.cube, 0f, 0.14f, z + 1.2f, 280f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
+        if (abs(z - sim.camZ) > 260f) return
+        drawMesh(MeshPrimitives.flatQuad, sim.camX, 0.02f, z, 560f, 1f, 7f, Color.rgb(122, 118, 112))
+        drawMesh(MeshPrimitives.cube, sim.camX, 0.14f, z - 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
+        drawMesh(MeshPrimitives.cube, sim.camX, 0.14f, z + 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
 
-        for (i in 0 until 3) {
+        if (abs(sim.trainX - sim.camX) > 260f) return
+        for (i in 0 until 4) {
             val cx = sim.trainX - i * 15.5f
             drawMesh(MeshPrimitives.cube, cx, 1.9f, z, 14f, 3.1f, 3.1f, Color.rgb(222, 232, 244), shaderMode = 2f, specular = 0.45f)
             drawMesh(MeshPrimitives.cube, cx, 1.55f, z, 14.08f, 0.55f, 3.16f, Color.rgb(22, 106, 198))
@@ -314,6 +390,7 @@ class DymerkaRenderer(
 
     private fun drawBuildings() {
         for (b in DymerkaWorldData.buildings) {
+            if (!isVisible(b.x, b.z, 245f, b.halfW + b.halfD + 16f)) continue
             drawBuilding(b)
         }
     }
@@ -329,6 +406,13 @@ class DymerkaRenderer(
         }
         val mode = if (wallTex != 0) 3f else 0f
 
+        if (b.kind == BuildingKind.WATER_TOWER) {
+            drawMesh(MeshPrimitives.cylinder, b.x, b.height * 0.42f, b.z, 4.2f, b.height * 0.84f, 4.2f, b.wallColor)
+            drawMesh(MeshPrimitives.cylinder, b.x, b.height * 0.88f, b.z, 7.6f, 4.8f, 7.6f, b.roofColor, shaderMode = 2f, specular = 0.5f)
+            drawMesh(MeshPrimitives.cone, b.x, b.height * 1.06f, b.z, 8.0f, 2.6f, 8.0f, Color.rgb(66, 76, 88))
+            return
+        }
+
         drawMesh(
             MeshPrimitives.cube,
             b.x, b.height * 0.5f, b.z,
@@ -342,22 +426,8 @@ class DymerkaRenderer(
         when (b.kind) {
             BuildingKind.MONUMENT -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 1.8f, b.z, 1.8f, 3.6f, 1.8f, Color.rgb(232, 226, 214))
-                drawMesh(
-                    MeshPrimitives.sphereLow,
-                    b.x, b.height + 4.3f, b.z,
-                    2.0f, 2.0f, 2.0f,
-                    Color.rgb(255, 204, 34),
-                    shaderMode = 2f,
-                    specular = 0.95f,
-                )
-                drawMesh(
-                    MeshPrimitives.frontFaceQuad,
-                    b.x, b.height * 0.58f, b.z + b.halfD + 0.08f,
-                    4.4f, 1.4f, 1f,
-                    Color.WHITE,
-                    textureId = textures.signDymerka,
-                    unlit = true,
-                )
+                drawMesh(MeshPrimitives.sphereLow, b.x, b.height + 4.3f, b.z, 2.0f, 2.0f, 2.0f, Color.rgb(255, 204, 34), shaderMode = 2f, specular = 0.95f)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height * 0.58f, b.z + b.halfD + 0.08f, 4.4f, 1.4f, 1f, Color.WHITE, textureId = textures.signDymerka, unlit = true)
             }
             BuildingKind.CHURCH -> {
                 drawMesh(MeshPrimitives.cylinder, b.x, b.height + 2.0f, b.z, 4.6f, 4.0f, 4.6f, Color.rgb(252, 250, 246))
@@ -412,6 +482,9 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.4f, b.z, w + 1.4f, 2.8f, d + 1.4f, b.roofColor)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.6f, b.z - b.halfD - 0.12f, 12f, 3.4f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signStation, unlit = true)
             }
+            BuildingKind.WAREHOUSE -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.8f, 0.8f, d + 0.8f, b.roofColor)
+            }
             else -> {
                 if (b.hasGableRoof) {
                     drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.6f, b.z, w + 0.9f, 3.2f, d + 0.9f, b.roofColor)
@@ -424,35 +497,23 @@ class DymerkaRenderer(
 
     private fun drawCentralFlags() {
         DymerkaWorldData.flagPositions.forEachIndexed { idx, (fx, fz) ->
+            if (!isVisible(fx, fz, 220f, 12f)) return@forEachIndexed
             drawMesh(MeshPrimitives.cylinder, fx, 5.2f, fz, 0.18f, 10.4f, 0.18f, Color.rgb(220, 224, 230), specular = 0.7f)
             val flutter = sin(sim.worldTime * 4f + idx) * 8f
-            drawMesh(
-                MeshPrimitives.cube,
-                fx + 1.4f, 9.4f, fz,
-                2.8f, 1.7f, 0.1f,
-                Color.WHITE,
-                yaw = flutter,
-                textureId = textures.flagUa,
-                unlit = true,
-            )
+            drawMesh(MeshPrimitives.cube, fx + 1.4f, 9.4f, fz, 2.8f, 1.7f, 0.1f, Color.WHITE, yaw = flutter, textureId = textures.flagUa, unlit = true)
         }
     }
 
     private fun drawRamps() {
         for (ramp in DymerkaWorldData.ramps) {
-            drawMesh(
-                MeshPrimitives.rampWedge,
-                ramp.x, ramp.height * 0.5f, ramp.z,
-                ramp.halfW * 2f, ramp.height, ramp.halfL * 2f,
-                Color.WHITE,
-                yaw = ramp.yaw,
-                textureId = textures.rampStripes,
-            )
+            if (!isVisible(ramp.x, ramp.z, 220f, 14f)) continue
+            drawMesh(MeshPrimitives.rampWedge, ramp.x, ramp.height * 0.5f, ramp.z, ramp.halfW * 2f, ramp.height, ramp.halfL * 2f, Color.WHITE, yaw = ramp.yaw, textureId = textures.rampStripes)
         }
     }
 
     private fun drawTrees() {
         for (t in DymerkaWorldData.trees) {
+            if (!isVisible(t.x, t.z, 220f, 14f)) continue
             val s = t.scale
             drawMesh(MeshPrimitives.cylinder, t.x, 1.8f * s, t.z, 0.55f * s, 3.6f * s, 0.55f * s, Color.rgb(106, 72, 46))
             if (t.isPine) {
@@ -468,6 +529,7 @@ class DymerkaRenderer(
         val isLit = sim.timeOfDay != TimeOfDay.DAY
         val bulbColor = if (isLit) Color.rgb(255, 224, 128) else Color.rgb(240, 240, 245)
         for (l in DymerkaWorldData.lamps) {
+            if (!isVisible(l.x, l.z, 195f, 12f)) continue
             drawMesh(MeshPrimitives.cylinder, l.x, 3.2f, l.z, 0.22f, 6.4f, 0.22f, Color.rgb(66, 72, 82))
             drawMesh(MeshPrimitives.cube, l.x, 6.4f, l.z, 0.85f, 0.28f, 0.85f, bulbColor, unlit = isLit)
             if (sim.timeOfDay == TimeOfDay.NIGHT) {
@@ -476,33 +538,25 @@ class DymerkaRenderer(
         }
     }
 
-    private fun drawGasPad() {
+    private fun drawGasPads() {
         val pulse = 0.9f + sin(sim.worldTime * 3.5f) * 0.1f
-        drawMesh(
-            MeshPrimitives.openCylinder,
-            DymerkaWorldData.GAS_PAD_X, 0.15f, DymerkaWorldData.GAS_PAD_Z,
-            DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, 0.35f, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse,
-            Color.rgb(42, 178, 255),
-            alpha = 0.45f,
-            unlit = true,
+        val pads = listOf(
+            DymerkaWorldData.GAS_PAD_X to DymerkaWorldData.GAS_PAD_Z,
+            360f to 21f,
+            -360f to -21f,
         )
+        for ((gx, gz) in pads) {
+            if (!isVisible(gx, gz, 210f, 14f)) continue
+            drawMesh(MeshPrimitives.openCylinder, gx, 0.15f, gz, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, 0.35f, DymerkaWorldData.GAS_PAD_RADIUS * 1.4f * pulse, Color.rgb(42, 178, 255), alpha = 0.45f, unlit = true)
+        }
     }
 
     private fun drawCoins() {
         val spin = sim.worldTime * 140f
         for (c in sim.snapshotCoins()) {
-            if (c.collected) continue
+            if (c.collected || !isVisible(c.x, c.z, 190f, 8f)) continue
             val bob = sin(sim.worldTime * 4f + c.id) * 0.22f
-            drawMesh(
-                MeshPrimitives.cylinder,
-                c.x, c.y + bob, c.z,
-                1.05f, 0.22f, 1.05f,
-                Color.rgb(255, 214, 38),
-                yaw = spin,
-                pitch = 90f,
-                shaderMode = 2f,
-                specular = 1.0f,
-            )
+            drawMesh(MeshPrimitives.cylinder, c.x, c.y + bob, c.z, 1.05f, 0.22f, 1.05f, Color.rgb(255, 214, 38), yaw = spin, pitch = 90f, shaderMode = 2f, specular = 1.0f)
         }
     }
 
@@ -511,23 +565,51 @@ class DymerkaRenderer(
         if (m?.currentTarget != null) {
             val t = m.currentTarget!!
             val pulse = 0.92f + sin(sim.worldTime * 5f) * 0.12f
-            drawMesh(MeshPrimitives.openCylinder, t.x, 4.5f, t.z, 6.4f * pulse, 9.0f, 6.4f * pulse, Color.rgb(255, 196, 24), alpha = 0.35f, unlit = true)
-            drawMesh(MeshPrimitives.openCylinder, t.x, 0.3f, t.z, 7.2f * pulse, 0.5f, 7.2f * pulse, Color.rgb(34, 229, 139), alpha = 0.78f, unlit = true)
+            drawMesh(MeshPrimitives.openCylinder, t.x, 8f, t.z, 6.8f * pulse, 16.0f, 6.8f * pulse, Color.rgb(255, 196, 24), alpha = 0.36f, unlit = true)
+            drawMesh(MeshPrimitives.openCylinder, t.x, 0.3f, t.z, 7.6f * pulse, 0.5f, 7.6f * pulse, Color.rgb(34, 229, 139), alpha = 0.78f, unlit = true)
         } else {
             for (ms in DymerkaWorldData.missionStarts) {
+                if (!isVisible(ms.x, ms.z, 220f, 12f)) continue
                 val pulse = 0.9f + sin(sim.worldTime * 3.5f + ms.x) * 0.1f
                 drawMesh(MeshPrimitives.openCylinder, ms.x, 2.2f, ms.z, 4.2f * pulse, 4.4f, 4.2f * pulse, Color.rgb(255, 184, 0), alpha = 0.36f, unlit = true)
             }
         }
     }
 
-    private fun drawVehicles() {
-        for (v in sim.snapshotVehicles()) {
-            drawVehicle(v)
+    private fun drawNpcs() {
+        for (n in sim.snapshotNpcs()) {
+            if (!isVisible(n.x, n.z, 150f, 10f)) continue
+            drawNpc(n)
         }
     }
 
-    private fun drawVehicle(v: VehicleState) {
+    private fun drawNpc(n: NpcPedestrian) {
+        val swing = sin(n.walkPhase) * 26f
+        drawMesh(MeshPrimitives.flatQuad, n.x, 0.06f, n.z, 0.95f, 1f, 0.95f, Color.BLACK, alpha = 0.25f, unlit = true)
+        val rad = Math.toRadians(n.yaw.toDouble()).toFloat()
+        val sinY = sin(rad); val cosY = cos(rad)
+        fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, pitch: Float = 0f) {
+            drawMesh(MeshPrimitives.cube, n.x + lx * cosY + lz * sinY, n.hopY + ly, n.z - lx * sinY + lz * cosY, sx, sy, sz, col, yaw = n.yaw, pitch = pitch)
+        }
+        loc(-0.14f, 0.42f, 0f, 0.2f, 0.68f, 0.22f, n.pantsColor, pitch = swing)
+        loc(0.14f, 0.42f, 0f, 0.2f, 0.68f, 0.22f, n.pantsColor, pitch = -swing)
+        loc(0f, 1.08f, 0f, 0.52f, 0.72f, 0.28f, n.shirtColor)
+        loc(-0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = -swing)
+        loc(0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = swing)
+        loc(0f, 1.72f, 0f, 0.44f, 0.46f, 0.42f, n.skinColor)
+        loc(0f, 1.94f, 0f, 0.48f, 0.16f, 0.46f, n.hairColor)
+    }
+
+    private fun drawVehicles() {
+        val activeVid = sim.activeHero.inVehicleId
+        val isFirstPerson = sim.cameraMode == CameraMode.FIRST_PERSON && sim.phase == GamePhase.PLAYING
+        for (v in sim.snapshotVehicles()) {
+            if (!isVisible(v.x, v.z, 220f, 14f)) continue
+            drawVehicle(v, isPlayerCockpit = isFirstPerson && v.id == activeVid)
+        }
+    }
+
+    private fun drawVehicle(v: VehicleState, isPlayerCockpit: Boolean) {
         val w = v.type.halfWidth * 2f
         val l = v.type.halfLength * 2f
         val bh = v.type.bodyHeight
@@ -536,51 +618,70 @@ class DymerkaRenderer(
         drawMesh(MeshPrimitives.flatQuad, v.x, 0.08f, v.z, w * 1.15f, 1f, l * 1.1f, Color.BLACK, yaw = v.yaw, alpha = 0.32f, unlit = true)
 
         val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
-        val sinY = sin(rad)
-        val cosY = cos(rad)
-
-        fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false, roll: Float = 0f, extraPitch: Float = 0f, mode: Float = 2f, spec: Float = 0.72f) {
+        val sinY = sin(rad); val cosY = cos(rad)
+        fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false, roll: Float = 0f, extraPitch: Float = 0f, mode: Float = 2f, spec: Float = 0.72f, alpha: Float = 1f) {
             val wx = v.x + lx * cosY + lz * sinY
             val wz = v.z - lx * sinY + lz * cosY
-            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + extraPitch, roll = roll, unlit = unlit, shaderMode = mode, specular = spec)
+            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch + extraPitch, roll = roll, unlit = unlit, shaderMode = mode, specular = spec, alpha = alpha)
         }
 
-        // Glossy clearcoat paint shader (mode = 2)
+        // Main lower body (visible as hood in 1st person!)
         drawLocal(0f, 0.42f + bh * 0.5f, 0f, w, bh, l, v.color)
+
+        if (isPlayerCockpit) {
+            // Render sleek 1st-person dashboard + turning steering wheel!
+            drawLocal(0f, 0.42f + bh + 0.06f, 0.85f, w * 0.88f, 0.22f, 0.48f, Color.rgb(30, 34, 42), mode = 0f)
+            drawLocal(0f, 0.42f + bh + 0.22f, 0.65f, 0.54f, 0.54f, 0.08f, Color.rgb(20, 22, 26), mesh = MeshPrimitives.openCylinder, roll = -v.steerAngle * 2.2f, mode = 0f)
+            return
+        }
 
         if (v.type == VehicleType.MINIBUS) {
             drawLocal(0f, 0.42f + bh + ch * 0.45f, 0f, w * 0.96f, ch, l * 0.95f, v.color)
             drawLocal(0f, 0.42f + bh + ch * 0.42f, 0f, w * 0.98f, ch * 0.45f, l * 0.88f, Color.rgb(34, 52, 76), spec = 0.95f)
             drawLocal(0f, 0.65f, 0f, w + 0.05f, 0.2f, l + 0.02f, Color.rgb(32, 92, 186))
+        } else if (v.type == VehicleType.APC) {
+            // Heavy olive-green Army APC turret + cannon barrel (6 Stars!)
+            drawLocal(0f, 0.42f + bh + 0.35f, -0.1f, w * 0.66f, ch, l * 0.42f, Color.rgb(62, 76, 48))
+            drawLocal(0f, 0.42f + bh + 0.42f, 1.55f, 0.22f, 0.22f, 2.2f, Color.rgb(42, 48, 34))
         } else if (v.type == VehicleType.SCOOTER) {
             drawLocal(0f, 0.95f, -0.25f, w * 0.72f, 0.28f, l * 0.55f, Color.rgb(42, 46, 56), mode = 0f)
             drawLocal(0f, 1.15f, 0.65f, w * 1.1f, 0.14f, 0.14f, Color.rgb(218, 224, 232))
             drawLocal(0f, 0.85f, 0.72f, 0.28f, 0.65f, 0.28f, v.color)
         } else {
-            val cabinZ = if (v.type == VehicleType.SUV) -0.15f else -0.22f
-            val cabinL = if (v.type == VehicleType.SUV) l * 0.66f else l * 0.5f
+            val cabinZ = if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) -0.15f else -0.22f
+            val cabinL = if (v.type == VehicleType.SUV || v.type == VehicleType.SWAT) l * 0.66f else l * 0.5f
             val cabinCol = if (v.type == VehicleType.POLICE) Color.rgb(248, 250, 255) else v.color
             drawLocal(0f, 0.42f + bh + ch * 0.45f, cabinZ, w * 0.84f, ch, cabinL, cabinCol)
             drawLocal(0f, 0.42f + bh + ch * 0.45f, cabinZ, w * 0.86f, ch * 0.7f, cabinL * 0.92f, Color.rgb(26, 42, 68), spec = 0.98f)
         }
 
-        if (v.type == VehicleType.POLICE) {
-            drawLocal(0f, 0.42f + bh * 0.5f, 0f, w + 0.05f, 0.24f, l * 0.92f, Color.rgb(18, 98, 212))
+        // Flashing siren lights + ground glow on Police / SWAT / APC
+        if (v.type == VehicleType.POLICE || v.type == VehicleType.SWAT || v.type == VehicleType.APC) {
+            if (v.type == VehicleType.POLICE) {
+                drawLocal(0f, 0.42f + bh * 0.5f, 0f, w + 0.05f, 0.24f, l * 0.92f, Color.rgb(18, 98, 212))
+            }
             val flash = sin(v.sirenPhase) > 0f
-            drawLocal(-0.35f, 0.42f + bh + ch + 0.1f, -0.1f, 0.48f, 0.22f, 0.36f, if (flash) Color.rgb(255, 36, 48) else Color.rgb(80, 12, 16), unlit = flash, mode = 0f)
-            drawLocal(0.35f, 0.42f + bh + ch + 0.1f, -0.1f, 0.48f, 0.22f, 0.36f, if (!flash) Color.rgb(36, 128, 255) else Color.rgb(12, 34, 80), unlit = !flash, mode = 0f)
+            drawLocal(-0.35f, 0.42f + bh + ch + 0.12f, -0.1f, 0.48f, 0.22f, 0.36f, if (flash) Color.rgb(255, 36, 48) else Color.rgb(80, 12, 16), unlit = flash, mode = 0f)
+            drawLocal(0.35f, 0.42f + bh + ch + 0.12f, -0.1f, 0.48f, 0.22f, 0.36f, if (!flash) Color.rgb(36, 128, 255) else Color.rgb(12, 34, 80), unlit = !flash, mode = 0f)
+            if (sim.wantedStars > 0 && sim.timeOfDay != TimeOfDay.DAY) {
+                drawLocal(0f, 0.09f, 0f, 7.5f, 1f, 7.5f, if (flash) Color.rgb(255, 42, 52) else Color.rgb(42, 138, 255), mesh = MeshPrimitives.flatQuad, unlit = true, mode = 0f, alpha = 0.18f)
+            }
         }
 
         if (v.type == VehicleType.SPORT) {
             drawLocal(0f, 0.42f + bh + 0.28f, -v.type.halfLength + 0.25f, w * 0.95f, 0.14f, 0.48f, Color.rgb(28, 32, 40), mode = 0f)
         }
 
+        // Headlights + night beam pools
         drawLocal(-w * 0.34f, 0.72f, v.type.halfLength + 0.02f, 0.38f, 0.22f, 0.12f, Color.rgb(255, 244, 184), unlit = true, mode = 0f)
         drawLocal(w * 0.34f, 0.72f, v.type.halfLength + 0.02f, 0.38f, 0.22f, 0.12f, Color.rgb(255, 244, 184), unlit = true, mode = 0f)
+        if (sim.timeOfDay == TimeOfDay.NIGHT) {
+            drawLocal(0f, 0.1f, v.type.halfLength + 4.8f, w * 1.6f, 1f, 9f, Color.rgb(255, 244, 188), mesh = MeshPrimitives.flatQuad, unlit = true, mode = 0f, alpha = 0.16f)
+        }
         drawLocal(-w * 0.34f, 0.72f, -v.type.halfLength - 0.02f, 0.38f, 0.2f, 0.12f, Color.rgb(255, 42, 42), unlit = true, mode = 0f)
         drawLocal(w * 0.34f, 0.72f, -v.type.halfLength - 0.02f, 0.38f, 0.2f, 0.12f, Color.rgb(255, 42, 42), unlit = true, mode = 0f)
 
-        val wheelR = if (v.type == VehicleType.SCOOTER) 0.56f else 0.74f
+        val wheelR = if (v.type == VehicleType.SCOOTER) 0.56f else if (v.type == VehicleType.APC) 0.92f else 0.74f
         val wxOff = if (v.type == VehicleType.SCOOTER) 0f else v.type.halfWidth - 0.05f
         val wzOff = v.type.halfLength * 0.65f
         val wheelPairs = if (v.type == VehicleType.SCOOTER) {
@@ -589,13 +690,15 @@ class DymerkaRenderer(
             listOf(-wxOff to wzOff, wxOff to wzOff, -wxOff to -wzOff, wxOff to -wzOff)
         }
         for ((lx, lz) in wheelPairs) {
-            drawLocal(lx, wheelR * 0.5f, lz, 0.32f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
+            drawLocal(lx, wheelR * 0.5f, lz, 0.34f, wheelR, wheelR, Color.rgb(28, 30, 36), MeshPrimitives.cylinder, roll = 90f, extraPitch = v.wheelSpin, mode = 0f, spec = 0.2f)
         }
     }
 
     private fun drawHeroes() {
+        val hideActive = sim.cameraMode == CameraMode.FIRST_PERSON && sim.phase == GamePhase.PLAYING
         for (h in sim.snapshotHeroes()) {
             if (h.inVehicleId != null) continue
+            if (hideActive && h.id == sim.activeHeroId) continue
             drawHero(h)
         }
     }
@@ -607,13 +710,9 @@ class DymerkaRenderer(
         drawMesh(MeshPrimitives.flatQuad, h.x, 0.07f, h.z, 1.15f, 1f, 1.15f, Color.BLACK, alpha = 0.32f, unlit = true)
 
         val rad = Math.toRadians(h.yaw.toDouble()).toFloat()
-        val sinY = sin(rad)
-        val cosY = cos(rad)
-
+        val sinY = sin(rad); val cosY = cos(rad)
         fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, pitch: Float = 0f, tex: Int = 0, unlit: Boolean = false) {
-            val wx = h.x + lx * cosY + lz * sinY
-            val wz = h.z - lx * sinY + lz * cosY
-            drawMesh(mesh, wx, h.y + ly, wz, sx, sy, sz, col, yaw = h.yaw, pitch = pitch, textureId = tex, unlit = unlit)
+            drawMesh(mesh, h.x + lx * cosY + lz * sinY, h.y + ly, h.z - lx * sinY + lz * cosY, sx, sy, sz, col, yaw = h.yaw, pitch = pitch, textureId = tex, unlit = unlit)
         }
 
         drawLocal(-0.18f, 0.46f, 0f, 0.24f, 0.72f, 0.26f, h.pantsColor, pitch = swing)

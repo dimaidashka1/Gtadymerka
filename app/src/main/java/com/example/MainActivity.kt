@@ -164,6 +164,10 @@ private fun DymerkaGameRoot(
                             sim.startNearbyMissionOrNext()
                             hud = sim.buildHudSnapshot()
                         },
+                        onToggleCamera = {
+                            sim.toggleCameraMode()
+                            hud = sim.buildHudSnapshot()
+                        },
                         onOpenGarage = {
                             sim.setGarageVisible(true)
                             hud = sim.buildHudSnapshot()
@@ -193,6 +197,14 @@ private fun DymerkaGameRoot(
                         },
                         onOpenGarage = {
                             sim.setGarageVisible(true)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onTriggerWanted = {
+                            sim.triggerWantedStar()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onClearWanted = {
+                            sim.clearWantedStars()
                             hud = sim.buildHudSnapshot()
                         },
                         onReturnToTitle = {

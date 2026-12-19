@@ -12,6 +12,11 @@ enum class TimeOfDay(val labelUk: String) {
     NIGHT("Ніч"),
 }
 
+enum class CameraMode(val labelUk: String) {
+    FIRST_PERSON("1-ша"),
+    THIRD_PERSON("3-тя"),
+}
+
 enum class VehicleType(
     val displayName: String,
     val maxSpeed: Float,
@@ -23,12 +28,14 @@ enum class VehicleType(
     val cabinHeight: Float,
     val price: Int,
 ) {
-    CLASSIC("Класика ВАЗ", 26f, 16f, 2.5f, 1.05f, 2.2f, 0.7f, 0.6f, 0),
-    MINIBUS("Маршрутка", 22f, 12f, 2.0f, 1.25f, 3.2f, 1.05f, 1.15f, 500),
-    SPORT("Спорткар", 36f, 24f, 2.9f, 1.1f, 2.35f, 0.58f, 0.48f, 1200),
-    SUV("Позашляховик", 28f, 17f, 2.2f, 1.22f, 2.55f, 0.85f, 0.72f, 800),
-    POLICE("Патруль", 32f, 21f, 2.7f, 1.08f, 2.3f, 0.68f, 0.58f, 0),
-    SCOOTER("Скутер", 24f, 20f, 3.3f, 0.55f, 1.25f, 0.55f, 0.35f, 300),
+    CLASSIC("Класика ВАЗ", 28f, 17f, 2.5f, 1.05f, 2.2f, 0.7f, 0.6f, 0),
+    MINIBUS("Маршрутка", 24f, 13f, 2.0f, 1.25f, 3.2f, 1.05f, 1.15f, 500),
+    SPORT("Спорткар", 40f, 26f, 2.95f, 1.1f, 2.35f, 0.58f, 0.48f, 1200),
+    SUV("Позашляховик", 30f, 18f, 2.25f, 1.22f, 2.55f, 0.85f, 0.72f, 800),
+    POLICE("Патруль", 35f, 22f, 2.75f, 1.08f, 2.3f, 0.68f, 0.58f, 0),
+    SWAT("КОРД / Спецназ", 33f, 21f, 2.35f, 1.32f, 2.8f, 1.0f, 0.95f, 0),
+    APC("БТР / Армія", 29f, 16f, 1.8f, 1.55f, 3.5f, 1.25f, 0.68f, 0),
+    SCOOTER("Скутер", 26f, 21f, 3.35f, 0.55f, 1.25f, 0.55f, 0.35f, 300),
 }
 
 enum class BuildingKind {
@@ -42,6 +49,8 @@ enum class BuildingKind {
     CAFE,
     GAS_STATION,
     STATION,
+    WAREHOUSE,
+    WATER_TOWER,
     HOUSE,
     APARTMENT,
     MONUMENT,
@@ -53,7 +62,49 @@ enum class MissionType(val titleUk: String) {
     TOUR("Тур по Димерці"),
 }
 
-data class Vec3(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f)
+enum class PropKind {
+    BENCH,
+    FENCE,
+    HAY_BALE,
+    TRAFFIC_LIGHT,
+    FLOWERBED,
+    BILLBOARD,
+}
+
+data class WorldProp(
+    val kind: PropKind,
+    val x: Float,
+    val z: Float,
+    val yaw: Float = 0f,
+    val scale: Float = 1f,
+)
+
+data class WheatField(
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfD: Float,
+)
+
+data class NpcPedestrian(
+    val id: Int,
+    var x: Float,
+    var z: Float,
+    var yaw: Float,
+    var speed: Float,
+    var walkPhase: Float,
+    val shirtColor: Int,
+    val pantsColor: Int,
+    val hairColor: Int,
+    val skinColor: Int,
+    val homeX: Float,
+    val homeZ: Float,
+    val axisX: Boolean,
+    val patrolDist: Float,
+    var dir: Float = 1f,
+    var panicTimer: Float = 0f,
+    var hopY: Float = 0f,
+)
 
 data class HeroState(
     val id: Int,
@@ -92,6 +143,7 @@ data class VehicleState(
     var grounded: Boolean = true,
     var isPlayerOwned: Boolean = false,
     var isTrafficAi: Boolean = false,
+    var isChaseSpawn: Boolean = false,
     var aiTargetIndex: Int = 0,
     var sirenPhase: Float = 0f,
     var airTime: Float = 0f,
@@ -215,6 +267,7 @@ data class RadarBlip(
 enum class BlipKind {
     VEHICLE,
     BUDDY,
+    NPC,
     POLICE,
     COIN,
     MISSION,
@@ -225,12 +278,14 @@ enum class BlipKind {
 data class GameHudState(
     val phase: GamePhase = GamePhase.TITLE,
     val timeOfDay: TimeOfDay = TimeOfDay.SUNSET,
+    val cameraMode: CameraMode = CameraMode.FIRST_PERSON,
     val activeHeroId: Int = 0,
     val hero1Name: String = "Артем",
     val hero2Name: String = "Макс",
     val cash: Int = 350,
     val score: Int = 0,
     val wantedStars: Int = 0,
+    val wantedCooldownProgress: Float = 0f,
     val speedKmh: Int = 0,
     val nitroPercent: Float = 1f,
     val inVehicle: Boolean = false,
@@ -238,6 +293,7 @@ data class GameHudState(
     val canEnterVehicle: Boolean = false,
     val nearbyVehicleName: String = "",
     val nearestLandmark: String = "Центральна площа",
+    val districtLabel: String = "Центр • 3.0 км²",
     val activeMissionTitle: String? = null,
     val activeMissionStep: String? = null,
     val activeMissionTimeLeft: Int = 0,
@@ -253,5 +309,6 @@ data class GameHudState(
     val playerX: Float = 0f,
     val playerZ: Float = 0f,
     val playerYaw: Float = 0f,
+    val camYaw: Float = 180f,
     val radarBlips: List<RadarBlip> = emptyList(),
 )

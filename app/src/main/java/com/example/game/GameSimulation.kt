@@ -14,41 +14,41 @@ class GameSimulation(private val sound: SoundEngine) {
 
     var phase: GamePhase = GamePhase.TITLE
     var timeOfDay: TimeOfDay = TimeOfDay.SUNSET
+    var cameraMode: CameraMode = CameraMode.FIRST_PERSON
 
     val heroes: List<HeroState> = listOf(
-        // Hero 1: boy in grey tee with patterned sleeves (from photo 1)
         HeroState(
-            id = 0,
-            name = "Артем",
+            id = 0, name = "Артем",
             shirtColor = Color.rgb(168, 174, 168),
             sleeveColor = Color.rgb(36, 40, 48),
             pantsColor = Color.rgb(42, 54, 78),
             shoeColor = Color.rgb(238, 240, 244),
             hairColor = Color.rgb(66, 44, 28),
-            x = -3.2f, y = 0f, z = 11.5f, yaw = 180f,
+            x = -3.2f, y = 0f, z = 14.5f, yaw = 180f,
         ),
-        // Hero 2: boy in bright red tee (from photo 2)
         HeroState(
-            id = 1,
-            name = "Макс",
+            id = 1, name = "Макс",
             shirtColor = Color.rgb(218, 42, 52),
             sleeveColor = Color.rgb(200, 32, 42),
             pantsColor = Color.rgb(36, 40, 50),
             shoeColor = Color.rgb(245, 245, 248),
             hairColor = Color.rgb(52, 36, 24),
-            x = 2.8f, y = 0f, z = 12.2f, yaw = 180f,
+            x = 2.8f, y = 0f, z = 15.2f, yaw = 180f,
         ),
     )
 
     var activeHeroId: Int = 0
     val vehicles: MutableList<VehicleState> = DymerkaWorldData.createInitialVehicles()
+    val npcs: MutableList<NpcPedestrian> = DymerkaWorldData.createInitialNpcs()
     val coins: MutableList<CoinProp> = DymerkaWorldData.createInitialCoins()
     val particles: MutableList<Particle> = mutableListOf()
 
-    var cash: Int = 350
+    var cash: Int = 500
     var score: Int = 0
     var wantedStars: Int = 0
     private var wantedCooldown: Float = 0f
+    private var wantedMaxCooldown: Float = 22f
+    private var peakWantedReached: Int = 0
     private var sirenTimer: Float = 0f
     private var bumpCooldown: Float = 0f
     private var gasCooldown: Float = 0f
@@ -66,25 +66,32 @@ class GameSimulation(private val sound: SoundEngine) {
 
     val input = ControlInput()
 
-    // Camera state
+    // Smooth camera state (yaw = 180 looks North towards -Z)
     var camX = 0f
     var camY = 12f
     var camZ = 28f
     var camLookX = 0f
     var camLookY = 2f
     var camLookZ = 0f
-    var userCamYaw = 0f
-    var userCamPitch = 17f
+    var lookYaw = 180f
+    var lookPitch = 2f
+    var thirdPersonYawOffset = 0f
+    var thirdPersonPitch = 16f
     var worldTime = 0f
 
-    // Train moving along railway line
-    var trainX = -95f
+    var trainX = -180f
 
-    private var nextVehicleId = 30
+    private var nextVehicleId = 40
     private var nextMissionIndex = 0
 
     val activeHero: HeroState get() = heroes[activeHeroId]
     val buddyHero: HeroState get() = heroes[1 - activeHeroId]
+
+    private val gasPads = listOf(
+        DymerkaWorldData.GAS_PAD_X to DymerkaWorldData.GAS_PAD_Z,
+        360f to 21f,
+        -360f to -21f,
+    )
 
     fun activeVehicle(): VehicleState? {
         val vid = activeHero.inVehicleId ?: return null
@@ -108,7 +115,25 @@ class GameSimulation(private val sound: SoundEngine) {
 
     fun startGame() = synchronized(lock) {
         phase = GamePhase.PLAYING
-        showBanner("Ласкаво просимо у Велику Димерку!", 0xFFFFB800L, 2.8f)
+        lookYaw = activeHero.yaw
+        lookPitch = 2f
+        showBanner("Велика Димерка 3.0 км² • ${cameraMode.labelUk} особа", 0xFFFFB800L, 2.8f)
+    }
+
+    fun toggleCameraMode() = synchronized(lock) {
+        cameraMode = if (cameraMode == CameraMode.FIRST_PERSON) {
+            CameraMode.THIRD_PERSON
+        } else {
+            CameraMode.FIRST_PERSON
+        }
+        thirdPersonYawOffset = 0f
+        lookYaw = activeVehicle()?.yaw ?: activeHero.yaw
+        lookPitch = if (cameraMode == CameraMode.FIRST_PERSON) 2f else 0f
+        showBanner(
+            if (cameraMode == CameraMode.FIRST_PERSON) "Камера: від 1-ї особи" else "Камера: від 3-ї особи",
+            0xFF29A8FFL,
+            1.6f,
+        )
     }
 
     fun togglePause() = synchronized(lock) {
@@ -139,11 +164,81 @@ class GameSimulation(private val sound: SoundEngine) {
         sound.enabled = !sound.enabled
     }
 
+    fun triggerWantedStar() = synchronized(lock) {
+        raiseWantedStar("Виклик погоні!")
+    }
+
+    fun clearWantedStars() = synchronized(lock) {
+        wantedStars = 0
+        peakWantedReached = 0
+        vehicles.removeAll { it.isChaseSpawn && it.id != activeHero.inVehicleId }
+        showBanner("Розшук знято!", 0xFF22E58BL, 1.8f)
+    }
+
+    private fun raiseWantedStar(reason: String) {
+        if (wantedStars < 6) {
+            wantedStars++
+            peakWantedReached = maxOf(peakWantedReached, wantedStars)
+        }
+        wantedMaxCooldown = 16f + wantedStars * 4.5f
+        wantedCooldown = wantedMaxCooldown
+        sound.playSirenChirp()
+
+        val label = when (wantedStars) {
+            1 -> "★ 1 ЗІРКА: Патруль!"
+            2 -> "★★ 2 ЗІРКИ: Погоня посилюється!"
+            3 -> "★★★ 3 ЗІРКИ: Перехват!"
+            4 -> "★★★★ 4 ЗІРКИ: КОРД / Спецназ!"
+            5 -> "★★★★★ 5 ЗІРОК: Повна тривога!"
+            else -> "★★★★★★ 6 ЗІРОК: АРМІЯ / БТР!"
+        }
+        showBanner("$label ($reason)", 0xFFFF4757L, 2.6f)
+        spawnChaseUnitForLevel(wantedStars)
+    }
+
+    private fun spawnChaseUnitForLevel(level: Int) {
+        val activeChase = vehicles.count { it.isChaseSpawn }
+        val maxChase = when {
+            level >= 6 -> 6
+            level >= 4 -> 4
+            else -> 2
+        }
+        if (activeChase >= maxChase) return
+
+        val pos = playerPosition()
+        val angle = (Math.random() * 2.0 * PI).toFloat()
+        val spawnDist = 78f + (Math.random().toFloat() * 28f)
+        val sx = (pos.first + cos(angle) * spawnDist).coerceIn(-DymerkaWorldData.WORLD_HALF + 30f, DymerkaWorldData.WORLD_HALF - 30f)
+        val sz = (pos.second + sin(angle) * spawnDist).coerceIn(-DymerkaWorldData.WORLD_HALF + 30f, DymerkaWorldData.WORLD_HALF - 30f)
+
+        val unitType = when {
+            level >= 6 -> VehicleType.APC
+            level >= 4 -> VehicleType.SWAT
+            else -> VehicleType.POLICE
+        }
+        val unitColor = when (unitType) {
+            VehicleType.APC -> Color.rgb(74, 92, 58)
+            VehicleType.SWAT -> Color.rgb(26, 30, 38)
+            else -> Color.rgb(245, 248, 255)
+        }
+        vehicles.add(
+            VehicleState(
+                id = nextVehicleId++,
+                type = unitType,
+                x = sx, y = 0f, z = sz,
+                yaw = Math.toDegrees(atan2((pos.first - sx).toDouble(), (pos.second - sz).toDouble())).toFloat(),
+                color = unitColor,
+                isChaseSpawn = true,
+            ),
+        )
+    }
+
     fun switchHero(targetId: Int? = null) = synchronized(lock) {
         val nextId = targetId ?: (1 - activeHeroId)
         if (nextId == activeHeroId) return@synchronized
         activeHeroId = nextId
-        userCamYaw = 0f
+        thirdPersonYawOffset = 0f
+        lookYaw = activeVehicle()?.yaw ?: activeHero.yaw
         sound.playSwitchHero()
         showBanner("Ви граєте за: ${activeHero.name}", 0xFF29A8FFL, 1.8f)
     }
@@ -167,13 +262,14 @@ class GameSimulation(private val sound: SoundEngine) {
                 currentVeh.x + sin(rad) * (currentVeh.type.halfLength + 1.5f) to currentVeh.z + cos(rad) * (currentVeh.type.halfLength + 1.5f),
             )
             val safeExit = candidates.firstOrNull { !collidesWorld(it.first, it.second, 0.55f) }
-                ?: (0f to 12f)
+                ?: (0f to 14f)
 
             activeHero.inVehicleId = null
             activeHero.x = safeExit.first
             activeHero.y = 0f
             activeHero.z = safeExit.second
             activeHero.yaw = currentVeh.yaw
+            lookYaw = currentVeh.yaw
             currentVeh.speed = 0f
 
             if (buddyHero.inVehicleId == currentVeh.id) {
@@ -193,11 +289,13 @@ class GameSimulation(private val sound: SoundEngine) {
 
         val nearest = findNearestVehicle(7.5f) ?: return@synchronized
         nearest.isTrafficAi = false
+        nearest.isChaseSpawn = false
         activeHero.inVehicleId = nearest.id
         activeHero.x = nearest.x
         activeHero.z = nearest.z
         activeHero.y = nearest.y
         buddyHero.inVehicleId = nearest.id
+        thirdPersonYawOffset = 0f
         resetInput()
         sound.playEnterCar()
         showBanner("Сіли в: ${nearest.type.displayName}", 0xFF22E58BL, 1.8f)
@@ -226,7 +324,7 @@ class GameSimulation(private val sound: SoundEngine) {
     }
 
     fun spawnOrBuyVehicle(type: VehicleType, color: Int) = synchronized(lock) {
-        if (type !in unlockedVehicles) {
+        if (type !in unlockedVehicles && type.price > 0) {
             if (cash < type.price) {
                 showBanner("Потрібно ${type.price} ₴!", 0xFFFF4757L, 1.8f)
                 return@synchronized
@@ -251,9 +349,9 @@ class GameSimulation(private val sound: SoundEngine) {
         val v = VehicleState(
             id = nextVehicleId++,
             type = type,
-            x = spot.first.coerceIn(-105f, 105f),
+            x = spot.first.coerceIn(-DymerkaWorldData.WORLD_HALF + 20f, DymerkaWorldData.WORLD_HALF - 20f),
             y = 0f,
-            z = spot.second.coerceIn(-105f, 105f),
+            z = spot.second.coerceIn(-DymerkaWorldData.WORLD_HALF + 20f, DymerkaWorldData.WORLD_HALF - 20f),
             yaw = yaw,
             color = color,
             isPlayerOwned = true,
@@ -271,12 +369,11 @@ class GameSimulation(private val sound: SoundEngine) {
         val v = activeVehicle() ?: return@synchronized
         v.color = color
         if (wantedStars > 0) {
-            wantedStars = 0
-            showBanner("Авто перефарбовано! Зірки знято", 0xFF22E58BL, 2.2f)
+            clearWantedStars()
         } else {
             showBanner("Новий колір авто!", 0xFF29A8FFL, 1.6f)
+            sound.playUpgrade()
         }
-        sound.playUpgrade()
     }
 
     fun buySpeedUpgrade() = synchronized(lock) {
@@ -326,13 +423,13 @@ class GameSimulation(private val sound: SoundEngine) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
 
-        // Move scenic electric train
-        trainX += dt * 11.5f
-        if (trainX > 125f) trainX = -125f
+        trainX += dt * 13f
+        if (trainX > 780f) trainX = -780f
 
         if (phase == GamePhase.TITLE) {
             updateTitleCamera()
             updateTrafficAI(dt)
+            updateNpcs(dt)
             updatePoliceAI(dt)
             updateParticles(dt)
             return@synchronized
@@ -346,11 +443,31 @@ class GameSimulation(private val sound: SoundEngine) {
         if (bumpCooldown > 0f) bumpCooldown -= dt
         if (gasCooldown > 0f) gasCooldown -= dt
 
+        // Apply intuitive camera look-drag globally (Right drag = look right, Up drag = look up)
+        if (abs(input.cameraYawDelta) > 0.001f || abs(input.cameraPitchDelta) > 0.001f) {
+            if (cameraMode == CameraMode.FIRST_PERSON) {
+                if (activeVehicle() != null) {
+                    thirdPersonYawOffset = (thirdPersonYawOffset - input.cameraYawDelta * 0.22f).coerceIn(-85f, 85f)
+                } else {
+                    lookYaw -= input.cameraYawDelta * 0.24f
+                }
+                lookPitch = (lookPitch - input.cameraPitchDelta * 0.16f).coerceIn(-42f, 52f)
+            } else {
+                thirdPersonYawOffset -= input.cameraYawDelta * 0.26f
+                thirdPersonPitch = (thirdPersonPitch + input.cameraPitchDelta * 0.16f).coerceIn(8f, 44f)
+            }
+        }
+
         if (input.hornPressed) {
             input.hornPressed = false
             sound.playHorn()
-            if (activeVehicle() != null) {
-                spawnBurst(playerPosition().first, 1.8f, playerPosition().second, Color.rgb(255, 224, 62), 6)
+            val pos = playerPosition()
+            spawnBurst(pos.first, 1.8f, pos.second, Color.rgb(255, 224, 62), 6)
+            // Nearby NPCs react to the horn!
+            for (npc in npcs) {
+                if (hypot(npc.x - pos.first, npc.z - pos.second) < 16f) {
+                    npc.panicTimer = 3.5f
+                }
             }
         }
 
@@ -371,6 +488,7 @@ class GameSimulation(private val sound: SoundEngine) {
         }
 
         updateTrafficAI(dt)
+        updateNpcs(dt)
         updatePoliceAI(dt)
         updateCoins(dt)
         updateMission(dt)
@@ -384,11 +502,11 @@ class GameSimulation(private val sound: SoundEngine) {
     }
 
     private fun updateTitleCamera() {
-        val angle = worldTime * 0.2f
-        val radius = 32f
+        val angle = worldTime * 0.18f
+        val radius = 34f
         camX = sin(angle) * radius
         camZ = cos(angle) * radius
-        camY = 12.2f + sin(worldTime * 0.45f) * 1.1f
+        camY = 12.6f + sin(worldTime * 0.45f) * 1.1f
         camLookX = 0f
         camLookY = 3.0f
         camLookZ = -2f
@@ -396,15 +514,19 @@ class GameSimulation(private val sound: SoundEngine) {
 
     private fun updateActiveHeroOnFoot(dt: Float) {
         val h = activeHero
-        val speedMult = if (input.sprint) 11.2f else 6.8f
+        val speedMult = if (input.sprint) 12.0f else 7.2f
         val mag = hypot(input.moveX, input.moveY).coerceAtMost(1f)
 
         if (mag > 0.08f) {
-            val camForwardX = camLookX - camX
-            val camForwardZ = camLookZ - camZ
-            val len = hypot(camForwardX, camForwardZ).coerceAtLeast(0.001f)
-            val fx = camForwardX / len
-            val fz = camForwardZ / len
+            // Move relative to the horizontal view direction
+            val viewYawRad = if (cameraMode == CameraMode.FIRST_PERSON) {
+                Math.toRadians(lookYaw.toDouble()).toFloat()
+            } else {
+                atan2((camLookX - camX).toDouble(), (camLookZ - camZ).toDouble()).toFloat()
+            }
+            val fx = sin(viewYawRad)
+            val fz = cos(viewYawRad)
+            // Right-hand side perpendicular vector when looking along (fx, 0, fz) with Y-up:
             val rx = -fz
             val rz = fx
 
@@ -416,16 +538,21 @@ class GameSimulation(private val sound: SoundEngine) {
             if (!collidesWorld(nextX, h.z, 0.55f)) h.x = nextX
             if (!collidesWorld(h.x, nextZ, 0.55f)) h.z = nextZ
 
-            val targetYaw = Math.toDegrees(atan2(vx.toDouble(), vz.toDouble())).toFloat()
-            h.yaw = lerpAngle(h.yaw, targetYaw, (dt * 12f).coerceAtMost(1f))
+            if (cameraMode == CameraMode.FIRST_PERSON) {
+                h.yaw = lookYaw
+            } else {
+                val targetYaw = Math.toDegrees(atan2(vx.toDouble(), vz.toDouble())).toFloat()
+                h.yaw = lerpAngle(h.yaw, targetYaw, (dt * 12f).coerceAtMost(1f))
+            }
             h.speed = speedMult * mag
             h.walkPhase += dt * (if (input.sprint) 14f else 9.5f) * mag
         } else {
             h.speed *= 0.8f
+            if (cameraMode == CameraMode.FIRST_PERSON) h.yaw = lookYaw
         }
 
         if (input.jumpPressed && h.grounded) {
-            h.vy = 8.4f
+            h.vy = 8.8f
             h.grounded = false
             sound.playJump()
         }
@@ -438,8 +565,9 @@ class GameSimulation(private val sound: SoundEngine) {
                 h.grounded = true
             }
         }
-        h.x = h.x.coerceIn(-DymerkaWorldData.WORLD_HALF + 8f, DymerkaWorldData.WORLD_HALF - 8f)
-        h.z = h.z.coerceIn(-DymerkaWorldData.WORLD_HALF + 8f, DymerkaWorldData.WORLD_HALF - 8f)
+        val lim = DymerkaWorldData.WORLD_HALF - 10f
+        h.x = h.x.coerceIn(-lim, lim)
+        h.z = h.z.coerceIn(-lim, lim)
     }
 
     private fun updateBuddyHeroOnFoot(dt: Float) {
@@ -449,7 +577,7 @@ class GameSimulation(private val sound: SoundEngine) {
         val dz = activeHero.z - b.z
         val dist = hypot(dx, dz)
         if (dist > 3.6f) {
-            val spd = if (dist > 10f) 9.8f else 6.0f
+            val spd = if (dist > 10f) 10.2f else 6.2f
             val vx = (dx / dist) * spd
             val vz = (dz / dist) * spd
             val nx = b.x + vx * dt
@@ -462,7 +590,7 @@ class GameSimulation(private val sound: SoundEngine) {
         } else {
             b.speed = 0f
         }
-        if (dist > 38f) {
+        if (dist > 40f) {
             val fx = activeHero.x - 2.4f
             val fz = activeHero.z - 2.4f
             if (!collidesWorld(fx, fz, 0.55f)) {
@@ -490,8 +618,8 @@ class GameSimulation(private val sound: SoundEngine) {
             v.nitro = (v.nitro + regen * dt).coerceAtMost(100f)
         }
 
-        val effectiveMax = if (boosting) maxSpd * 1.42f else maxSpd
-        val effectiveAccel = if (boosting) accel * 1.8f else accel
+        val effectiveMax = if (boosting) maxSpd * 1.44f else maxSpd
+        val effectiveAccel = if (boosting) accel * 1.85f else accel
 
         if (input.throttle > 0.05f) {
             v.speed += effectiveAccel * input.throttle * dt
@@ -514,7 +642,7 @@ class GameSimulation(private val sound: SoundEngine) {
 
         val steerFactor = (abs(v.speed) / 8f).coerceIn(0f, 1f) * (if (v.speed >= 0f) 1f else -1f)
         val driftTurn = if (input.handbrake) 1.42f else 1f
-        val targetSteer = -input.steer * 28f
+        val targetSteer = -input.steer * 30f
         v.steerAngle += (targetSteer - v.steerAngle) * (dt * 12f).coerceAtMost(1f)
         v.yaw += -input.steer * v.type.turnRate * 57.3f * steerFactor * driftTurn * dt
 
@@ -530,7 +658,7 @@ class GameSimulation(private val sound: SoundEngine) {
         if (!collidesWorld(nextX, v.z, colR)) v.x = nextX else { v.speed *= -0.35f; bumped = true }
         if (!collidesWorld(v.x, nextZ, colR)) v.z = nextZ else { v.speed *= -0.35f; bumped = true }
 
-        val limit = DymerkaWorldData.WORLD_HALF - 7f
+        val limit = DymerkaWorldData.WORLD_HALF - 10f
         if (v.x < -limit || v.x > limit) {
             v.x = v.x.coerceIn(-limit, limit)
             v.speed *= -0.4f
@@ -543,6 +671,17 @@ class GameSimulation(private val sound: SoundEngine) {
         if (bumped && bumpCooldown <= 0f && abs(v.speed) > 2f) {
             sound.playBump()
             bumpCooldown = 0.25f
+        }
+
+        // Speed-camera trigger when racing dangerously fast through Central Square (>118 km/h)
+        if (
+            abs(v.speed) > 31f &&
+            hypot(v.x, v.z) < 42f &&
+            wantedStars == 0 &&
+            bumpCooldown <= 0f
+        ) {
+            raiseWantedStar("Перевищення швидкості!")
+            bumpCooldown = 4f
         }
 
         var rampH = 0f
@@ -594,33 +733,83 @@ class GameSimulation(private val sound: SoundEngine) {
         if (input.handbrake && abs(v.speed) > 9f && v.grounded && v.driftSmokeTimer <= 0f) {
             spawnDriftSmoke(v)
             v.driftSmokeTimer = 0.055f
-            if (abs(input.steer) > 0.4f) {
-                score += 2
-            }
+            if (abs(input.steer) > 0.4f) score += 2
         }
 
         for (other in vehicles) {
             if (other.id == v.id) continue
-            val d = hypot(other.x - v.x, other.z - v.z)
+            val dx = other.x - v.x
+            val dz = other.z - v.z
+            if (abs(dx) > 10f || abs(dz) > 10f) continue
+            val d = hypot(dx, dz)
             val minD = other.type.halfWidth + v.type.halfWidth + 0.55f
             if (d < minD && d > 0.01f) {
                 val push = (minD - d) * 0.5f
-                val nx = (v.x - other.x) / d
-                val nz = (v.z - other.z) / d
-                val newVx = v.x + nx * push
-                val newVz = v.z + nz * push
-                if (!collidesWorld(newVx, newVz, colR)) {
-                    v.x = newVx
-                    v.z = newVz
+                val nx = -dx / d
+                val nz = -dz / d
+                if (!collidesWorld(v.x + nx * push, v.z + nz * push, colR)) {
+                    v.x += nx * push
+                    v.z += nz * push
                 }
                 other.x -= nx * push
                 other.z -= nz * push
-                if (other.type == VehicleType.POLICE && bumpCooldown <= 0f && abs(v.speed) > 6f) {
-                    wantedStars = (wantedStars + 1).coerceAtMost(5)
-                    wantedCooldown = 18f
-                    sound.playSirenChirp()
-                    showBanner("ПАТРУЛЬ! $wantedStars ★ — Їдь на АЗС!", 0xFFFF4757L, 2.3f)
-                    bumpCooldown = 1.2f
+                if (
+                    (other.type == VehicleType.POLICE || other.type == VehicleType.SWAT || other.type == VehicleType.APC) &&
+                    bumpCooldown <= 0f && abs(v.speed) > 6f
+                ) {
+                    raiseWantedStar("Зіткнення з патрулем!")
+                    bumpCooldown = 2.0f
+                }
+            }
+        }
+    }
+
+    private fun updateNpcs(dt: Float) {
+        val pos = playerPosition()
+        val driving = activeVehicle()
+        val speedAbs = abs(driving?.speed ?: 0f)
+
+        for (npc in npcs) {
+            // Only full physics for NPCs within 260m for ultra-high FPS
+            val dxP = npc.x - pos.first
+            val dzP = npc.z - pos.second
+            if (abs(dxP) > 260f || abs(dzP) > 260f) continue
+
+            val distP = hypot(dxP, dzP)
+            if (npc.panicTimer > 0f) {
+                npc.panicTimer -= dt
+                // Sprint away from player
+                val len = distP.coerceAtLeast(0.1f)
+                val sx = (dxP / len) * 6.2f
+                val sz = (dzP / len) * 6.2f
+                if (!collidesWorld(npc.x + sx * dt, npc.z, 0.4f)) npc.x += sx * dt
+                if (!collidesWorld(npc.x, npc.z + sz * dt, 0.4f)) npc.z += sz * dt
+                npc.yaw = Math.toDegrees(atan2(sx.toDouble(), sz.toDouble())).toFloat()
+                npc.walkPhase += dt * 15f
+                npc.hopY = abs(sin(npc.walkPhase)) * 0.2f
+            } else {
+                val move = npc.speed * npc.dir * dt
+                if (npc.axisX) {
+                    npc.x += move
+                    npc.yaw = if (npc.dir > 0f) 90f else -90f
+                    if (abs(npc.x - npc.homeX) > npc.patrolDist) npc.dir *= -1f
+                } else {
+                    npc.z += move
+                    npc.yaw = if (npc.dir > 0f) 0f else 180f
+                    if (abs(npc.z - npc.homeZ) > npc.patrolDist) npc.dir *= -1f
+                }
+                npc.walkPhase += dt * 6.5f
+                npc.hopY = 0f
+            }
+
+            // Friendly arcade reaction if player car bumps near an NPC -> scatter + wanted star!
+            if (driving != null && distP < 2.2f && speedAbs > 6f && npc.panicTimer <= 0.1f) {
+                npc.panicTimer = 4.5f
+                npc.hopY = 0.8f
+                spawnBurst(npc.x, 1.2f, npc.z, Color.rgb(255, 224, 92), 6)
+                if (bumpCooldown <= 0f) {
+                    raiseWantedStar("Лякаєш перехожих!")
+                    bumpCooldown = 2.8f
                 }
             }
         }
@@ -634,10 +823,10 @@ class GameSimulation(private val sound: SoundEngine) {
             val dx = tx - v.x
             val dz = tz - v.z
             val dist = hypot(dx, dz)
-            if (dist < 6f) {
+            if (dist < 10f) {
                 v.aiTargetIndex = (v.aiTargetIndex + 1) % waypoints.size
             }
-            val spd = if (v.type == VehicleType.MINIBUS) 8.5f else 10.5f
+            val spd = if (v.type == VehicleType.MINIBUS) 9.5f else 11.5f
             val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
             v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.0f).coerceAtMost(1f))
             val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
@@ -655,23 +844,29 @@ class GameSimulation(private val sound: SoundEngine) {
             wantedCooldown -= dt
             sirenTimer -= dt
             if (sirenTimer <= 0f) {
-                sirenTimer = 2.4f
+                sirenTimer = (2.6f - wantedStars * 0.25f).coerceAtLeast(1.0f)
                 sound.playSirenChirp()
             }
             if (wantedCooldown <= 0f) {
                 wantedStars = (wantedStars - 1).coerceAtLeast(0)
-                wantedCooldown = 14f
+                wantedMaxCooldown = 16f
+                wantedCooldown = wantedMaxCooldown
                 if (wantedStars == 0) {
-                    showBanner("Погоня позаду! +150 ₴", 0xFF22E58BL, 2.2f)
-                    cash += 150
-                    score += 150
+                    val reward = peakWantedReached * 180
+                    cash += reward
+                    score += reward
+                    peakWantedReached = 0
+                    vehicles.removeAll { it.isChaseSpawn && it.id != activeHero.inVehicleId }
+                    showBanner("ВТЕЧА ВДАЛАСЯ! +$reward ₴", 0xFF22E58BL, 2.8f)
+                    sound.playMissionComplete()
                 }
             }
         }
 
         for (v in vehicles) {
-            if (v.type != VehicleType.POLICE || v.id == activeHero.inVehicleId) continue
-            v.sirenPhase += dt * (if (wantedStars > 0) 9f else 3f)
+            val isEnforcer = v.type == VehicleType.POLICE || v.type == VehicleType.SWAT || v.type == VehicleType.APC
+            if (!isEnforcer || v.id == activeHero.inVehicleId) continue
+            v.sirenPhase += dt * (if (wantedStars > 0) 9f + wantedStars else 3f)
 
             val (tx, tz) = if (wantedStars > 0 && phase == GamePhase.PLAYING) {
                 pos.first to pos.second
@@ -683,22 +878,22 @@ class GameSimulation(private val sound: SoundEngine) {
             val dz = tz - v.z
             val dist = hypot(dx, dz)
 
-            if ((wantedStars == 0 || phase != GamePhase.PLAYING) && dist < 8f) {
+            if ((wantedStars == 0 || phase != GamePhase.PLAYING) && dist < 10f) {
                 v.aiTargetIndex = (v.aiTargetIndex + 1) % DymerkaWorldData.patrolWaypoints.size
             }
 
             val desiredSpeed = when {
-                wantedStars > 0 && phase == GamePhase.PLAYING && dist > 6f -> 15f + wantedStars * 2.1f
+                wantedStars > 0 && phase == GamePhase.PLAYING && dist > 6f -> 15f + wantedStars * 2.4f
                 wantedStars > 0 && phase == GamePhase.PLAYING && dist <= 6f -> 0f
-                else -> 11f
+                else -> 11.5f
             }
             val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
-            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.2f).coerceAtMost(1f))
+            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.4f).coerceAtMost(1f))
             val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
             val nx = v.x + sin(rad) * desiredSpeed * dt
             val nz = v.z + cos(rad) * desiredSpeed * dt
-            if (!collidesWorld(nx, v.z, 1.4f)) v.x = nx
-            if (!collidesWorld(v.x, nz, 1.4f)) v.z = nz
+            if (!collidesWorld(nx, v.z, 1.5f)) v.x = nx
+            if (!collidesWorld(v.x, nz, 1.5f)) v.z = nz
             v.wheelSpin += desiredSpeed * dt * 150f
         }
     }
@@ -712,7 +907,7 @@ class GameSimulation(private val sound: SoundEngine) {
                 continue
             }
             val d = hypot(coin.x - pos.first, coin.z - pos.second)
-            if (d < (if (activeVehicle() != null) 3.4f else 2.2f)) {
+            if (d < (if (activeVehicle() != null) 3.6f else 2.4f)) {
                 coin.collected = true
                 coin.respawnTimer = 28f
                 cash += 50
@@ -733,7 +928,7 @@ class GameSimulation(private val sound: SoundEngine) {
         }
         val target = m.currentTarget ?: return
         val pos = playerPosition()
-        if (hypot(target.x - pos.first, target.z - pos.second) < 7.5f) {
+        if (hypot(target.x - pos.first, target.z - pos.second) < 8.5f) {
             sound.playCoin()
             spawnBurst(target.x, 2f, target.z, Color.rgb(34, 229, 139), 14)
             m.currentIndex++
@@ -752,18 +947,21 @@ class GameSimulation(private val sound: SoundEngine) {
 
     private fun updateGasPad() {
         val v = activeVehicle() ?: return
-        val d = hypot(v.x - DymerkaWorldData.GAS_PAD_X, v.z - DymerkaWorldData.GAS_PAD_Z)
-        if (d < DymerkaWorldData.GAS_PAD_RADIUS && gasCooldown <= 0f) {
-            v.nitro = 100f
-            v.health = 100f
-            if (wantedStars > 0) {
-                wantedStars = 0
-                showBanner("АЗС: Нітро повне! Погоню скинуто", 0xFF22E58BL, 2.4f)
-            } else {
-                showBanner("АЗС: Нітро заправлено!", 0xFF29A8FFL, 1.8f)
+        for ((gx, gz) in gasPads) {
+            val d = hypot(v.x - gx, v.z - gz)
+            if (d < DymerkaWorldData.GAS_PAD_RADIUS && gasCooldown <= 0f) {
+                v.nitro = 100f
+                v.health = 100f
+                if (wantedStars > 0) {
+                    clearWantedStars()
+                    showBanner("АЗС: Нітро повне! Погоню скинуто", 0xFF22E58BL, 2.4f)
+                } else {
+                    showBanner("АЗС: Нітро заправлено!", 0xFF29A8FFL, 1.8f)
+                }
+                sound.playUpgrade()
+                gasCooldown = 6f
+                break
             }
-            sound.playUpgrade()
-            gasCooldown = 6f
         }
     }
 
@@ -785,10 +983,46 @@ class GameSimulation(private val sound: SoundEngine) {
     }
 
     private fun updateGameplayCamera(dt: Float) {
-        userCamYaw += input.cameraYawDelta * 0.25f
-        userCamPitch = (userCamPitch + input.cameraPitchDelta * 0.16f).coerceIn(8f, 40f)
-
         val veh = activeVehicle()
+
+        if (cameraMode == CameraMode.FIRST_PERSON) {
+            val pRad = Math.toRadians(lookPitch.toDouble()).toFloat()
+            if (veh != null) {
+                // Inside car cockpit looking straight over the hood
+                val vRad = Math.toRadians(veh.yaw.toDouble()).toFloat()
+                val eyeHeight = veh.y + 0.42f + veh.type.bodyHeight + veh.type.cabinHeight * 0.62f
+                camX = veh.x + sin(vRad) * 0.25f
+                camY = eyeHeight
+                camZ = veh.z + cos(vRad) * 0.25f
+
+                // Allow looking gently around cockpit + forward with vehicle yaw
+                val totalYaw = Math.toRadians((veh.yaw + thirdPersonYawOffset).toDouble()).toFloat()
+                // Smoothly recenter horizontal glance inside car when driving
+                if (abs(veh.speed) > 2f) {
+                    thirdPersonYawOffset *= (1f - dt * 2.5f).coerceAtLeast(0f)
+                }
+                val cosP = cos(pRad)
+                camLookX = camX + sin(totalYaw) * cosP * 20f
+                camLookY = camY + sin(pRad) * 20f
+                camLookZ = camZ + cos(totalYaw) * cosP * 20f
+            } else {
+                // On-foot true 1st-person eye camera with gentle walk bob
+                val bob = if (activeHero.speed > 0.6f && activeHero.grounded) {
+                    sin(activeHero.walkPhase * 2f) * 0.06f
+                } else 0f
+                camX = activeHero.x
+                camY = activeHero.y + 1.92f + bob
+                camZ = activeHero.z
+                val yRad = Math.toRadians(lookYaw.toDouble()).toFloat()
+                val cosP = cos(pRad)
+                camLookX = camX + sin(yRad) * cosP * 20f
+                camLookY = camY + sin(pRad) * 20f
+                camLookZ = camZ + cos(yRad) * cosP * 20f
+            }
+            return
+        }
+
+        // Smooth Third-Person Camera (never spins crazily on foot!)
         val targetX: Float
         val targetY: Float
         val targetZ: Float
@@ -797,45 +1031,45 @@ class GameSimulation(private val sound: SoundEngine) {
 
         if (veh != null) {
             targetX = veh.x
-            targetY = veh.y + 1.5f
+            targetY = veh.y + 1.55f
             targetZ = veh.z
-            dist = 10.2f + (abs(veh.speed) / 36f) * 3.8f
-            yawDeg = veh.yaw + 180f + userCamYaw
+            dist = 10.6f + (abs(veh.speed) / 38f) * 3.8f
+            yawDeg = veh.yaw + 180f + thirdPersonYawOffset
+            if (abs(input.cameraYawDelta) < 0.05f && abs(veh.speed) > 3f) {
+                thirdPersonYawOffset *= (1f - dt * 1.8f).coerceAtLeast(0f)
+            }
         } else {
             targetX = activeHero.x
             targetY = activeHero.y + 1.75f
             targetZ = activeHero.z
-            dist = 7.2f
-            yawDeg = activeHero.yaw + 180f + userCamYaw
-        }
-
-        if (abs(input.cameraYawDelta) < 0.1f && veh != null && abs(veh.speed) > 3f) {
-            userCamYaw *= (1f - dt * 1.4f).coerceAtLeast(0f)
+            dist = 7.4f
+            yawDeg = lookYaw + 180f + thirdPersonYawOffset
         }
 
         val yRad = Math.toRadians(yawDeg.toDouble()).toFloat()
-        val pRad = Math.toRadians(userCamPitch.toDouble()).toFloat()
+        val pRad = Math.toRadians(thirdPersonPitch.toDouble()).toFloat()
         val horiz = cos(pRad) * dist
         val desiredX = targetX + sin(yRad) * horiz
         val desiredZ = targetZ + cos(yRad) * horiz
         val desiredY = targetY + sin(pRad) * dist
 
-        val smooth = (dt * 7.5f).coerceAtMost(1f)
+        val smooth = (dt * 9.0f).coerceAtMost(1f)
         camX += (desiredX - camX) * smooth
         camY += (desiredY - camY) * smooth
         camZ += (desiredZ - camZ) * smooth
 
-        camLookX += (targetX - camLookX) * (dt * 12f).coerceAtMost(1f)
-        camLookY += (targetY - camLookY) * (dt * 12f).coerceAtMost(1f)
-        camLookZ += (targetZ - camLookZ) * (dt * 12f).coerceAtMost(1f)
+        camLookX += (targetX - camLookX) * (dt * 14f).coerceAtMost(1f)
+        camLookY += (targetY - camLookY) * (dt * 14f).coerceAtMost(1f)
+        camLookZ += (targetZ - camLookZ) * (dt * 14f).coerceAtMost(1f)
     }
 
     private fun collidesWorld(x: Float, z: Float, radius: Float): Boolean {
         for (b in DymerkaWorldData.buildings) {
             if (!b.isSolid) continue
-            if (abs(x - b.x) < b.halfW + radius && abs(z - b.z) < b.halfD + radius) {
-                return true
-            }
+            // Ultra-fast broadphase reject across 100+ buildings
+            if (abs(x - b.x) > b.halfW + radius) continue
+            if (abs(z - b.z) > b.halfD + radius) continue
+            return true
         }
         if (
             abs(x - DymerkaWorldData.LAKE_X) < DymerkaWorldData.LAKE_HALF_W + radius * 0.5f &&
@@ -860,7 +1094,7 @@ class GameSimulation(private val sound: SoundEngine) {
     }
 
     private fun spawnDriftSmoke(v: VehicleState) {
-        if (particles.size > 70) return
+        if (particles.size > 65) return
         val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
         val bx = v.x - sin(rad) * (v.type.halfLength * 0.85f)
         val bz = v.z - cos(rad) * (v.type.halfLength * 0.85f)
@@ -877,7 +1111,7 @@ class GameSimulation(private val sound: SoundEngine) {
     }
 
     private fun spawnNitroFlame(v: VehicleState) {
-        if (particles.size > 70) return
+        if (particles.size > 65) return
         val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
         val bx = v.x - sin(rad) * (v.type.halfLength + 0.2f)
         val bz = v.z - cos(rad) * (v.type.halfLength + 0.2f)
@@ -895,18 +1129,11 @@ class GameSimulation(private val sound: SoundEngine) {
 
     private fun spawnBurst(x: Float, y: Float, z: Float, color: Int, count: Int) {
         repeat(count) {
-            if (particles.size > 90) return@repeat
+            if (particles.size > 85) return@repeat
             val a = (Math.random() * 2 * PI).toFloat()
             val s = 2.5f + Math.random().toFloat() * 3.5f
             particles.add(
-                Particle(
-                    x, y, z,
-                    cos(a) * s,
-                    2.5f + Math.random().toFloat() * 3.5f,
-                    sin(a) * s,
-                    0.5f, 0.5f, 0.35f,
-                    color,
-                ),
+                Particle(x, y, z, cos(a) * s, 2.5f + Math.random().toFloat() * 3.5f, sin(a) * s, 0.5f, 0.5f, 0.35f, color),
             )
         }
     }
@@ -933,13 +1160,21 @@ class GameSimulation(private val sound: SoundEngine) {
         } else null
 
         val blips = buildList {
-            add(RadarBlip(DymerkaWorldData.GAS_PAD_X, DymerkaWorldData.GAS_PAD_Z, BlipKind.GAS, Color.rgb(42, 168, 255)))
+            for ((gx, gz) in gasPads) {
+                add(RadarBlip(gx, gz, BlipKind.GAS, Color.rgb(42, 168, 255)))
+            }
             if (buddyHero.inVehicleId == null) {
                 add(RadarBlip(buddyHero.x, buddyHero.z, BlipKind.BUDDY, Color.rgb(34, 229, 139)))
             }
+            for (npc in npcs) {
+                if (abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
+                    add(RadarBlip(npc.x, npc.z, BlipKind.NPC, Color.rgb(188, 200, 220)))
+                }
+            }
             for (veh in vehicles) {
                 if (veh.id == v?.id) continue
-                if (veh.type == VehicleType.POLICE) {
+                val isEnforcer = veh.type == VehicleType.POLICE || veh.type == VehicleType.SWAT || veh.type == VehicleType.APC
+                if (isEnforcer) {
                     add(RadarBlip(veh.x, veh.z, BlipKind.POLICE, Color.rgb(255, 71, 87)))
                 } else {
                     add(RadarBlip(veh.x, veh.z, BlipKind.VEHICLE, Color.rgb(220, 228, 240)))
@@ -960,15 +1195,19 @@ class GameSimulation(private val sound: SoundEngine) {
             }
         }
 
+        val camFwdYaw = Math.toDegrees(atan2((camLookX - camX).toDouble(), (camLookZ - camZ).toDouble())).toFloat()
+
         GameHudState(
             phase = phase,
             timeOfDay = timeOfDay,
+            cameraMode = cameraMode,
             activeHeroId = activeHeroId,
             hero1Name = heroes[0].name,
             hero2Name = heroes[1].name,
             cash = cash,
             score = score,
             wantedStars = wantedStars,
+            wantedCooldownProgress = if (wantedStars > 0) (wantedCooldown / wantedMaxCooldown).coerceIn(0f, 1f) else 0f,
             speedKmh = ((abs(v?.speed ?: 0f) * 3.8f).toInt()),
             nitroPercent = (v?.nitro ?: 100f) / 100f,
             inVehicle = v != null,
@@ -976,6 +1215,7 @@ class GameSimulation(private val sound: SoundEngine) {
             canEnterVehicle = nearestVeh != null,
             nearbyVehicleName = nearestVeh?.type?.displayName ?: "",
             nearestLandmark = landmark,
+            districtLabel = DymerkaWorldData.districtName(pos.first, pos.second),
             activeMissionTitle = activeMission?.title,
             activeMissionStep = activeMission?.let {
                 "${it.currentIndex + 1}/${it.checkpoints.size} • ${it.currentTarget?.label ?: ""}"
@@ -993,23 +1233,14 @@ class GameSimulation(private val sound: SoundEngine) {
             playerX = pos.first,
             playerZ = pos.second,
             playerYaw = v?.yaw ?: activeHero.yaw,
+            camYaw = camFwdYaw,
             radarBlips = blips,
         )
     }
 
-    fun snapshotParticles(): List<Particle> = synchronized(lock) {
-        particles.map { it.copy() }
-    }
-
-    fun snapshotVehicles(): List<VehicleState> = synchronized(lock) {
-        vehicles.map { it.copy() }
-    }
-
-    fun snapshotHeroes(): List<HeroState> = synchronized(lock) {
-        heroes.map { it.copy() }
-    }
-
-    fun snapshotCoins(): List<CoinProp> = synchronized(lock) {
-        coins.map { it.copy() }
-    }
+    fun snapshotParticles(): List<Particle> = synchronized(lock) { particles.map { it.copy() } }
+    fun snapshotVehicles(): List<VehicleState> = synchronized(lock) { vehicles.map { it.copy() } }
+    fun snapshotHeroes(): List<HeroState> = synchronized(lock) { heroes.map { it.copy() } }
+    fun snapshotNpcs(): List<NpcPedestrian> = synchronized(lock) { npcs.map { it.copy() } }
+    fun snapshotCoins(): List<CoinProp> = synchronized(lock) { coins.map { it.copy() } }
 }

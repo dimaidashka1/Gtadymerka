@@ -36,35 +36,53 @@ fun DymerkaRadar(
     modifier: Modifier = Modifier,
     size: Dp = 112.dp,
 ) {
+    val borderColor = if (hud.wantedStars > 0) ActionCrimson.copy(alpha = 0.92f) else SunsetGold.copy(alpha = 0.85f)
     val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
             .background(Color(0xD9101828))
-            .border(2.dp, SunsetGold.copy(alpha = 0.85f), shape),
+            .border(2.dp, borderColor, shape),
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-            val scale = this.size.width / 150f
+            val scale = this.size.width / 230f
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
 
             fun mapX(wx: Float): Float = cx + (wx - hud.playerX) * scale
             fun mapY(wz: Float): Float = cy + (wz - hud.playerZ) * scale
 
+            // Wheat fields tint on radar
+            for (wf in DymerkaWorldData.wheatFields) {
+                val tx = mapX(wf.x - wf.halfW)
+                val ty = mapY(wf.z - wf.halfD)
+                if (tx > this.size.width || ty > this.size.height || tx + wf.halfW * 2f * scale < 0f || ty + wf.halfD * 2f * scale < 0f) continue
+                drawRect(
+                    color = Color(0x44C89E28),
+                    topLeft = Offset(tx, ty),
+                    size = Size(wf.halfW * 2f * scale, wf.halfD * 2f * scale),
+                )
+            }
+
             // Roads
             for (r in DymerkaWorldData.roads) {
+                val tx = mapX(r.x - r.halfW)
+                val ty = mapY(r.z - r.halfD)
+                val rw = r.halfW * 2f * scale
+                val rh = r.halfD * 2f * scale
+                if (tx > this.size.width || ty > this.size.height || tx + rw < 0f || ty + rh < 0f) continue
                 if (r.isSidewalk) {
                     drawRect(
-                        color = Color(0x55C8C0B0),
-                        topLeft = Offset(mapX(r.x - r.halfW), mapY(r.z - r.halfD)),
-                        size = Size(r.halfW * 2f * scale, r.halfD * 2f * scale),
+                        color = Color(0x44C8C0B0),
+                        topLeft = Offset(tx, ty),
+                        size = Size(rw, rh),
                     )
                 } else {
                     drawRect(
-                        color = Color(0xFF475062),
-                        topLeft = Offset(mapX(r.x - r.halfW), mapY(r.z - r.halfD)),
-                        size = Size(r.halfW * 2f * scale, r.halfD * 2f * scale),
+                        color = Color(0xFF4C556A),
+                        topLeft = Offset(tx, ty),
+                        size = Size(rw, rh),
                     )
                 }
             }
@@ -90,12 +108,17 @@ fun DymerkaRadar(
                 strokeWidth = 2f,
             )
 
-            // Buildings
+            // Buildings (culled to radar rect for performance)
             for (b in DymerkaWorldData.buildings) {
+                val bx = mapX(b.x - b.halfW)
+                val by = mapY(b.z - b.halfD)
+                val bw = b.halfW * 2f * scale
+                val bh = b.halfD * 2f * scale
+                if (bx > this.size.width || by > this.size.height || bx + bw < 0f || by + bh < 0f) continue
                 drawRect(
                     color = Color(0xAA2B364B),
-                    topLeft = Offset(mapX(b.x - b.halfW), mapY(b.z - b.halfD)),
-                    size = Size(b.halfW * 2f * scale, b.halfD * 2f * scale),
+                    topLeft = Offset(bx, by),
+                    size = Size(bw, bh),
                 )
             }
 
@@ -103,23 +126,23 @@ fun DymerkaRadar(
             for (blip in hud.radarBlips) {
                 val bx = mapX(blip.x).coerceIn(5f, this.size.width - 5f)
                 val by = mapY(blip.z).coerceIn(5f, this.size.height - 5f)
-                val col = Color(blip.color)
                 when (blip.kind) {
-                    BlipKind.COIN -> drawCircle(SunsetGold, radius = 2.6f, center = Offset(bx, by))
-                    BlipKind.VEHICLE -> drawCircle(Color.White.copy(alpha = 0.78f), radius = 3f, center = Offset(bx, by))
-                    BlipKind.BUDDY -> drawCircle(RadarMint, radius = 4.6f, center = Offset(bx, by))
+                    BlipKind.NPC -> drawCircle(Color(0xFFB8C6DE), radius = 2.0f, center = Offset(bx, by))
+                    BlipKind.COIN -> drawCircle(SunsetGold, radius = 2.5f, center = Offset(bx, by))
+                    BlipKind.VEHICLE -> drawCircle(Color.White.copy(alpha = 0.78f), radius = 2.8f, center = Offset(bx, by))
+                    BlipKind.BUDDY -> drawCircle(RadarMint, radius = 4.2f, center = Offset(bx, by))
                     BlipKind.POLICE -> drawCircle(ActionCrimson, radius = 4.4f, center = Offset(bx, by))
-                    BlipKind.GAS -> drawCircle(SkyBlue, radius = 4.8f, center = Offset(bx, by))
-                    BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.4f, center = Offset(bx, by))
+                    BlipKind.GAS -> drawCircle(SkyBlue, radius = 4.4f, center = Offset(bx, by))
+                    BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {
-                        drawCircle(SunsetGold.copy(alpha = 0.45f), radius = 8.5f, center = Offset(bx, by))
-                        drawCircle(SunsetGold, radius = 5f, center = Offset(bx, by))
+                        drawCircle(SunsetGold.copy(alpha = 0.45f), radius = 8.0f, center = Offset(bx, by))
+                        drawCircle(SunsetGold, radius = 4.6f, center = Offset(bx, by))
                     }
                 }
             }
 
-            // Player directional arrow
-            rotate(degrees = 180f - hud.playerYaw, pivot = Offset(cx, cy)) {
+            // Player directional arrow rotated by actual camera forward direction
+            rotate(degrees = 180f - hud.camYaw, pivot = Offset(cx, cy)) {
                 val arrow = Path().apply {
                     moveTo(cx, cy - 8f)
                     lineTo(cx + 6f, cy + 7f)
@@ -140,6 +163,16 @@ fun DymerkaRadar(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 2.dp),
+        )
+        // Map scale badge
+        Text(
+            text = DymerkaWorldData.AREA_LABEL,
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 8.sp,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 5.dp, bottom = 2.dp),
         )
     }
 }

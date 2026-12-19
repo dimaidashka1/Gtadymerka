@@ -1,6 +1,11 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +47,9 @@ import androidx.compose.material.icons.filled.Garage
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -71,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.CameraMode
 import com.example.game.ControlInput
 import com.example.game.GameHudState
 import com.example.ui.theme.ActionCrimson
@@ -90,6 +98,7 @@ fun GameControlsOverlay(
     onSwitchHero: () -> Unit,
     onEnterExitVehicle: () -> Unit,
     onToggleMission: () -> Unit,
+    onToggleCamera: () -> Unit,
     onOpenGarage: () -> Unit,
     onCycleTime: () -> Unit,
     onToggleSound: () -> Unit,
@@ -103,19 +112,44 @@ fun GameControlsOverlay(
         input.steer = (if (rightSteerHeld) 1f else 0f) - (if (leftSteerHeld) 1f else 0f)
     }
 
+    val sirenTransition = rememberInfiniteTransition(label = "wanted_siren")
+    val sirenPulse by sirenTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 360),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "siren_pulse",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    input.cameraYawDelta -= dragAmount.x * 0.72f
+                    // Right drag (+x) -> positive cameraYawDelta -> looks RIGHT
+                    // Up drag (-y) -> negative cameraPitchDelta -> looks UP
+                    input.cameraYawDelta += dragAmount.x * 0.72f
                     input.cameraPitchDelta += dragAmount.y * 0.45f
                 }
             }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
+        // Subtle first-person crosshair dot when walking on foot
+        if (hud.cameraMode == CameraMode.FIRST_PERSON && !hud.inVehicle) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.72f))
+                    .border(1.dp, Color(0x99000000), CircleShape),
+            )
+        }
+
         // TOP ROW: Compact Radar+Cash (Left), Mission Pill (Center), Hero Switcher+Actions (Right)
         Row(
             modifier = Modifier
@@ -124,7 +158,7 @@ fun GameControlsOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            // Left: Radar + Cash + Landmark + Wanted Stars
+            // Left: Radar + Cash + Landmark/District + 6-Star Wanted Bar
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top,
@@ -139,43 +173,76 @@ fun GameControlsOverlay(
                         Text(
                             text = "${hud.cash} ₴",
                             color = RadarMint,
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                         )
                     }
                     Surface(
                         color = AsphaltCard,
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text(
-                            text = hud.nearestLandmark,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Text(
+                                text = hud.nearestLandmark,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Text(
+                                text = hud.districtLabel,
+                                color = SunsetGold.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            )
+                        }
                     }
-                    if (hud.wantedStars > 0) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ActionCrimson.copy(alpha = 0.88f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            repeat(hud.wantedStars) {
+
+                    // GTA III / V style 6-star wanted system indicator
+                    val wantedActive = hud.wantedStars > 0
+                    val borderCol = if (wantedActive) {
+                        if (sirenPulse > 0.5f) ActionCrimson else SkyBlue
+                    } else {
+                        Color.White.copy(alpha = 0.16f)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (wantedActive) Color(0xD91A101C) else Color(0x88101828))
+                            .border(1.2.dp, borderCol, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                            for (starIdx in 1..6) {
+                                val filled = starIdx <= hud.wantedStars
                                 Icon(
-                                    imageVector = Icons.Filled.Star,
-                                    contentDescription = "Зірка розшуку",
-                                    tint = SunsetGold,
-                                    modifier = Modifier.size(13.dp),
+                                    imageVector = if (filled) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = if (filled) "Зірка розшуку $starIdx" else "Неактивна зірка $starIdx",
+                                    tint = if (filled) {
+                                        if (hud.wantedStars >= 4 && sirenPulse > 0.5f) ActionCrimson else SunsetGold
+                                    } else {
+                                        Color.White.copy(alpha = 0.30f)
+                                    },
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .alpha(if (filled) 0.78f + sirenPulse * 0.22f else 1f),
                                 )
                             }
+                        }
+                        if (wantedActive) {
+                            LinearProgressIndicator(
+                                progress = { hud.wantedCooldownProgress.coerceIn(0f, 1f) },
+                                color = if (hud.wantedStars >= 6) ActionCrimson else SunsetGold,
+                                trackColor = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .width(82.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                            )
                         }
                     }
                 }
             }
 
-            // Center: Mission pill + Toast banner (keeps middle of widescreen super clean!)
+            // Center: Mission pill + Toast banner
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -246,7 +313,7 @@ fun GameControlsOverlay(
                 }
             }
 
-            // Right: Hero Switcher + Compact Icon Row
+            // Right: Hero Switcher + Camera Mode Toggle + Compact Icon Row
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -254,10 +321,32 @@ fun GameControlsOverlay(
                 HeroSwitcherPill(hud = hud, onSwitch = onSwitchHero)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(AsphaltCard),
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .testTag("camera_toggle_button")
+                            .height(48.dp)
+                            .clickable(onClick = onToggleCamera)
+                            .padding(horizontal = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Videocam,
+                            contentDescription = "Перемкнути камеру",
+                            tint = RadarMint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (hud.cameraMode == CameraMode.FIRST_PERSON) "1-ША" else "3-ТЯ",
+                            color = RadarMint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
                     IconButton(onClick = onOpenGarage, modifier = Modifier.testTag("garage_button")) {
                         Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SunsetGold)
                     }
