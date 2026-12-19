@@ -21,7 +21,7 @@ class GameSimulation(
 
     val heroes: List<HeroState> = listOf(
         HeroState(
-            id = 0, name = "Артем",
+            id = 0, name = "Діма",
             shirtColor = Color.rgb(168, 174, 168),
             sleeveColor = Color.rgb(36, 40, 48),
             pantsColor = Color.rgb(42, 54, 78),
@@ -30,7 +30,7 @@ class GameSimulation(
             x = -3.2f, y = 0f, z = 14.5f, yaw = 180f,
         ),
         HeroState(
-            id = 1, name = "Макс",
+            id = 1, name = "Артем",
             shirtColor = Color.rgb(218, 42, 52),
             sleeveColor = Color.rgb(200, 32, 42),
             pantsColor = Color.rgb(36, 40, 50),
@@ -54,6 +54,9 @@ class GameSimulation(
     val vehicles: MutableList<VehicleState> = DymerkaWorldData.createInitialVehicles()
     val npcs: MutableList<NpcPedestrian> = DymerkaWorldData.createInitialNpcs()
     val officers: MutableList<PoliceOfficer> = DymerkaWorldData.createInitialOfficers()
+    val cats: MutableList<CatEntity> = DymerkaWorldData.createInitialCats()
+    val interiorNpcs: MutableList<InteriorNpc> = mutableListOf()
+    val rangeTargets: MutableList<RangeTarget> = mutableListOf()
     val pickups: MutableList<PickupItem> = DymerkaWorldData.createInitialPickups()
     val coins: MutableList<CoinProp> = DymerkaWorldData.createInitialCoins()
     val bullets: MutableList<BulletTracer> = mutableListOf()
@@ -87,6 +90,34 @@ class GameSimulation(
     private var bankCooldown: Float = 0f
     private var nextOfficerId: Int = 100
     private var damageFlashTimer: Float = 0f
+
+    // Weapons & Shooting Range
+    @Volatile var activeWeapon: WeaponType = WeaponType.FIST
+    val ownedWeapons: MutableSet<WeaponType> = mutableSetOf(WeaponType.FIST)
+    var ammo: Int = 0
+    var weaponSkill: Int = 0
+    private var fireCooldown: Float = 0f
+    @Volatile var muzzleFlashTimer: Float = 0f
+    private var tempRangePistol: Boolean = false
+    private var tankCannonCooldown: Float = 0f
+
+    // Interiors, Shops, & Phone
+    @Volatile var currentInterior: Building? = null
+    @Volatile var interiorRoomHalfW: Float = 10f
+    @Volatile var interiorRoomHalfD: Float = 10f
+    var activeShop: ShopKind? = null
+        private set
+    @Volatile var showPhone: Boolean = false
+        private set
+    var phoneCallStatus: String? = null
+        private set
+    private var phoneClearTimer: Float = 0f
+    private var emergencyVehicleId: Int? = null
+    private var emergencyServiceActive: EmergencyService? = null
+    private var emergencyTargetX: Float = 0f
+    private var emergencyTargetZ: Float = 0f
+    private var emergencyFireSprayTimer: Float = 0f
+    private var houseTrespassReported: Boolean = false
 
     @Volatile var activeMission: ActiveMission? = null
     var showGarage: Boolean = false
@@ -154,6 +185,8 @@ class GameSimulation(
         input.wheelieHeld = false
         input.handbrake = false
         input.hornPressed = false
+        input.ascendHeld = false
+        input.descendHeld = false
         input.cameraYawDelta = 0f
         input.cameraPitchDelta = 0f
     }
@@ -164,7 +197,7 @@ class GameSimulation(
 
     fun saveGame(): Boolean = synchronized(lock) {
         val store = saveStore ?: return@synchronized false
-        val pos = playerPosition()
+        val pos = outdoorPlayerPosition()
         val ok = store.save(
             GameSaveStore.SavedData(
                 cash = cash,
@@ -178,6 +211,8 @@ class GameSimulation(
                 speedUpgradeLevel = speedUpgradeLevel,
                 nitroUpgradeLevel = nitroUpgradeLevel,
                 unlockedVehicles = unlockedVehicles.toSet(),
+                ownedWeapons = ownedWeapons.toSet(),
+                weaponSkill = weaponSkill,
             ),
         )
         if (ok) {
@@ -206,6 +241,18 @@ class GameSimulation(
         nitroUpgradeLevel = saved.nitroUpgradeLevel
         unlockedVehicles.clear()
         unlockedVehicles.addAll(saved.unlockedVehicles)
+        ownedWeapons.clear()
+        ownedWeapons.addAll(saved.ownedWeapons)
+        ownedWeapons.add(WeaponType.FIST)
+        if (activeWeapon !in ownedWeapons) activeWeapon = WeaponType.FIST
+        weaponSkill = saved.weaponSkill
+
+        currentInterior = null
+        interiorNpcs.clear()
+        rangeTargets.clear()
+        tempRangePistol = false
+        activeShop = null
+        showPhone = false
 
         for (h in heroes) {
             h.inVehicleId = null
@@ -216,8 +263,8 @@ class GameSimulation(
             h.grounded = true
             h.speed = 0f
         }
-        val safeX = if (!collidesWorld(saved.playerX, saved.playerZ, 0.55f)) saved.playerX else DymerkaWorldData.HOME_SPAWN_X
-        val safeZ = if (!collidesWorld(saved.playerX, saved.playerZ, 0.55f)) saved.playerZ else DymerkaWorldData.HOME_SPAWN_Z
+        val safeX = if (!collidesOutdoorWorld(saved.playerX, saved.playerZ, 0.55f)) saved.playerX else DymerkaWorldData.HOME_SPAWN_X
+        val safeZ = if (!collidesOutdoorWorld(saved.playerX, saved.playerZ, 0.55f)) saved.playerZ else DymerkaWorldData.HOME_SPAWN_Z
         activeHero.x = safeX
         activeHero.z = safeZ
         buddyHeroes.forEachIndexed { idx, b ->
@@ -227,6 +274,7 @@ class GameSimulation(
         lookYaw = activeHero.yaw
         lookPitch = 2f
         thirdPersonYawOffset = 0f
+        snapCompanionCatsToOwners()
         wantedStars = 0
         arrestProgress = 0f
         isBeingArrested = false
@@ -245,6 +293,13 @@ class GameSimulation(
     }
 
     fun teleportTo(x: Float, z: Float, label: String) = synchronized(lock) {
+        if (currentInterior != null) {
+            currentInterior = null
+            interiorNpcs.clear()
+            rangeTargets.clear()
+            tempRangePistol = false
+        }
+        activeShop = null
         val currentVeh = activeVehicle()
         val tx = x.coerceIn(-DymerkaWorldData.WORLD_HALF + 20f, DymerkaWorldData.WORLD_HALF - 20f)
         val tz = z.coerceIn(-DymerkaWorldData.WORLD_HALF + 20f, DymerkaWorldData.WORLD_HALF - 20f)
@@ -277,6 +332,7 @@ class GameSimulation(
             }
         }
         showMap = false
+        snapCompanionCatsToOwners()
         sound.playSwitchHero()
         showBanner("Переміщено: $label", 0xFF29A8FFL, 1.8f)
     }
@@ -327,6 +383,8 @@ class GameSimulation(
         activeHero.attachedToTrain = false
         showGarage = false
         showMap = false
+        activeShop = null
+        showPhone = false
         phase = GamePhase.TITLE
     }
 
@@ -451,7 +509,29 @@ class GameSimulation(
         thirdPersonYawOffset = 0f
         lookYaw = activeVehicle()?.yaw ?: activeHero.yaw
         sound.playSwitchHero()
-        showBanner("Ви граєте за: ${activeHero.name}", heroAccentHex(activeHeroId), 1.8f)
+        val petName = if (nextId == 0) "Мажор" else "Фелікс"
+        showBanner("Ви граєте за: ${activeHero.name} • Кіт $petName", heroAccentHex(activeHeroId), 1.9f)
+    }
+
+    fun petActiveCat() = synchronized(lock) {
+        val cat = if (activeHeroId == 0) {
+            cats.find { it.ownerHeroId == 0 }
+        } else {
+            cats.find { it.ownerHeroId == 1 }
+        }
+        sound.playMeow()
+        if (cat != null) {
+            val burstCol = if (activeHeroId == 0) Color.rgb(255, 168, 56) else Color.rgb(210, 224, 248)
+            spawnBurst(cat.x, 0.55f, cat.z, burstCol, 8)
+            cat.meowCooldown = 8f
+        }
+        score += 10
+        val label = if (activeHeroId == 0) {
+            "Мажор (рижий кіт): Мур-мяу! (+10 очок)"
+        } else {
+            "Фелікс (чорний кіт): Мур-мяу! (+10 очок)"
+        }
+        showBanner(label, if (activeHeroId == 0) 0xFFFF9F43L else 0xFFD0D8E8L, 2.0f)
     }
 
     fun renameHero(heroId: Int, newName: String) = synchronized(lock) {
@@ -462,6 +542,7 @@ class GameSimulation(
     }
 
     fun toggleEnterExitVehicle() = synchronized(lock) {
+        if (currentInterior != null) return@synchronized
         val currentVeh = activeVehicle()
         if (currentVeh != null) {
             val rad = Math.toRadians(currentVeh.yaw.toDouble()).toFloat()
@@ -472,12 +553,15 @@ class GameSimulation(
                 currentVeh.x - sin(rad) * (currentVeh.type.halfLength + 1.5f) to currentVeh.z - cos(rad) * (currentVeh.type.halfLength + 1.5f),
                 currentVeh.x + sin(rad) * (currentVeh.type.halfLength + 1.5f) to currentVeh.z + cos(rad) * (currentVeh.type.halfLength + 1.5f),
             )
-            val safeExit = candidates.firstOrNull { !collidesWorld(it.first, it.second, 0.55f) }
-                ?: (0f to 14f)
+            val safeExit = candidates.firstOrNull { !collidesOutdoorWorld(it.first, it.second, 0.55f) }
+                ?: (currentVeh.x to currentVeh.z)
 
+            val dropY = currentVeh.y.coerceAtLeast(0f)
             activeHero.inVehicleId = null
             activeHero.x = safeExit.first
-            activeHero.y = 0f
+            activeHero.y = dropY
+            activeHero.vy = 0f
+            activeHero.grounded = dropY <= 0.1f
             activeHero.z = safeExit.second
             activeHero.yaw = currentVeh.yaw
             lookYaw = currentVeh.yaw
@@ -487,7 +571,7 @@ class GameSimulation(
                 if (buddy.inVehicleId == currentVeh.id) {
                     buddy.inVehicleId = null
                     val buddySpot = candidates.firstOrNull {
-                        !collidesWorld(it.first, it.second, 0.55f) &&
+                        !collidesOutdoorWorld(it.first, it.second, 0.55f) &&
                             hypot(it.first - safeExit.first, it.second - safeExit.second) > (1.2f + idx * 0.9f)
                     } ?: (safeExit.first + (if (idx == 0) 1.7f else -1.7f) to safeExit.second + 1.0f)
                     buddy.x = buddySpot.first
@@ -657,8 +741,8 @@ class GameSimulation(
     }
 
     private fun speakerAccentHex(speaker: String): Long = when (speaker) {
-        heroes[0].name, "Артем" -> 0xFFFFB800L
-        heroes[1].name, "Макс" -> 0xFFFF5E6CL
+        heroes[0].name, "Діма" -> 0xFFFFB800L
+        heroes[1].name, "Артем" -> 0xFFFF5E6CL
         heroes[2].name, "Каріна" -> 0xFFFF7EB6L
         else -> 0xFF29A8FFL
     }
@@ -671,6 +755,391 @@ class GameSimulation(
         subtitleTimer = duration
     }
 
+    // --- Weapons, Interiors, Shops, & Phone Controls ---
+
+    fun cycleWeapon() = synchronized(lock) {
+        if (activeVehicle() != null) return@synchronized
+        val available = WeaponType.entries.filter {
+            it in ownedWeapons || (currentInterior?.kind == BuildingKind.WEAPON_SHOP && it == WeaponType.PISTOL)
+        }
+        if (available.size <= 1) {
+            showBanner("Купуй зброю у Магазині зброї (на заході)", 0xFF29A8FFL, 2.0f)
+            return@synchronized
+        }
+        val idx = available.indexOf(activeWeapon)
+        activeWeapon = available[(idx + 1) % available.size]
+        sound.playRadioClick()
+        showBanner("Зброя: ${activeWeapon.titleUk}", 0xFFFFB800L, 1.5f)
+    }
+
+    fun setPhoneVisible(visible: Boolean) = synchronized(lock) {
+        showPhone = visible
+        if (visible) {
+            sound.playPhoneBeep(920f)
+            resetInput()
+        }
+    }
+
+    fun dialEmergency(dialedNumber: String, service: EmergencyService) = synchronized(lock) {
+        sound.playPhoneDial()
+        val outPos = outdoorPlayerPosition()
+        val angle = (Math.random() * 2.0 * PI).toFloat()
+        val spawnDist = 52f
+        val sx = (outPos.first + cos(angle) * spawnDist).coerceIn(-DymerkaWorldData.WORLD_HALF + 25f, DymerkaWorldData.WORLD_HALF - 25f)
+        val sz = (outPos.second + sin(angle) * spawnDist).coerceIn(-DymerkaWorldData.WORLD_HALF + 25f, DymerkaWorldData.WORLD_HALF - 25f)
+        val yaw = Math.toDegrees(atan2((outPos.first - sx).toDouble(), (outPos.second - sz).toDouble())).toFloat()
+
+        // Remove older emergency service vehicle if still pending
+        emergencyVehicleId?.let { oldId ->
+            vehicles.removeAll { it.id == oldId && it.id != activeHero.inVehicleId }
+        }
+
+        val vType = when (service) {
+            EmergencyService.POLICE -> VehicleType.POLICE
+            EmergencyService.FIRE -> VehicleType.FIRE_TRUCK
+            EmergencyService.AMBULANCE -> VehicleType.AMBULANCE
+        }
+        val vColor = when (service) {
+            EmergencyService.POLICE -> Color.rgb(245, 248, 255)
+            EmergencyService.FIRE -> Color.rgb(218, 36, 36)
+            EmergencyService.AMBULANCE -> Color.rgb(248, 250, 252)
+        }
+        val veh = VehicleState(
+            id = nextVehicleId++,
+            type = vType,
+            x = sx, y = 0f, z = sz,
+            yaw = yaw,
+            color = vColor,
+            isChaseSpawn = service == EmergencyService.POLICE,
+        )
+        vehicles.add(veh)
+        emergencyVehicleId = veh.id
+        emergencyServiceActive = service
+        emergencyTargetX = outPos.first
+        emergencyTargetZ = outPos.second
+        emergencyFireSprayTimer = 0f
+
+        val msg = when (service) {
+            EmergencyService.POLICE -> "Дзвінок $dialedNumber → Поліція 102 виїхала!"
+            EmergencyService.FIRE -> "Дзвінок $dialedNumber → Пожежна ДСНС 101 мчить!"
+            EmergencyService.AMBULANCE -> "Дзвінок $dialedNumber → Швидка 103 вже в дорозі!"
+        }
+        phoneCallStatus = msg
+        phoneClearTimer = 6.0f
+        sound.playSirenChirp()
+        showBanner(msg, 0xFF29A8FFL, 2.6f)
+    }
+
+    fun openShop(kindOverride: ShopKind? = null) = synchronized(lock) {
+        val kind = kindOverride
+            ?: currentInterior?.let { DymerkaWorldData.shopKindForBuilding(it.kind) }
+            ?: return@synchronized
+        activeShop = kind
+        resetInput()
+        sound.playDoorOpen()
+    }
+
+    fun closeShop() = synchronized(lock) {
+        activeShop = null
+    }
+
+    fun buySenseiOutfit(heroId: Int, outfitName: String, shirt: Int, sleeve: Int, pants: Int, shoe: Int, price: Int) = synchronized(lock) {
+        val hero = heroes.getOrNull(heroId) ?: return@synchronized
+        if (cash < price) {
+            showBanner("Потрібно $price ₴!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+        cash -= price
+        hero.shirtColor = shirt
+        hero.sleeveColor = sleeve
+        hero.pantsColor = pants
+        hero.shoeColor = shoe
+        score += 20
+        sound.playCashRegister()
+        showBanner("Sensei: ${hero.name} вдягнув «$outfitName»!", 0xFF22E58BL, 2.2f)
+    }
+
+    fun buyShopWeapon(weapon: WeaponType) = synchronized(lock) {
+        if (weapon in ownedWeapons) {
+            activeWeapon = weapon
+            sound.playRadioClick()
+            showBanner("Обрано: ${weapon.titleUk}", 0xFFFFB800L, 1.8f)
+            return@synchronized
+        }
+        if (cash < weapon.price) {
+            showBanner("Потрібно ${weapon.price} ₴!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+        cash -= weapon.price
+        ownedWeapons.add(weapon)
+        activeWeapon = weapon
+        ammo += when (weapon) {
+            WeaponType.PISTOL -> 36
+            WeaponType.SHOTGUN -> 16
+            WeaponType.RIFLE -> 60
+            WeaponType.FIST -> 0
+        }
+        score += 40
+        sound.playCashRegister()
+        showBanner("Куплено: ${weapon.titleUk} (+набої)!", 0xFF22E58BL, 2.2f)
+    }
+
+    fun buyAmmoPack(amount: Int, price: Int) = synchronized(lock) {
+        if (cash < price) {
+            showBanner("Потрібно $price ₴!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+        cash -= price
+        ammo += amount
+        sound.playCashRegister()
+        showBanner("Куплено +$amount набоїв!", 0xFF29A8FFL, 1.8f)
+    }
+
+    fun startRangeTraining() = synchronized(lock) {
+        activeShop = null
+        if (activeWeapon == WeaponType.FIST) {
+            activeWeapon = WeaponType.PISTOL
+            tempRangePistol = WeaponType.PISTOL !in ownedWeapons
+        }
+        sound.playUpgrade()
+        showBanner("Тир: Цілься в мішені та тисни ВОГОНЬ! (+25 ₴)", 0xFFFFB800L, 2.6f)
+    }
+
+    fun buyKopieykaItem(title: String, healAmount: Int, price: Int) = synchronized(lock) {
+        if (cash < price) {
+            showBanner("Потрібно $price ₴!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+        cash -= price
+        health = (health + healAmount).coerceAtMost(100f)
+        score += 15
+        sound.playCashRegister()
+        showBanner("Копієчка: $title! +$healAmount HP", 0xFF22E58BL, 1.8f)
+    }
+
+    fun buyAvroraItem(title: String, armorAdd: Int, healAdd: Int, price: Int) = synchronized(lock) {
+        if (cash < price) {
+            showBanner("Потрібно $price ₴!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+        cash -= price
+        if (armorAdd > 0) armor = (armor + armorAdd).coerceAtMost(100f)
+        if (healAdd > 0) health = (health + healAdd).coerceAtMost(100f)
+        score += 20
+        sound.playCashRegister()
+        showBanner("Аврора: $title куплено!", 0xFF29A8FFL, 1.8f)
+    }
+
+    fun enterNearbyBuilding() = synchronized(lock) {
+        if (currentInterior != null || activeVehicle() != null || activeHero.attachedToTrain) return@synchronized
+        val near = findNearbyBuilding() ?: return@synchronized
+        if (!DymerkaWorldData.isBuildingEnterable(near.kind)) {
+            showBanner("${near.label}: Вхід зачинено!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+
+        currentInterior = near
+        houseTrespassReported = false
+        interiorNpcs.clear()
+        rangeTargets.clear()
+        bullets.clear()
+
+        when (near.kind) {
+            BuildingKind.SCHOOL -> {
+                interiorRoomHalfW = 14f
+                interiorRoomHalfD = 12f
+                populateSchoolInterior()
+            }
+            BuildingKind.WEAPON_SHOP -> {
+                interiorRoomHalfW = 10f
+                interiorRoomHalfD = 14f
+                populateWeaponRangeInterior()
+            }
+            BuildingKind.HOUSE -> {
+                interiorRoomHalfW = 7.2f
+                interiorRoomHalfD = 6.6f
+                populateStrangerHouseInterior()
+            }
+            BuildingKind.HOME -> {
+                interiorRoomHalfW = 8.5f
+                interiorRoomHalfD = 8.0f
+                health = 100f
+                showBanner("Дім героїв: Здоров'я 100%! Затишно і безпечно", 0xFF22E58BL, 2.4f)
+            }
+            else -> {
+                interiorRoomHalfW = 9.5f
+                interiorRoomHalfD = 9.0f
+                populateShopInterior(near)
+            }
+        }
+
+        activeHero.x = 0f
+        activeHero.y = 0f
+        activeHero.z = interiorRoomHalfD - 2.0f
+        activeHero.yaw = 180f
+        lookYaw = 180f
+        lookPitch = 1f
+        buddyHeroes.forEachIndexed { idx, b ->
+            b.x = if (idx == 0) -1.8f else 1.8f
+            b.y = 0f
+            b.z = interiorRoomHalfD - 1.7f
+            b.yaw = 180f
+        }
+        snapCompanionCatsToOwners()
+        sound.playDoorOpen()
+        if (near.kind == BuildingKind.SCHOOL) {
+            showBanner("Димерський Ліцей • Школярі бігають по коридору!", 0xFFFFB800L, 2.6f)
+        } else if (near.kind == BuildingKind.HOUSE) {
+            houseTrespassReported = true
+            sound.playAlarm()
+            showSubtitle(
+                speaker = "Господар дому",
+                to = activeHero.name,
+                text = "Гей! Ти чого вломився в чужий дім?! Викликаю поліцію 102!",
+                accentHex = 0xFFFF4757L,
+                duration = 4.6f,
+            )
+            raiseWantedStar("Вторгнення в чужий дім!")
+        } else if (near.kind == BuildingKind.WEAPON_SHOP) {
+            if (activeWeapon == WeaponType.FIST) {
+                activeWeapon = WeaponType.PISTOL
+                tempRangePistol = WeaponType.PISTOL !in ownedWeapons
+            }
+            showBanner("Магазин зброї і Тир • Стріляй по мішенях або відкрий МАГАЗИН!", 0xFFFFB800L, 2.8f)
+        } else if (DymerkaWorldData.shopKindForBuilding(near.kind) != null) {
+            showBanner("${near.label} • Натисни МАГАЗИН щоб зробити покупки!", 0xFF22E58BL, 2.4f)
+        } else if (near.kind != BuildingKind.HOME) {
+            showBanner("Всередині: ${near.label}", 0xFF29A8FFL, 2.0f)
+        }
+    }
+
+    fun exitInterior() = synchronized(lock) {
+        val b = currentInterior ?: return@synchronized
+        val door = DymerkaWorldData.doorPosition(b)
+        currentInterior = null
+        interiorNpcs.clear()
+        rangeTargets.clear()
+        activeShop = null
+        bullets.clear()
+        if (tempRangePistol) {
+            tempRangePistol = false
+            if (activeWeapon !in ownedWeapons) activeWeapon = WeaponType.FIST
+        }
+        val safeX = if (!collidesOutdoorWorld(door.first, door.second, 0.55f)) door.first else door.first + 2f
+        val safeZ = if (!collidesOutdoorWorld(door.first, door.second, 0.55f)) door.second else door.second + 2f
+        activeHero.x = safeX
+        activeHero.y = 0f
+        activeHero.z = safeZ
+        activeHero.yaw = if (door.second > b.z) 0f else 180f
+        lookYaw = activeHero.yaw
+        buddyHeroes.forEachIndexed { idx, buddy ->
+            buddy.x = safeX + (if (idx == 0) -1.8f else 1.8f)
+            buddy.y = 0f
+            buddy.z = safeZ + 0.8f
+        }
+        snapCompanionCatsToOwners()
+        sound.playDoorOpen()
+        showBanner("Вийшли з: ${b.label}", 0xFF29A8FFL, 1.5f)
+    }
+
+    private fun populateSchoolInterior() {
+        val shirtColors = listOf(
+            Color.rgb(245, 206, 48), Color.rgb(52, 168, 235),
+            Color.rgb(242, 92, 128), Color.rgb(66, 204, 122), Color.rgb(174, 118, 242),
+        )
+        for (i in 0 until 5) {
+            val sx = -9f + i * 4.5f
+            val sz = -5.5f + (i % 3) * 3.5f
+            interiorNpcs.add(
+                InteriorNpc(
+                    id = i + 1,
+                    role = InteriorNpcRole.STUDENT,
+                    x = sx, z = sz, yaw = if (i % 2 == 0) 90f else -90f,
+                    speed = 4.6f + (i % 3) * 0.65f,
+                    walkPhase = i * 0.9f,
+                    shirtColor = shirtColors[i % shirtColors.size],
+                    pantsColor = Color.rgb(42, 54, 78),
+                    hairColor = Color.rgb(62, 42, 26),
+                    skinColor = Color.rgb(236, 198, 170),
+                    homeX = sx, homeZ = sz,
+                    patrolDist = 4.5f + (i % 2) * 3.0f,
+                    dir = if (i % 2 == 0) 1f else -1f,
+                    axisX = i % 2 == 0,
+                    scale = 0.82f,
+                ),
+            )
+        }
+        // Two strict Teachers!
+        interiorNpcs.add(
+            InteriorNpc(
+                id = 10, role = InteriorNpcRole.TEACHER,
+                x = -5f, z = -2f, yaw = 90f, speed = 1.9f, walkPhase = 0f,
+                shirtColor = Color.rgb(112, 52, 86), pantsColor = Color.rgb(34, 36, 46),
+                hairColor = Color.rgb(92, 58, 38), skinColor = Color.rgb(238, 200, 172),
+                homeX = 0f, homeZ = -2f, patrolDist = 7.5f, axisX = true, scale = 1.04f,
+            ),
+        )
+        interiorNpcs.add(
+            InteriorNpc(
+                id = 11, role = InteriorNpcRole.TEACHER,
+                x = 6f, z = 4f, yaw = 180f, speed = 1.8f, walkPhase = 1.2f,
+                shirtColor = Color.rgb(42, 68, 108), pantsColor = Color.rgb(32, 34, 42),
+                hairColor = Color.rgb(162, 162, 168), skinColor = Color.rgb(236, 198, 172),
+                homeX = 6f, homeZ = 2f, patrolDist = 4.5f, axisX = false, scale = 1.04f,
+            ),
+        )
+    }
+
+    private fun populateWeaponRangeInterior() {
+        interiorNpcs.add(
+            InteriorNpc(
+                id = 20, role = InteriorNpcRole.CLERK,
+                x = -6.2f, z = 3.5f, yaw = 90f, speed = 0.6f, walkPhase = 0f,
+                shirtColor = Color.rgb(54, 62, 48), pantsColor = Color.rgb(32, 34, 38),
+                hairColor = Color.rgb(42, 34, 28), skinColor = Color.rgb(232, 194, 166),
+                homeX = -6.2f, homeZ = 3.5f, patrolDist = 1.6f, axisX = false,
+            ),
+        )
+        // Moving shooting range targets downrange!
+        rangeTargets.add(RangeTarget(1, -4.5f, 1.5f, -7.5f, baseX = -4.5f, moveSpeed = 2.6f, moveRange = 2.8f, phase = 0f))
+        rangeTargets.add(RangeTarget(2, 3.5f, 1.6f, -9.5f, baseX = 3.5f, moveSpeed = 3.4f, moveRange = 3.5f, phase = 1.5f))
+        rangeTargets.add(RangeTarget(3, 0.0f, 1.8f, -11.5f, baseX = 0.0f, moveSpeed = 4.2f, moveRange = 5.5f, phase = 3.1f))
+        rangeTargets.add(RangeTarget(4, -2.0f, 1.4f, -6.2f, baseX = -2.0f, moveSpeed = 1.9f, moveRange = 2.2f, phase = 0.8f))
+    }
+
+    private fun populateStrangerHouseInterior() {
+        interiorNpcs.add(
+            InteriorNpc(
+                id = 30, role = InteriorNpcRole.HOMEOWNER,
+                x = -1.5f, z = -1.5f, yaw = 0f, speed = 2.4f, walkPhase = 0f,
+                shirtColor = Color.rgb(188, 92, 54), pantsColor = Color.rgb(48, 56, 72),
+                hairColor = Color.rgb(72, 48, 32), skinColor = Color.rgb(236, 198, 170),
+                homeX = 0f, homeZ = -1.5f, patrolDist = 3.5f, axisX = true,
+            ),
+        )
+    }
+
+    private fun populateShopInterior(b: Building) {
+        val clerkShirt = when (b.kind) {
+            BuildingKind.SENSEI -> Color.rgb(28, 30, 38)
+            BuildingKind.KOPIEYKA -> Color.rgb(218, 42, 46)
+            BuildingKind.AVRORA -> Color.rgb(255, 204, 24)
+            BuildingKind.FORA -> Color.rgb(34, 152, 82)
+            BuildingKind.POLICE_STATION -> Color.rgb(24, 58, 134)
+            BuildingKind.HOSPITAL, BuildingKind.PHARMACY -> Color.rgb(246, 248, 252)
+            else -> Color.rgb(62, 108, 178)
+        }
+        interiorNpcs.add(
+            InteriorNpc(
+                id = 40, role = InteriorNpcRole.CLERK,
+                x = 0f, z = -4.8f, yaw = 0f, speed = 0.8f, walkPhase = 0f,
+                shirtColor = clerkShirt, pantsColor = Color.rgb(34, 38, 48),
+                hairColor = Color.rgb(52, 36, 24), skinColor = Color.rgb(236, 198, 170),
+                homeX = 0f, homeZ = -4.8f, patrolDist = 2.5f, axisX = true,
+            ),
+        )
+    }
+
     fun step(rawDt: Float) = synchronized(lock) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
@@ -678,14 +1147,14 @@ class GameSimulation(
         // Sync Ukrainian car radio playback state cleanly
         radio.enabled = sound.enabled
         radio.inVehicle = activeVehicle() != null && phase == GamePhase.PLAYING && endState == EndState.NONE
-        radio.paused = phase != GamePhase.PLAYING || showGarage || showMap
+        radio.paused = phase != GamePhase.PLAYING || showGarage || showMap || activeShop != null
 
         // Frequent commuter train looping smoothly around Velyka Dymerka
         val nearStation = trainX > -70f && trainX < 34f
         val trainSpeed = if (nearStation) 8.2f else 17.5f
         val prevTrainX = trainX
         trainX += dt * trainSpeed
-        if (prevTrainX < -72f && trainX >= -72f && phase == GamePhase.PLAYING) {
+        if (prevTrainX < -72f && trainX >= -72f && phase == GamePhase.PLAYING && currentInterior == null) {
             sound.playHorn()
         }
         if (trainX > DymerkaWorldData.TRAIN_LOOP_MAX_X) {
@@ -699,13 +1168,14 @@ class GameSimulation(
             updateTitleCamera()
             updateTrafficAI(dt)
             updateNpcs(dt)
+            updateCats(dt)
             updateOfficers(dt)
             updatePoliceAI(dt)
             updateBullets(dt)
             updateParticles(dt)
             return@synchronized
         }
-        if (phase == GamePhase.PAUSED || showGarage || showMap) return@synchronized
+        if (phase == GamePhase.PAUSED || showGarage || showMap || activeShop != null) return@synchronized
 
         // Wasted / Busted cinematic respawn countdown
         if (endState != EndState.NONE) {
@@ -748,6 +1218,13 @@ class GameSimulation(
                 )
             }
         }
+        if (phoneClearTimer > 0f) {
+            phoneClearTimer -= dt
+            if (phoneClearTimer <= 0f) phoneCallStatus = null
+        }
+        if (fireCooldown > 0f) fireCooldown = (fireCooldown - dt).coerceAtLeast(0f)
+        if (muzzleFlashTimer > 0f) muzzleFlashTimer = (muzzleFlashTimer - dt).coerceAtLeast(0f)
+        if (tankCannonCooldown > 0f) tankCannonCooldown = (tankCannonCooldown - dt).coerceAtLeast(0f)
         if (bumpCooldown > 0f) bumpCooldown -= dt
         if (gasCooldown > 0f) gasCooldown -= dt
         if (lastPunchHitTimer > 0f) lastPunchHitTimer -= dt
@@ -772,13 +1249,17 @@ class GameSimulation(
 
         if (input.hornPressed) {
             input.hornPressed = false
-            sound.playHorn()
-            val pos = playerPosition()
-            spawnBurst(pos.first, 1.8f, pos.second, Color.rgb(255, 224, 62), 6)
-            // Nearby NPCs react to the horn!
-            for (npc in npcs) {
-                if (npc.knockdownTimer <= 0f && hypot(npc.x - pos.first, npc.z - pos.second) < 16f) {
-                    npc.panicTimer = 3.5f
+            val veh = activeVehicle()
+            if (veh != null && veh.type == VehicleType.TANK) {
+                fireTankCannon(veh)
+            } else {
+                sound.playHorn()
+                val pos = playerPosition()
+                spawnBurst(pos.first, 1.8f, pos.second, Color.rgb(255, 224, 62), 6)
+                for (npc in npcs) {
+                    if (npc.knockdownTimer <= 0f && hypot(npc.x - pos.first, npc.z - pos.second) < 16f) {
+                        npc.panicTimer = 3.5f
+                    }
                 }
             }
         }
@@ -797,11 +1278,11 @@ class GameSimulation(
                 buddy.yaw = currentVeh.yaw
             }
         } else {
-            if (input.trainGrabPressed) {
+            if (input.trainGrabPressed && currentInterior == null) {
                 input.trainGrabPressed = false
                 toggleTrainGrab()
             }
-            if (activeHero.attachedToTrain) {
+            if (activeHero.attachedToTrain && currentInterior == null) {
                 updateTrainSurfing(dt)
             } else {
                 updateActiveHeroOnFoot(dt)
@@ -809,22 +1290,29 @@ class GameSimulation(
             updateBuddyHeroesOnFoot(dt)
         }
 
-        if (input.robPressed) {
+        if (input.robPressed && currentInterior == null) {
             input.robPressed = false
             triggerBankRobbery()
         }
 
-        cachedPoliceCanSee = canPoliceSeePlayer()
-        updateTrafficAI(dt)
-        updateNpcs(dt)
-        updateOfficers(dt)
-        updatePoliceAI(dt)
+        cachedPoliceCanSee = if (currentInterior != null) false else canPoliceSeePlayer()
+        if (currentInterior != null) {
+            updateInteriorEntities(dt)
+            updateCats(dt)
+        } else {
+            updateTrafficAI(dt)
+            updateNpcs(dt)
+            updateCats(dt)
+            updateOfficers(dt)
+            updatePoliceAI(dt)
+            updateEmergencyVehicle(dt)
+            updatePickups(dt)
+            updateBankRobbery(dt)
+            updateCoins(dt)
+            updateMission(dt)
+            updateGasPad()
+        }
         updateBullets(dt)
-        updatePickups(dt)
-        updateBankRobbery(dt)
-        updateCoins(dt)
-        updateMission(dt)
-        updateGasPad()
         updateParticles(dt)
         updateGameplayCamera(dt)
 
@@ -888,8 +1376,8 @@ class GameSimulation(
             if (cameraMode == CameraMode.FIRST_PERSON) h.yaw = lookYaw
         }
 
-        if (input.punchPressed && activeHero.punchTimer <= 0.08f) {
-            performPunch()
+        if (input.punchPressed) {
+            performActionAttack()
         }
 
         if (input.jumpPressed && h.grounded) {
@@ -906,9 +1394,75 @@ class GameSimulation(
                 h.grounded = true
             }
         }
-        val lim = DymerkaWorldData.WORLD_HALF - 10f
+        val lim = if (currentInterior != null) interiorRoomHalfW else DymerkaWorldData.WORLD_HALF - 10f
+        val limZ = if (currentInterior != null) interiorRoomHalfD else DymerkaWorldData.WORLD_HALF - 10f
         h.x = h.x.coerceIn(-lim, lim)
-        h.z = h.z.coerceIn(-lim, lim)
+        h.z = h.z.coerceIn(-limZ, limZ)
+    }
+
+    private fun performActionAttack() {
+        val weapon = activeWeapon
+        if (weapon == WeaponType.FIST) {
+            if (activeHero.punchTimer <= 0.08f) {
+                performPunch()
+            }
+            return
+        }
+        if (fireCooldown > 0f) return
+        val inShootingRange = currentInterior?.kind == BuildingKind.WEAPON_SHOP
+        if (!inShootingRange && ammo <= 0) {
+            activeWeapon = WeaponType.FIST
+            showBanner("Набої закінчились! Перемкнуто на кулаки", 0xFFFF4757L, 2.0f)
+            return
+        }
+        if (!inShootingRange) {
+            ammo = (ammo - 1).coerceAtLeast(0)
+        }
+        fireCooldown = weapon.fireRate
+        muzzleFlashTimer = 0.09f
+        activeHero.punchTimer = 0.16f
+        sound.playGunshot()
+
+        val aimYawDeg = if (cameraMode == CameraMode.FIRST_PERSON) lookYaw else activeHero.yaw
+        val yawRad = Math.toRadians(aimYawDeg.toDouble()).toFloat()
+        val pitchRad = Math.toRadians(lookPitch.toDouble()).toFloat()
+        val cosP = cos(pitchRad)
+        val dx = sin(yawRad) * cosP
+        val dy = sin(pitchRad)
+        val dz = cos(yawRad) * cosP
+
+        val h = activeHero
+        val startX = h.x + sin(yawRad) * 0.75f
+        val startY = if (cameraMode == CameraMode.FIRST_PERSON) camY - 0.12f else h.y + 1.38f
+        val startZ = h.z + cos(yawRad) * 0.75f
+        val bulletSpeed = 76f
+        val maxLife = weapon.range / bulletSpeed
+
+        repeat(weapon.pellets.coerceAtLeast(1)) {
+            val sx = (Math.random().toFloat() - 0.5f) * weapon.spread
+            val sy = (Math.random().toFloat() - 0.5f) * weapon.spread * 0.6f
+            val sz = (Math.random().toFloat() - 0.5f) * weapon.spread
+            bullets.add(
+                BulletTracer(
+                    x = startX,
+                    y = startY,
+                    z = startZ,
+                    vx = (dx + sx) * bulletSpeed,
+                    vy = (dy + sy) * bulletSpeed,
+                    vz = (dz + sz) * bulletSpeed,
+                    life = maxLife,
+                    maxLife = maxLife,
+                    fromPlayer = true,
+                    damage = weapon.damage,
+                ),
+            )
+        }
+        if (bullets.size > 40) bullets.removeAt(0)
+
+        if (currentInterior == null && canPoliceSeePlayer() && wantedStars == 0 && bumpCooldown <= 0f) {
+            raiseWantedStar("Стрілянина на вулиці!")
+            bumpCooldown = 3.5f
+        }
     }
 
     private fun performPunch() {
@@ -920,6 +1474,11 @@ class GameSimulation(
         val yawRad = Math.toRadians(h.yaw.toDouble()).toFloat()
         val fx = sin(yawRad)
         val fz = cos(yawRad)
+
+        if (currentInterior != null) {
+            spawnBurst(h.x + fx * 1.1f, h.y + 1.4f, h.z + fz * 1.1f, Color.rgb(220, 228, 240), 2)
+            return
+        }
 
         val target = npcs
             .filter { it.knockdownTimer <= 0f }
@@ -1160,6 +1719,13 @@ class GameSimulation(
     }
 
     private fun updateDrivenVehicle(v: VehicleState, dt: Float) {
+        if (v.type == VehicleType.HELICOPTER || v.type == VehicleType.AIRPLANE) {
+            updateDrivenAircraft(v, dt)
+            return
+        }
+        if (v.type == VehicleType.TANK && input.punchPressed) {
+            fireTankCannon(v)
+        }
         val speedBonus = 1f + (speedUpgradeLevel - 1) * 0.14f
         val maxSpd = v.type.maxSpeed * speedBonus
         val accel = v.type.accel * speedBonus
@@ -1370,6 +1936,343 @@ class GameSimulation(
         }
     }
 
+    private fun updateDrivenAircraft(v: VehicleState, dt: Float) {
+        val isHeli = v.type == VehicleType.HELICOPTER
+        val speedBonus = 1f + (speedUpgradeLevel - 1) * 0.12f
+        val maxSpd = v.type.maxSpeed * speedBonus
+        val accel = v.type.accel * speedBonus
+        val boosting = input.nitro && v.nitro > 1f
+        if (boosting) {
+            v.nitro = (v.nitro - 20f * dt).coerceAtLeast(0f)
+        } else {
+            v.nitro = (v.nitro + 14f * dt).coerceAtMost(100f)
+        }
+        val effectiveMax = if (boosting) maxSpd * 1.35f else maxSpd
+
+        if (input.throttle > 0.05f) {
+            v.speed += accel * input.throttle * dt
+        } else if (input.brake > 0.05f) {
+            v.speed -= accel * 1.25f * input.brake * dt
+        } else if (isHeli) {
+            val drag = 8f
+            if (abs(v.speed) < drag * dt) v.speed = 0f else v.speed -= sign(v.speed) * drag * dt
+        } else {
+            // Airplane glides forward gently while airborne
+            if (v.y > 1.5f) {
+                if (v.speed < 20f) v.speed += 6f * dt
+            } else {
+                v.speed *= (1f - dt * 0.6f)
+            }
+        }
+        v.speed = v.speed.coerceIn(if (isHeli) -14f else -6f, effectiveMax)
+
+        val turnBase = if (isHeli) v.type.turnRate else v.type.turnRate * (abs(v.speed) / 14f).coerceIn(0.35f, 1.15f)
+        v.yaw += -input.steer * turnBase * 57.3f * dt
+        v.steerAngle = -input.steer * 25f
+
+        val targetVy = when {
+            input.ascendHeld -> if (isHeli) 11.5f else if (abs(v.speed) > 10f || v.y > 1f) 12.5f else 5.0f
+            input.descendHeld -> -10.5f
+            isHeli -> 0f
+            v.y > 0.5f && abs(v.speed) > 16f -> 0f
+            v.y > 0.5f -> -2.8f
+            else -> 0f
+        }
+        v.vy += (targetVy - v.vy) * (dt * 6f).coerceAtMost(1f)
+        v.y = (v.y + v.vy * dt).coerceIn(0f, 145f)
+        v.grounded = v.y <= 0.1f
+
+        val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
+        val nx = v.x + sin(rad) * v.speed * dt
+        val nz = v.z + cos(rad) * v.speed * dt
+        if (v.y > 6.5f) {
+            // Above buildings & trees!
+            v.x = nx
+            v.z = nz
+        } else {
+            val colR = v.type.halfWidth * 0.7f
+            if (!collidesOutdoorWorld(nx, v.z, colR)) v.x = nx else v.speed *= -0.25f
+            if (!collidesOutdoorWorld(v.x, nz, colR)) v.z = nz else v.speed *= -0.25f
+        }
+        val lim = DymerkaWorldData.WORLD_HALF - 24f
+        v.x = v.x.coerceIn(-lim, lim)
+        v.z = v.z.coerceIn(-lim, lim)
+
+        v.wheelSpin += dt * (if (isHeli) 1380f else 1750f)
+        v.pitch = if (isHeli) {
+            -(v.speed / maxSpd) * 14f
+        } else {
+            (-v.vy * 1.45f).coerceIn(-22f, 22f)
+        }
+    }
+
+    private fun fireTankCannon(v: VehicleState) {
+        if (tankCannonCooldown > 0f) return
+        tankCannonCooldown = 0.95f
+        sound.playTankCannon()
+        val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
+        val fx = sin(rad)
+        val fz = cos(rad)
+        val startX = v.x + fx * (v.type.halfLength + 1.2f)
+        val startZ = v.z + fz * (v.type.halfLength + 1.2f)
+        bullets.add(
+            BulletTracer(
+                x = startX,
+                y = v.y + 1.65f,
+                z = startZ,
+                vx = fx * 68f,
+                vy = 0f,
+                vz = fz * 68f,
+                life = 1.15f,
+                maxLife = 1.15f,
+                fromPlayer = true,
+                damage = 6,
+                isCannon = true,
+            ),
+        )
+        spawnBurst(startX, v.y + 1.65f, startZ, Color.rgb(255, 168, 42), 14)
+        if (canPoliceSeePlayer() && wantedStars < 3) {
+            raiseWantedStar("Танковий залп у місті!")
+        }
+    }
+
+    private fun companionOwnerFor(cat: CatEntity): HeroState? = when (cat.ownerHeroId) {
+        0 -> heroes[0]
+        1 -> if (activeHeroId == 2) heroes[2] else heroes[1]
+        else -> null
+    }
+
+    private fun snapCompanionCatsToOwners() {
+        for (cat in cats) {
+            val owner = companionOwnerFor(cat) ?: continue
+            val side = if (cat.ownerHeroId == 0) -1.25f else 1.25f
+            val rad = Math.toRadians(owner.yaw.toDouble()).toFloat()
+            val tx = owner.x + cos(rad) * side - sin(rad) * 0.65f
+            val tz = owner.z - sin(rad) * side - cos(rad) * 0.65f
+            cat.x = tx
+            cat.z = tz
+            cat.yaw = owner.yaw
+            cat.visibleTimer = 999f
+        }
+    }
+
+    private fun updateCats(dt: Float) {
+        val pos = playerPosition()
+        for (cat in cats) {
+            if (cat.meowCooldown > 0f) cat.meowCooldown = (cat.meowCooldown - dt).coerceAtLeast(0f)
+
+            val owner = companionOwnerFor(cat)
+            if (owner != null) {
+                cat.visibleTimer = 999f
+                if (owner.inVehicleId != null || owner.attachedToTrain) {
+                    cat.x = owner.x
+                    cat.z = owner.z
+                    cat.yaw = owner.yaw
+                    continue
+                }
+                val side = if (cat.ownerHeroId == 0) -1.25f else 1.25f
+                val back = 0.65f
+                val rad = Math.toRadians(owner.yaw.toDouble()).toFloat()
+                val tx = owner.x + cos(rad) * side - sin(rad) * back
+                val tz = owner.z - sin(rad) * side - cos(rad) * back
+                val dx = tx - cat.x
+                val dz = tz - cat.z
+                val dist = hypot(dx, dz)
+                if (dist > 28f) {
+                    cat.x = tx
+                    cat.z = tz
+                    cat.yaw = owner.yaw
+                } else if (dist > 0.45f) {
+                    val spd = if (dist > 6f) 9.8f else 5.8f
+                    val nx = cat.x + (dx / dist) * spd * dt
+                    val nz = cat.z + (dz / dist) * spd * dt
+                    if (currentInterior != null) {
+                        cat.x = nx.coerceIn(-(interiorRoomHalfW - 0.8f), interiorRoomHalfW - 0.8f)
+                        cat.z = nz.coerceIn(-(interiorRoomHalfD - 0.8f), interiorRoomHalfD - 0.8f)
+                    } else {
+                        if (!collidesOutdoorWorld(nx, cat.z, 0.3f)) cat.x = nx
+                        if (!collidesOutdoorWorld(cat.x, nz, 0.3f)) cat.z = nz
+                    }
+                    val moveYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                    cat.yaw = lerpAngle(cat.yaw, moveYaw, dt * 10f)
+                    cat.walkPhase += dt * 13f
+                } else {
+                    cat.yaw = lerpAngle(cat.yaw, owner.yaw, dt * 6f)
+                }
+                continue
+            }
+
+            if (currentInterior != null) continue
+
+            if (cat.visibleTimer <= 0f) {
+                cat.visibleTimer += dt
+                if (cat.visibleTimer >= 0f) {
+                    // Rare respawn near a sidewalk or yard in town
+                    val angle = (Math.random() * 2.0 * PI).toFloat()
+                    val dist = 20f + Math.random().toFloat() * 44f
+                    val rx = (pos.first + cos(angle) * dist).coerceIn(-450f, 450f)
+                    val rz = (pos.second + sin(angle) * dist).coerceIn(-450f, 450f)
+                    if (!collidesOutdoorWorld(rx, rz, 0.5f)) {
+                        cat.x = rx
+                        cat.z = rz
+                        cat.visibleTimer = 28f + Math.random().toFloat() * 24f
+                    } else {
+                        cat.visibleTimer = -10f
+                    }
+                }
+                continue
+            }
+
+            cat.visibleTimer -= dt
+            if (cat.visibleTimer <= 0f) {
+                cat.visibleTimer = -(22f + Math.random().toFloat() * 28f)
+                continue
+            }
+
+            val distP = hypot(cat.x - pos.first, cat.z - pos.second)
+            if (distP > 160f) continue
+
+            if (distP < 4.2f && cat.meowCooldown <= 0f && activeVehicle() == null) {
+                cat.meowCooldown = 10f
+                sound.playMeow()
+                score += 15
+                showBanner("Рідкісний котик: Мяу! (+15 очок)", 0xFFFFB800L, 1.9f)
+                spawnBurst(cat.x, 0.6f, cat.z, Color.rgb(255, 224, 140), 5)
+            }
+
+            cat.stateTimer -= dt
+            if (cat.stateTimer <= 0f) {
+                cat.stateTimer = 2.0f + Math.random().toFloat() * 2.8f
+                cat.wanderYaw = (Math.random() * 360.0).toFloat()
+            }
+            val rad = Math.toRadians(cat.wanderYaw.toDouble()).toFloat()
+            val nx = cat.x + sin(rad) * cat.speed * dt
+            val nz = cat.z + cos(rad) * cat.speed * dt
+            if (!collidesOutdoorWorld(nx, cat.z, 0.35f) && hypot(nx - cat.homeX, nz - cat.homeZ) < 28f) {
+                cat.x = nx
+                cat.z = nz
+                cat.yaw = lerpAngle(cat.yaw, cat.wanderYaw, dt * 6f)
+                cat.walkPhase += dt * 11f
+            } else {
+                cat.wanderYaw = (cat.wanderYaw + 135f) % 360f
+            }
+        }
+    }
+
+    private fun updateInteriorEntities(dt: Float) {
+        val interior = currentInterior ?: return
+        val h = activeHero
+        for (npc in interiorNpcs) {
+            if (npc.scoldCooldown > 0f) npc.scoldCooldown = (npc.scoldCooldown - dt).coerceAtLeast(0f)
+            val move = npc.speed * npc.dir * dt
+            if (npc.axisX) {
+                val nx = npc.x + move
+                if (abs(nx) < interiorRoomHalfW - 1.1f && abs(nx - npc.homeX) <= npc.patrolDist) {
+                    npc.x = nx
+                } else {
+                    npc.dir *= -1f
+                }
+                npc.yaw = if (npc.dir > 0f) 90f else -90f
+            } else {
+                val nz = npc.z + move
+                if (abs(nz) < interiorRoomHalfD - 1.3f && abs(nz - npc.homeZ) <= npc.patrolDist) {
+                    npc.z = nz
+                } else {
+                    npc.dir *= -1f
+                }
+                npc.yaw = if (npc.dir > 0f) 0f else 180f
+            }
+            npc.walkPhase += dt * (if (npc.role == InteriorNpcRole.STUDENT) 13f else 6f)
+
+            val dist = hypot(npc.x - h.x, npc.z - h.z)
+            if (interior.kind == BuildingKind.SCHOOL && dist < 7.0f && npc.scoldCooldown <= 0f) {
+                npc.scoldCooldown = 8.5f
+                if (npc.role == InteriorNpcRole.TEACHER) {
+                    val lines = listOf(
+                        "Чому ти зайшов без змінки?! Іди на урок!",
+                        "У коридорі не бігати! Зараз зателефоную батькам!",
+                        "Що тут робиш під час уроку? Вийди або поводься тихо!",
+                    )
+                    val line = lines[(Math.random() * lines.size).toInt().coerceIn(0, lines.lastIndex)]
+                    showSubtitle("Учитель", h.name, line, 0xFFFF5E6CL, 4.2f)
+                    showBanner("Учитель: $line", 0xFFFF4757L, 2.2f)
+                } else if (npc.role == InteriorNpcRole.STUDENT && Math.random() < 0.55) {
+                    showSubtitle("Школяр", h.name, "Ой, вибач! Ми біжимо на перерву!", 0xFF29A8FFL, 3.0f)
+                }
+            }
+        }
+
+        // Moving targets inside Weapon Shop shooting range
+        for (rt in rangeTargets) {
+            if (rt.hitTimer > 0f) rt.hitTimer = (rt.hitTimer - dt).coerceAtLeast(0f)
+            rt.phase += dt * rt.moveSpeed
+            rt.x = rt.baseX + sin(rt.phase) * rt.moveRange
+        }
+    }
+
+    private fun updateEmergencyVehicle(dt: Float) {
+        val vid = emergencyVehicleId ?: return
+        val service = emergencyServiceActive ?: return
+        val v = vehicles.find { it.id == vid } ?: run {
+            emergencyVehicleId = null
+            emergencyServiceActive = null
+            return
+        }
+        if (v.id == activeHero.inVehicleId) {
+            emergencyVehicleId = null
+            emergencyServiceActive = null
+            return
+        }
+        v.sirenPhase += dt * 11f
+        val pos = playerPosition()
+        val dx = pos.first - v.x
+        val dz = pos.second - v.z
+        val dist = hypot(dx, dz)
+
+        if (dist > 11.5f) {
+            val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.8f).coerceAtMost(1f))
+            val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
+            val spd = 18.5f
+            val nx = v.x + sin(rad) * spd * dt
+            val nz = v.z + cos(rad) * spd * dt
+            if (!collidesOutdoorWorld(nx, v.z, 1.5f)) v.x = nx
+            if (!collidesOutdoorWorld(v.x, nz, 1.5f)) v.z = nz
+            v.wheelSpin += spd * dt * 150f
+        } else {
+            when (service) {
+                EmergencyService.AMBULANCE -> {
+                    if (health < 100f) {
+                        health = 100f
+                        sound.playPickup()
+                        spawnBurst(pos.first, 1.4f, pos.second, Color.rgb(34, 229, 139), 12)
+                    }
+                    showBanner("ШВИДКА 103 прибула! Здоров'я 100%!", 0xFF22E58BL, 2.5f)
+                    emergencyVehicleId = null
+                    emergencyServiceActive = null
+                }
+                EmergencyService.FIRE -> {
+                    if (emergencyFireSprayTimer <= 0f) {
+                        emergencyFireSprayTimer = 3.6f
+                        armor = (armor + 25f).coerceAtMost(100f)
+                        showBanner("ПОЖЕЖНА ДСНС 101 на місці! Водяна завіса!", 0xFF29A8FFL, 2.6f)
+                    }
+                    emergencyFireSprayTimer -= dt
+                    spawnBurst(v.x, 2.2f, v.z, Color.rgb(120, 212, 255), 3)
+                    if (emergencyFireSprayTimer <= 0f) {
+                        emergencyVehicleId = null
+                        emergencyServiceActive = null
+                    }
+                }
+                EmergencyService.POLICE -> {
+                    showBanner("ПАТРУЛЬ 102 прибув на виклик!", 0xFF29A8FFL, 2.2f)
+                    emergencyVehicleId = null
+                    emergencyServiceActive = null
+                }
+            }
+        }
+    }
+
     private fun updateNpcs(dt: Float) {
         val pos = playerPosition()
         val driving = activeVehicle()
@@ -1420,7 +2323,7 @@ class GameSimulation(
                 npc.hopY = 0f
             }
 
-            if (driving != null && distP < 2.3f && speedAbs > 6f && npc.knockdownTimer <= 0f) {
+            if (driving != null && driving.y < 2.2f && distP < 2.3f && speedAbs > 6f && npc.knockdownTimer <= 0f) {
                 npc.knockdownTimer = 3.8f
                 npc.knockedYaw = driving.yaw
                 npc.hopY = 0.8f
@@ -1697,11 +2600,115 @@ class GameSimulation(
             b.x += b.vx * dt
             b.y += b.vy * dt
             b.z += b.vz * dt
-            if (b.life <= 0f || collidesWorld(b.x, b.z, 0.1f)) {
+            if (b.life <= 0f || b.y < 0.05f) {
                 it.remove()
                 continue
             }
-            if (
+
+            if (currentInterior != null) {
+                if (collidesInterior(b.x, b.z, 0.08f)) {
+                    spawnBurst(b.x, b.y, b.z, Color.rgb(255, 224, 130), 3)
+                    it.remove()
+                    continue
+                }
+                if (b.fromPlayer && currentInterior?.kind == BuildingKind.WEAPON_SHOP) {
+                    val hitTarget = rangeTargets.firstOrNull { rt ->
+                        hypot(b.x - rt.x, b.z - rt.z) < 0.95f && abs(b.y - rt.y) < 0.95f
+                    }
+                    if (hitTarget != null) {
+                        hitTarget.hitTimer = 0.4f
+                        cash += 25
+                        score += 30
+                        weaponSkill = (weaponSkill + 2).coerceAtMost(100)
+                        sound.playCoin()
+                        spawnBurst(hitTarget.x, hitTarget.y, hitTarget.z, Color.rgb(255, 212, 42), 9)
+                        showBanner("МІШЕНЬ! +25 ₴ (Навичка $weaponSkill%)", 0xFF22E58BL, 1.4f)
+                        it.remove()
+                        continue
+                    }
+                }
+                continue
+            }
+
+            if (collidesOutdoorWorld(b.x, b.z, 0.1f)) {
+                if (b.isCannon) {
+                    spawnBurst(b.x, b.y.coerceAtLeast(1f), b.z, Color.rgb(255, 132, 32), 18)
+                    sound.playBump()
+                }
+                it.remove()
+                continue
+            }
+
+            if (b.fromPlayer) {
+                var hitSomething = false
+                for (npc in npcs) {
+                    if (npc.knockdownTimer > 0f) continue
+                    if (hypot(b.x - npc.x, b.z - npc.z) < 0.85f && b.y < 2.2f) {
+                        npc.hp -= b.damage
+                        npc.hitFlash = 0.18f
+                        spawnBurst(npc.x, 1.3f, npc.z, Color.rgb(255, 198, 62), 6)
+                        if (npc.hp <= 0) {
+                            npc.knockdownTimer = 5f
+                            npc.knockedYaw = activeHero.yaw
+                            if (!npc.droppedCash) {
+                                npc.droppedCash = true
+                                cash += 35
+                                score += 40
+                            }
+                        } else {
+                            npc.panicTimer = 4f
+                        }
+                        if (canPoliceSeePlayer() && wantedStars == 0) {
+                            raiseWantedStar("Стрілянина по людях!")
+                        }
+                        hitSomething = true
+                        break
+                    }
+                }
+                if (!hitSomething) {
+                    for (off in officers) {
+                        if (off.knockdownTimer > 0f) continue
+                        if (hypot(b.x - off.x, b.z - off.z) < 0.9f && b.y < 2.2f) {
+                            off.hp -= b.damage
+                            off.hitFlash = 0.18f
+                            spawnBurst(off.x, 1.3f, off.z, Color.rgb(120, 198, 255), 8)
+                            if (off.hp <= 0) {
+                                off.knockdownTimer = 6f
+                                off.knockedYaw = activeHero.yaw
+                                cash += 120
+                                score += 120
+                                showBanner("ПОЛІЦЕЙСЬКОГО НЕЙТРАЛІЗОВАНО! +120 ₴", 0xFFFF4757L, 1.8f)
+                            }
+                            if (bumpCooldown <= 0f) {
+                                raiseWantedStar("Стрілянина в офіцера!")
+                                bumpCooldown = 2.4f
+                            }
+                            hitSomething = true
+                            break
+                        }
+                    }
+                }
+                if (!hitSomething && b.isCannon) {
+                    for (veh in vehicles) {
+                        if (veh.id == activeHero.inVehicleId) continue
+                        if (hypot(b.x - veh.x, b.z - veh.z) < veh.type.halfLength + 1.4f) {
+                            spawnBurst(veh.x, 1.4f, veh.z, Color.rgb(255, 118, 32), 20)
+                            sound.playBump()
+                            if (veh.isChaseSpawn) {
+                                cash += 200
+                                score += 200
+                                showBanner("ТАНК: ЦІЛЬ ЗНИЩЕНО! +200 ₴", 0xFFFFB800L, 1.8f)
+                            }
+                            hitSomething = true
+                            break
+                        }
+                    }
+                }
+                if (hitSomething) {
+                    it.remove()
+                    continue
+                }
+            } else if (
                 phase == GamePhase.PLAYING &&
                 endState == EndState.NONE &&
                 hypot(b.x - pos.first, b.z - pos.second) < hitRadius
@@ -1758,6 +2765,13 @@ class GameSimulation(
         val fee = if (wasArrested) minOf(cash, 200) else minOf(cash, 150)
         cash -= fee
 
+        currentInterior = null
+        interiorNpcs.clear()
+        rangeTargets.clear()
+        tempRangePistol = false
+        activeShop = null
+        showPhone = false
+
         // Eject safely from vehicle/train
         for (h in heroes) {
             h.inVehicleId = null
@@ -1782,6 +2796,7 @@ class GameSimulation(
         lookYaw = 0f
         lookPitch = 2f
         thirdPersonYawOffset = 0f
+        snapCompanionCatsToOwners()
 
         health = 100f
         if (wasArrested) armor = 0f
@@ -2040,6 +3055,22 @@ class GameSimulation(
     }
 
     private fun collidesWorld(x: Float, z: Float, radius: Float): Boolean {
+        if (currentInterior != null) return collidesInterior(x, z, radius)
+        return collidesOutdoorWorld(x, z, radius)
+    }
+
+    private fun collidesInterior(x: Float, z: Float, radius: Float): Boolean {
+        if (abs(x) > interiorRoomHalfW - radius - 0.1f) return true
+        if (abs(z) > interiorRoomHalfD - radius - 0.1f) return true
+        val kind = currentInterior?.kind
+        // Firing barrier counter inside Weapon Shop range so shooters stand in safe zone
+        if (kind == BuildingKind.WEAPON_SHOP && abs(z - (-1.8f)) < 0.55f + radius && x > -4f) {
+            return true
+        }
+        return false
+    }
+
+    private fun collidesOutdoorWorld(x: Float, z: Float, radius: Float): Boolean {
         for (b in DymerkaWorldData.buildings) {
             if (!b.isSolid) continue
             // Ultra-fast broadphase reject across 100+ buildings
@@ -2154,6 +3185,34 @@ class GameSimulation(
             ?.first
     }
 
+    private fun findNearbyBuilding(): Building? {
+        if (currentInterior != null || activeVehicle() != null || activeHero.attachedToTrain) return null
+        var best: Building? = null
+        var bestScore = Float.MAX_VALUE
+        for (b in DymerkaWorldData.buildings) {
+            val door = DymerkaWorldData.doorPosition(b)
+            val dDoor = hypot(activeHero.x - door.first, activeHero.z - door.second)
+            val dx = maxOf(0f, abs(activeHero.x - b.x) - b.halfW)
+            val dz = maxOf(0f, abs(activeHero.z - b.z) - b.halfD)
+            val dBox = hypot(dx, dz)
+            if (dDoor < 4.8f || dBox < 2.8f) {
+                val sc = minOf(dDoor, dBox)
+                if (sc < bestScore) {
+                    bestScore = sc
+                    best = b
+                }
+            }
+        }
+        return best
+    }
+
+    private fun outdoorPlayerPosition(): Pair<Float, Float> {
+        val interior = currentInterior
+        if (interior != null) return DymerkaWorldData.doorPosition(interior)
+        val v = activeVehicle()
+        return if (v != null) v.x to v.z else activeHero.x to activeHero.z
+    }
+
     private fun playerPosition(): Pair<Float, Float> {
         val v = activeVehicle()
         return if (v != null) v.x to v.z else activeHero.x to activeHero.z
@@ -2212,18 +3271,24 @@ class GameSimulation(
     }
 
     fun buildHudSnapshot(): GameHudState = synchronized(lock) {
-        val pos = playerPosition()
+        val pos = outdoorPlayerPosition()
         val v = activeVehicle()
-        val nearestVeh = if (v == null) findNearestVehicle(7.5f) else null
+        val nearestVeh = if (v == null && currentInterior == null) findNearestVehicle(7.5f) else null
         val landmark = DymerkaWorldData.landmarks.minByOrNull {
             hypot(it.x - pos.first, it.z - pos.second)
         }?.name ?: "Велика Димерка"
 
-        val startMission = if (activeMission == null) {
+        val startMission = if (activeMission == null && currentInterior == null) {
             DymerkaWorldData.missionStarts.firstOrNull {
                 hypot(it.x - pos.first, it.z - pos.second) < 12f
             }
         } else null
+
+        val nearbyB = findNearbyBuilding()
+        val canEnterLabel = if (nearbyB != null && DymerkaWorldData.isBuildingEnterable(nearbyB.kind)) nearbyB.label else null
+        val lockedHint = if (nearbyB != null && !DymerkaWorldData.isBuildingEnterable(nearbyB.kind)) "${nearbyB.label}: зачинено" else null
+        val nearExit = currentInterior != null && activeHero.z >= interiorRoomHalfD - 4.2f
+        val shopKindHere = currentInterior?.let { DymerkaWorldData.shopKindForBuilding(it.kind) }
 
         val blips = buildList {
             for ((gx, gz) in gasPads) {
@@ -2234,7 +3299,32 @@ class GameSimulation(
             add(RadarBlip(DymerkaWorldData.HOSPITAL_X, DymerkaWorldData.HOSPITAL_Z, BlipKind.HOSPITAL, Color.rgb(255, 68, 78)))
             add(RadarBlip(DymerkaWorldData.HOME_X, DymerkaWorldData.HOME_Z, BlipKind.HOME, Color.rgb(34, 229, 139)))
             add(RadarBlip(DymerkaWorldData.SAVE_X, DymerkaWorldData.SAVE_Z, BlipKind.SAVE, Color.rgb(52, 224, 255)))
+            add(RadarBlip(DymerkaWorldData.MILITARY_BASE_X, DymerkaWorldData.MILITARY_BASE_Z, BlipKind.MILITARY_BASE, Color.rgb(128, 198, 78)))
             add(RadarBlip(trainX - 20f, DymerkaWorldData.RAIL_Z, BlipKind.TRAIN, Color.rgb(180, 224, 255)))
+            for (b in DymerkaWorldData.buildings) {
+                if (DymerkaWorldData.shopKindForBuilding(b.kind) != null || b.kind == BuildingKind.SCHOOL) {
+                    val col = when (b.kind) {
+                        BuildingKind.SENSEI -> Color.rgb(245, 198, 62)
+                        BuildingKind.WEAPON_SHOP -> Color.rgb(255, 112, 62)
+                        BuildingKind.KOPIEYKA -> Color.rgb(218, 42, 46)
+                        BuildingKind.AVRORA -> Color.rgb(255, 220, 42)
+                        BuildingKind.SCHOOL -> Color.rgb(236, 178, 72)
+                        else -> Color.rgb(72, 206, 132)
+                    }
+                    add(RadarBlip(b.x, b.z, BlipKind.SHOP, col))
+                }
+            }
+            for (cat in cats) {
+                val owner = companionOwnerFor(cat)
+                if (owner != null) {
+                    if (owner.inVehicleId == null && !owner.attachedToTrain) {
+                        val catCol = if (cat.ownerHeroId == 0) Color.rgb(255, 146, 42) else Color.rgb(212, 220, 236)
+                        add(RadarBlip(cat.x, cat.z, BlipKind.CAT, catCol))
+                    }
+                } else if (cat.visibleTimer > 0f && abs(cat.x - pos.first) < 95f && abs(cat.z - pos.second) < 95f) {
+                    add(RadarBlip(cat.x, cat.z, BlipKind.CAT, Color.rgb(255, 178, 72)))
+                }
+            }
             for (p in pickups) {
                 if (!p.collected) {
                     add(
@@ -2292,7 +3382,7 @@ class GameSimulation(
         }
 
         val camFwdYaw = Math.toDegrees(atan2((camLookX - camX).toDouble(), (camLookZ - camZ).toDouble())).toFloat()
-        val npcInPunchRange = v == null && !activeHero.attachedToTrain && (
+        val npcInPunchRange = currentInterior == null && v == null && !activeHero.attachedToTrain && (
             npcs.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f } ||
                 officers.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f }
             )
@@ -2307,6 +3397,8 @@ class GameSimulation(
             hero1Name = heroes[0].name,
             hero2Name = heroes[1].name,
             hero3Name = heroes[2].name,
+            activePetName = if (activeHeroId == 0) "Мажор" else "Фелікс",
+            activePetIsBlack = activeHeroId != 0,
             cash = cash,
             score = score,
             health = health.toInt().coerceIn(0, 100),
@@ -2318,13 +3410,26 @@ class GameSimulation(
             policeCanSeePlayer = cachedPoliceCanSee,
             isBeingArrested = isBeingArrested,
             arrestProgress = arrestProgress.coerceIn(0f, 1f),
-            canRobBank = !bankRobbing && bankCooldown <= 0f && distToBank <= DymerkaWorldData.BANK_ROB_RADIUS,
+            canRobBank = currentInterior == null && !bankRobbing && bankCooldown <= 0f && distToBank <= DymerkaWorldData.BANK_ROB_RADIUS,
             bankRobbing = bankRobbing,
             bankRobProgress = (bankRobTimer / bankRobDuration).coerceIn(0f, 1f),
             bankCooldownSec = bankCooldown.toInt().coerceAtLeast(0),
-            canSaveAtPoint = distToSave <= 7.5f,
+            canSaveAtPoint = currentInterior?.kind == BuildingKind.HOME || (currentInterior == null && distToSave <= 7.5f),
             hasSavedGame = saveStore?.hasSave() == true,
             showMap = showMap,
+            showPhone = showPhone,
+            phoneCallStatus = phoneCallStatus,
+            activeShop = activeShop,
+            inInteriorName = currentInterior?.label,
+            inInteriorKind = currentInterior?.kind,
+            canEnterBuildingLabel = canEnterLabel,
+            lockedBuildingHint = lockedHint,
+            nearExitDoor = nearExit,
+            canOpenShopKind = shopKindHere,
+            activeWeapon = activeWeapon,
+            ownedWeapons = ownedWeapons.toSet(),
+            ammo = ammo,
+            weaponSkill = weaponSkill,
             subtitleSpeaker = subtitleSpeaker,
             subtitleTo = subtitleTo,
             subtitleText = subtitleText,
@@ -2336,16 +3441,19 @@ class GameSimulation(
             nitroPercent = (v?.nitro ?: 100f) / 100f,
             inVehicle = v != null,
             isBicycleOrScooter = v != null && (v.type == VehicleType.BICYCLE || v.type == VehicleType.SCOOTER),
+            isAircraft = v != null && (v.type == VehicleType.HELICOPTER || v.type == VehicleType.AIRPLANE),
+            isTank = v != null && v.type == VehicleType.TANK,
+            altitudeMeters = ((v?.y ?: 0f) * 1f).toInt(),
             isWheelieActive = v != null && v.wheelieAngle > 16f,
             wheelieComboCash = wheelieComboCash,
-            canGrabTrain = isNearTrain(),
+            canGrabTrain = currentInterior == null && isNearTrain(),
             isOnTrain = activeHero.attachedToTrain,
             trainBonusCash = trainBonusCash,
             nearbyNpcInPunchRange = npcInPunchRange,
             currentVehicleName = v?.type?.displayName ?: "",
-            canEnterVehicle = nearestVeh != null && !activeHero.attachedToTrain,
+            canEnterVehicle = nearestVeh != null && !activeHero.attachedToTrain && currentInterior == null,
             nearbyVehicleName = nearestVeh?.type?.displayName ?: "",
-            nearestLandmark = landmark,
+            nearestLandmark = currentInterior?.label ?: landmark,
             districtLabel = DymerkaWorldData.districtName(pos.first, pos.second),
             activeMissionTitle = activeMission?.title,
             activeMissionStep = activeMission?.let {
@@ -2374,6 +3482,18 @@ class GameSimulation(
     fun snapshotHeroes(): List<HeroState> = synchronized(lock) { heroes.map { it.copy() } }
     fun snapshotNpcs(): List<NpcPedestrian> = synchronized(lock) { npcs.map { it.copy() } }
     fun snapshotOfficers(): List<PoliceOfficer> = synchronized(lock) { officers.map { it.copy() } }
+    fun snapshotCats(): List<CatEntity> = synchronized(lock) {
+        cats.filter { cat ->
+            val owner = companionOwnerFor(cat)
+            if (owner != null) {
+                owner.inVehicleId == null && !owner.attachedToTrain
+            } else {
+                currentInterior == null && cat.visibleTimer > 0f
+            }
+        }.map { it.copy() }
+    }
+    fun snapshotInteriorNpcs(): List<InteriorNpc> = synchronized(lock) { interiorNpcs.map { it.copy() } }
+    fun snapshotRangeTargets(): List<RangeTarget> = synchronized(lock) { rangeTargets.map { it.copy() } }
     fun snapshotPickups(): List<PickupItem> = synchronized(lock) { pickups.map { it.copy() } }
     fun snapshotBullets(): List<BulletTracer> = synchronized(lock) { bullets.map { it.copy() } }
     fun snapshotCoins(): List<CoinProp> = synchronized(lock) { coins.map { it.copy() } }

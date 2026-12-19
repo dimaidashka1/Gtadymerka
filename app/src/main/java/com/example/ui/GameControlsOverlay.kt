@@ -39,20 +39,27 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Garage
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
@@ -91,11 +98,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.BuildingKind
 import com.example.game.CameraMode
 import com.example.game.ControlInput
 import com.example.game.EndState
 import com.example.game.GameHudState
 import com.example.game.RadioStation
+import com.example.game.WeaponType
 import com.example.ui.theme.ActionCrimson
 import com.example.ui.theme.AsphaltCard
 import com.example.ui.theme.DeepNight
@@ -123,6 +132,12 @@ fun GameControlsOverlay(
     onPause: () -> Unit,
     onNextRadio: () -> Unit,
     onRobBank: () -> Unit,
+    onOpenPhone: () -> Unit,
+    onEnterBuilding: () -> Unit,
+    onExitBuilding: () -> Unit,
+    onOpenShop: () -> Unit,
+    onCycleWeapon: () -> Unit,
+    onPetCat: () -> Unit,
 ) {
     // Track steering buttons independently so releasing one never sticks the other
     var leftSteerHeld by remember { mutableStateOf(false) }
@@ -158,14 +173,21 @@ fun GameControlsOverlay(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        // Subtle first-person crosshair dot when walking on foot (turns crimson in punch range!)
+        // Subtle first-person crosshair dot when walking on foot (turns crimson in punch/aim range!)
         if (hud.cameraMode == CameraMode.FIRST_PERSON && !hud.inVehicle) {
+            val isGun = hud.activeWeapon != WeaponType.FIST
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(if (hud.nearbyNpcInPunchRange) 10.dp else 6.dp)
+                    .size(if (isGun) 12.dp else if (hud.nearbyNpcInPunchRange) 10.dp else 6.dp)
                     .clip(CircleShape)
-                    .background(if (hud.nearbyNpcInPunchRange) ActionCrimson else Color.White.copy(alpha = 0.72f))
+                    .background(
+                        when {
+                            isGun -> SunsetGold.copy(alpha = 0.85f)
+                            hud.nearbyNpcInPunchRange -> ActionCrimson
+                            else -> Color.White.copy(alpha = 0.72f)
+                        },
+                    )
                     .border(1.dp, Color(0x99000000), CircleShape),
             )
         }
@@ -412,6 +434,60 @@ fun GameControlsOverlay(
                     }
                 }
 
+                AnimatedVisibility(visible = hud.inInteriorName != null, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(
+                        color = Color(0xDC101B2E),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.2.dp, SkyBlue.copy(alpha = 0.7f)),
+                    ) {
+                        val txt = if (hud.inInteriorKind == BuildingKind.WEAPON_SHOP) {
+                            "${hud.inInteriorName} • Навичка тиру: ${hud.weaponSkill}%"
+                        } else {
+                            "Всередині: ${hud.inInteriorName}"
+                        }
+                        Text(
+                            text = txt,
+                            color = SkyBlue,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = hud.lockedBuildingHint != null && hud.inInteriorName == null, enter = fadeIn(), exit = fadeOut()) {
+                    hud.lockedBuildingHint?.let { hint ->
+                        Surface(
+                            color = Color(0xD81D131A),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, ActionCrimson.copy(alpha = 0.75f)),
+                        ) {
+                            Text(
+                                text = hint,
+                                color = Color(0xFFFFA8B0),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = hud.phoneCallStatus != null, enter = fadeIn(), exit = fadeOut()) {
+                    hud.phoneCallStatus?.let { status ->
+                        Surface(
+                            color = Color(0xE00F231E),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, RadarMint),
+                        ) {
+                            Text(
+                                text = status,
+                                color = RadarMint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
                 AnimatedVisibility(visible = hud.bannerText != null, enter = fadeIn(), exit = fadeOut()) {
                     hud.bannerText?.let { msg ->
                         Surface(
@@ -430,12 +506,53 @@ fun GameControlsOverlay(
                 }
             }
 
-            // Right: Hero Switcher + Camera Mode Toggle + Compact Icon Row
+            // Right: Hero Switcher + Companion Cat Badge + Camera Mode Toggle + Compact Icon Row
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                HeroSwitcherPill(hud = hud, onSwitch = onSwitchHero)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val catBorder = if (hud.activePetIsBlack) Color(0xFF94A3B8) else Color(0xFFEC7C22)
+                    val catDot = if (hud.activePetIsBlack) Color(0xFF16181E) else Color(0xFFEC7C22)
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.5.dp, catBorder),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("pet_cat_button")
+                            .clickable(onClick = onPetCat),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(catDot)
+                                    .border(1.2.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.Pets,
+                                contentDescription = "Погладити кота ${hud.activePetName}",
+                                tint = if (hud.activePetIsBlack) Color.White else Color(0xFFFF9F43),
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = hud.activePetName,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                    }
+                    HeroSwitcherPill(hud = hud, onSwitch = onSwitchHero)
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -462,6 +579,13 @@ fun GameControlsOverlay(
                             text = if (hud.cameraMode == CameraMode.FIRST_PERSON) "1-ША" else "3-ТЯ",
                             color = RadarMint,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    IconButton(onClick = onOpenPhone, modifier = Modifier.testTag("phone_button")) {
+                        Icon(
+                            Icons.Filled.PhoneAndroid,
+                            contentDescription = "Телефон 911/112",
+                            tint = if (hud.showPhone) RadarMint else SkyBlue,
                         )
                     }
                     IconButton(onClick = onOpenMap, modifier = Modifier.testTag("map_button")) {
@@ -680,7 +804,13 @@ fun GameControlsOverlay(
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
-                                if (hud.inVehicle) {
+                                if (hud.isAircraft) {
+                                    Text(
+                                        text = "Висота: ${hud.altitudeMeters} м",
+                                        color = RadarMint,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                    )
+                                } else if (hud.inVehicle) {
                                     LinearProgressIndicator(
                                         progress = { hud.nitroPercent.coerceIn(0f, 1f) },
                                         color = if (hud.isWheelieActive) SunsetGold else SkyBlue,
@@ -701,7 +831,37 @@ fun GameControlsOverlay(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (hud.isBicycleOrScooter) {
+                        if (hud.isAircraft) {
+                            HoldActionButton(
+                                label = "ВГОРУ",
+                                icon = Icons.Filled.ArrowUpward,
+                                accent = RadarMint,
+                                modifier = Modifier.size(width = 72.dp, height = 54.dp).testTag("ascend_button"),
+                                onPressedChange = { input.ascendHeld = it },
+                            )
+                            HoldActionButton(
+                                label = "ВНИЗ",
+                                icon = Icons.Filled.ArrowDownward,
+                                accent = SunsetGold,
+                                modifier = Modifier.size(width = 72.dp, height = 54.dp).testTag("descend_button"),
+                                onPressedChange = { input.descendHeld = it },
+                            )
+                        } else if (hud.isTank) {
+                            TapActionButton(
+                                label = "ГАРМАТА",
+                                icon = Icons.Filled.GpsFixed,
+                                accent = ActionCrimson,
+                                onClick = { input.punchPressed = true },
+                                modifier = Modifier.size(width = 78.dp, height = 54.dp).testTag("tank_cannon_button"),
+                            )
+                            TapActionButton(
+                                label = "СИГНАЛ",
+                                icon = Icons.Filled.NotificationsActive,
+                                accent = SunsetGold,
+                                onClick = { input.hornPressed = true },
+                                modifier = Modifier.testTag("horn_button"),
+                            )
+                        } else if (hud.isBicycleOrScooter) {
                             HoldActionButton(
                                 label = "СТАНТ",
                                 icon = Icons.Filled.TwoWheeler,
@@ -783,103 +943,225 @@ fun GameControlsOverlay(
                     }
                 }
             } else {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (hud.canSaveAtPoint) {
-                        Surface(
-                            color = Color(0xFF34E0FF),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .testTag("save_point_button")
-                                .clickable(onClick = onSaveGame),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    // Contextual building / interior / shop action row
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (hud.canOpenShopKind != null) {
+                            Surface(
+                                color = SunsetGold,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("open_shop_button")
+                                    .clickable(onClick = onOpenShop),
                             ) {
-                                Icon(Icons.Filled.Save, contentDescription = null, tint = DeepNight)
-                                Text("ЗБЕРЕГТИ", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.ShoppingBag, contentDescription = "Відкрити магазин", tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text("МАГАЗИН", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (hud.inInteriorName != null) {
+                            Surface(
+                                color = if (hud.nearExitDoor) RadarMint else Color(0xEE18263C),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.5.dp, RadarMint),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("exit_building_button")
+                                    .clickable(onClick = onExitBuilding),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ExitToApp,
+                                        contentDescription = "Вийти з будівлі",
+                                        tint = if (hud.nearExitDoor) DeepNight else RadarMint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = if (hud.nearExitDoor) "НА ВУЛИЦЮ" else "ВИЙТИ",
+                                        color = if (hud.nearExitDoor) DeepNight else RadarMint,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+                        } else if (hud.canEnterBuildingLabel != null) {
+                            Surface(
+                                color = SkyBlue,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("enter_building_button")
+                                    .clickable(onClick = onEnterBuilding),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.MeetingRoom, contentDescription = "Увійти в будівлю", tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "УВІЙТИ: ${hud.canEnterBuildingLabel}",
+                                        color = DeepNight,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                    )
+                                }
+                            }
+                        }
+                        if (hud.canSaveAtPoint) {
+                            Surface(
+                                color = Color(0xFF34E0FF),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("save_point_button")
+                                    .clickable(onClick = onSaveGame),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.Save, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text("ЗБЕРЕГТИ", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (hud.canRobBank) {
+                            Surface(
+                                color = SunsetGold,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("rob_bank_button")
+                                    .clickable(onClick = onRobBank),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.Storefront, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text("ПОГРАБУВАТИ!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (hud.canGrabTrain) {
+                            Surface(
+                                color = SunsetGold,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("train_grab_button")
+                                    .clickable { input.trainGrabPressed = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.Train, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text("ЗАЧЕП!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (hud.canEnterVehicle) {
+                            Surface(
+                                color = RadarMint,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("enter_car_button")
+                                    .clickable(onClick = onEnterExitVehicle),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = DeepNight, modifier = Modifier.size(18.dp))
+                                    Text("СІСТИ: ${hud.nearbyVehicleName}", color = DeepNight, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp))
+                                }
                             }
                         }
                     }
-                    if (hud.canRobBank) {
+
+                    // Primary Foot Controls Row: Weapon Switcher + Fire/Punch + Sprint + Jump
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val hasGun = hud.activeWeapon != WeaponType.FIST
                         Surface(
-                            color = SunsetGold,
+                            color = Color(0xDC121A2C),
                             shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, if (hasGun) SunsetGold else Color.White.copy(alpha = 0.25f)),
                             modifier = Modifier
-                                .testTag("rob_bank_button")
-                                .clickable(onClick = onRobBank),
+                                .height(66.dp)
+                                .testTag("switch_weapon_button")
+                                .clickable(onClick = onCycleWeapon),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Icon(Icons.Filled.Storefront, contentDescription = null, tint = DeepNight)
-                                Text("ПОГРАБУВАТИ!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
+                                Icon(
+                                    imageVector = if (hasGun) Icons.Filled.GpsFixed else Icons.Filled.Security,
+                                    contentDescription = "Змінити зброю",
+                                    tint = if (hasGun) SunsetGold else Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = hud.activeWeapon.titleUk,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                                )
+                                if (hasGun) {
+                                    Text(
+                                        text = if (hud.inInteriorKind == BuildingKind.WEAPON_SHOP) "ТИР ∞" else "${hud.ammo} патр.",
+                                        color = SunsetGold,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    )
+                                }
                             }
                         }
+                        TapActionButton(
+                            label = if (hasGun) "ВОГОНЬ" else "УДАР",
+                            icon = if (hasGun) Icons.Filled.GpsFixed else Icons.Filled.SportsMma,
+                            accent = if (hasGun || hud.nearbyNpcInPunchRange) ActionCrimson else SunsetGold,
+                            onClick = { input.punchPressed = true },
+                            modifier = Modifier.size(66.dp).testTag("punch_button"),
+                        )
+                        HoldActionButton(
+                            label = "БІГ",
+                            icon = Icons.Filled.DirectionsRun,
+                            accent = SkyBlue,
+                            modifier = Modifier.size(66.dp).testTag("sprint_button"),
+                            onPressedChange = { input.sprint = it },
+                        )
+                        TapActionButton(
+                            label = "СТРИБ",
+                            icon = null,
+                            accent = SunsetGold,
+                            onClick = { input.jumpPressed = true },
+                            modifier = Modifier.size(66.dp).testTag("jump_button"),
+                        )
                     }
-                    if (hud.canGrabTrain) {
-                        Surface(
-                            color = SunsetGold,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .testTag("train_grab_button")
-                                .clickable { input.trainGrabPressed = true },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Filled.Train, contentDescription = null, tint = DeepNight)
-                                Text("ЗАЧЕП!", color = DeepNight, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                    if (hud.canEnterVehicle) {
-                        Surface(
-                            color = RadarMint,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .testTag("enter_car_button")
-                                .clickable(onClick = onEnterExitVehicle),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = DeepNight)
-                                Text("СІСТИ: ${hud.nearbyVehicleName}", color = DeepNight, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                    TapActionButton(
-                        label = "УДАР",
-                        icon = Icons.Filled.SportsMma,
-                        accent = if (hud.nearbyNpcInPunchRange) ActionCrimson else SunsetGold,
-                        onClick = { input.punchPressed = true },
-                        modifier = Modifier.size(66.dp).testTag("punch_button"),
-                    )
-                    HoldActionButton(
-                        label = "БІГ",
-                        icon = Icons.Filled.DirectionsRun,
-                        accent = SkyBlue,
-                        modifier = Modifier.size(66.dp).testTag("sprint_button"),
-                        onPressedChange = { input.sprint = it },
-                    )
-                    TapActionButton(
-                        label = "СТРИБ",
-                        icon = null,
-                        accent = SunsetGold,
-                        onClick = { input.jumpPressed = true },
-                        modifier = Modifier.size(66.dp).testTag("jump_button"),
-                    )
                 }
             }
         }

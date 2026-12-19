@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
@@ -129,7 +130,7 @@ fun TitleScreenOverlay(
                     style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp, lineHeight = 40.sp),
                 )
                 Text(
-                    text = "ДІМ • БАНК • ПОЛІЦІЯ • КАРТА • ЗБЕРЕЖЕННЯ • ЕЛЕКТРИЧКА",
+                    text = "МАГАЗИНИ • ЛІЦЕЙ • ТЕЛЕФОН 911/112 • ТАНКИ І АВІАЦІЯ",
                     color = Color.White.copy(alpha = 0.9f),
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                 )
@@ -170,7 +171,7 @@ fun TitleScreenOverlay(
                 }
             }
 
-            // Right Column: Three Real Hero Portrait Cards side-by-side (Артем, Макс, Каріна)
+            // Right Column: Three Real Hero Portrait Cards side-by-side (Діма, Артем, Каріна)
             Column(
                 modifier = Modifier.widthIn(max = 390.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -187,6 +188,8 @@ fun TitleScreenOverlay(
                     HeroCard(
                         name = hud.hero1Name,
                         badge = "ГЕРОЙ 1",
+                        petLabel = "Мажор • рижий",
+                        petDotColor = Color(0xFFEC7C22),
                         resId = R.drawable.hero_1_portrait,
                         accent = HeroOneAccent,
                         selected = hud.activeHeroId == 0,
@@ -195,11 +198,13 @@ fun TitleScreenOverlay(
                             editingHeroId = 0
                             draftName = hud.hero1Name
                         },
-                        modifier = Modifier.width(120.dp).testTag("select_hero_1_card"),
+                        modifier = Modifier.width(122.dp).testTag("select_hero_1_card"),
                     )
                     HeroCard(
                         name = hud.hero2Name,
                         badge = "ГЕРОЙ 2",
+                        petLabel = "Фелікс • чорний",
+                        petDotColor = Color(0xFF1A1D24),
                         resId = R.drawable.hero_2_portrait,
                         accent = HeroTwoAccent,
                         selected = hud.activeHeroId == 1,
@@ -208,11 +213,13 @@ fun TitleScreenOverlay(
                             editingHeroId = 1
                             draftName = hud.hero2Name
                         },
-                        modifier = Modifier.width(120.dp).testTag("select_hero_2_card"),
+                        modifier = Modifier.width(122.dp).testTag("select_hero_2_card"),
                     )
                     HeroCard(
                         name = hud.hero3Name,
                         badge = "ГЕРОЙ 3",
+                        petLabel = "Фелікс • чорний",
+                        petDotColor = Color(0xFF1A1D24),
                         resId = R.drawable.hero_3_portrait,
                         accent = HeroThreeAccent,
                         selected = hud.activeHeroId == 2,
@@ -221,7 +228,7 @@ fun TitleScreenOverlay(
                             editingHeroId = 2
                             draftName = hud.hero3Name
                         },
-                        modifier = Modifier.width(120.dp).testTag("select_hero_3_card"),
+                        modifier = Modifier.width(122.dp).testTag("select_hero_3_card"),
                     )
                 }
             }
@@ -264,6 +271,8 @@ fun TitleScreenOverlay(
 private fun HeroCard(
     name: String,
     badge: String,
+    petLabel: String,
+    petDotColor: Color,
     resId: Int,
     accent: Color,
     selected: Boolean,
@@ -281,14 +290,14 @@ private fun HeroCard(
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Image(
                     painter = painterResource(id = resId),
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(70.dp)
+                        .size(66.dp)
                         .clip(CircleShape)
                         .border(2.5.dp, accent, CircleShape),
                 )
@@ -299,6 +308,29 @@ private fun HeroCard(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
                     maxLines = 1,
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0C1220))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(petDotColor)
+                            .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape),
+                    )
+                    Icon(Icons.Filled.Pets, contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(11.dp))
+                    Text(
+                        text = petLabel,
+                        color = Color.White.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        maxLines = 1,
+                    )
+                }
             }
             IconButton(
                 onClick = onEdit,

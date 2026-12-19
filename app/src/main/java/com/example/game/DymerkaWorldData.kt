@@ -63,6 +63,12 @@ object DymerkaWorldData {
     const val SAVE_X = -46f
     const val SAVE_Z = 54.5f
 
+    // Military Base at the far northern edge of the 30x30 km map
+    const val MILITARY_BASE_X = 210f
+    const val MILITARY_BASE_Z = -14200f
+    const val MILITARY_SPAWN_X = 165f
+    const val MILITARY_SPAWN_Z = -14175f
+
     // Flagpoles at Central Square
     val flagPositions: List<Pair<Float, Float>> = listOf(
         -7.5f to -7.5f,
@@ -132,15 +138,22 @@ object DymerkaWorldData {
         add(RoadRect(0f, 12000f, 12000f, 9.8f, horizontal = true))
         add(RoadRect(-12000f, 0f, 9.8f, 12000f, horizontal = false))
         add(RoadRect(12000f, 0f, 9.8f, 12000f, horizontal = false))
+
+        // Far-north Military Base access road, apron & airstrip runway
+        add(RoadRect(110f, -14200f, 110f, 8.2f, horizontal = true))
+        add(RoadRect(210f, -14200f, 90f, 44f, horizontal = true, isSidewalk = true))
+        add(RoadRect(310f, -14340f, 230f, 16f, horizontal = true))
     }
 
     val buildings: List<Building> = buildList {
-        // --- CENTRAL VELYKA DYMERKA ---
-        add(Building("monument", "Центральна площа", BuildingKind.MONUMENT, 0f, 0f, 2.6f, 2.6f, 3.4f, Color.rgb(218, 212, 198), Color.rgb(255, 198, 45)))
+        // --- CENTRAL VELYKA DYMERKA (Central Square intersection at 0,0 kept open for traffic!) ---
         add(Building("fora", "ФОРА Супермаркет", BuildingKind.FORA, -30f, -24f, 12f, 8f, 6.8f, Color.rgb(240, 244, 240), Color.rgb(34, 152, 82)))
         add(Building("school", "Димерський Ліцей", BuildingKind.SCHOOL, 36f, -25f, 15f, 8.5f, 9.5f, Color.rgb(236, 198, 128), Color.rgb(165, 68, 52), true))
         add(Building("cafe", "Кафе і Пекарня", BuildingKind.CAFE, 24f, 22f, 7.5f, 6f, 5.4f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
-        add(Building("atb", "АТБ Маркет", BuildingKind.ATB, 46f, 24f, 10.5f, 7.2f, 6.2f, Color.rgb(228, 234, 244), Color.rgb(18, 66, 152)))
+        add(Building("avrora_1", "Аврора Мультимаркет", BuildingKind.AVRORA, 48f, 22f, 8.0f, 6.0f, 5.6f, Color.rgb(252, 236, 164), Color.rgb(255, 204, 24)))
+        add(Building("kopieyka_1", "Копієчка Продукти", BuildingKind.KOPIEYKA, -88f, 22f, 8.0f, 6.0f, 5.6f, Color.rgb(248, 242, 242), Color.rgb(218, 42, 46)))
+        add(Building("sensei", "Sensei (Одяг)", BuildingKind.SENSEI, -24f, -74f, 8.5f, 5.5f, 5.8f, Color.rgb(42, 46, 56), Color.rgb(22, 24, 32)))
+        add(Building("weapon_shop", "Магазин зброї • Тир", BuildingKind.WEAPON_SHOP, -88f, -76f, 9.0f, 6.5f, 5.8f, Color.rgb(112, 84, 78), Color.rgb(72, 24, 24)))
         add(Building("novaposhta", "Нова Пошта №1", BuildingKind.NOVA_POSHTA, -54f, -22f, 6.5f, 5.5f, 4.9f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
         add(Building("townhall", "Селищна рада", BuildingKind.TOWN_HALL, -26f, -40f, 9.5f, 6.2f, 8.6f, Color.rgb(242, 236, 222), Color.rgb(52, 86, 138), true))
         add(Building("pharmacy", "Аптека", BuildingKind.PHARMACY, 18f, 38f, 5.2f, 4.5f, 4.6f, Color.rgb(242, 248, 244), Color.rgb(28, 152, 78)))
@@ -249,10 +262,17 @@ object DymerkaWorldData {
         add(Building("out_gas_mn", "АЗС Північ", BuildingKind.GAS_STATION, 32f, -1060f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
         add(Building("out_gas_ms", "АЗС Південь", BuildingKind.GAS_STATION, -32f, 1060f, 6.5f, 4.2f, 5.0f, Color.rgb(238, 240, 246), Color.rgb(22, 134, 222)))
 
-        add(Building("out_fora_n", "Маркет Північ", BuildingKind.ATB, 34f, -320f, 10f, 7f, 6.0f, Color.rgb(228, 234, 244), Color.rgb(18, 66, 152)))
+        add(Building("kopieyka_2", "Копієчка Північ", BuildingKind.KOPIEYKA, 34f, -320f, 8.5f, 6.0f, 5.8f, Color.rgb(248, 242, 242), Color.rgb(218, 42, 46)))
+        add(Building("avrora_2", "Аврора Південь", BuildingKind.AVRORA, 24f, 320f, 7.5f, 5.5f, 5.4f, Color.rgb(252, 236, 164), Color.rgb(255, 204, 24)))
         add(Building("out_cafe_s", "Придорожнє Кафе", BuildingKind.CAFE, -34f, 320f, 7.5f, 6f, 5.2f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
         add(Building("out_fora_far_e", "ФОРА Траса", BuildingKind.FORA, 1140f, -42f, 12f, 8f, 6.8f, Color.rgb(240, 244, 240), Color.rgb(34, 152, 82)))
         add(Building("out_np_far_w", "Нова Пошта №2", BuildingKind.NOVA_POSHTA, -1140f, 42f, 7f, 5.8f, 5.0f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
+
+        // --- MILITARY BASE AT FAR EDGE OF 30x30 KM MAP (z = -14200) ---
+        add(Building("mil_hangar_1", "Військовий ангар №1", BuildingKind.MILITARY_HANGAR, 155f, -14266f, 16f, 11f, 9.5f, Color.rgb(86, 98, 72), Color.rgb(54, 64, 46)))
+        add(Building("mil_hangar_2", "Військовий ангар №2", BuildingKind.MILITARY_HANGAR, 205f, -14266f, 16f, 11f, 9.5f, Color.rgb(86, 98, 72), Color.rgb(54, 64, 46)))
+        add(Building("mil_barracks", "Казарма і штаб", BuildingKind.MILITARY_HANGAR, 145f, -14135f, 14f, 8f, 6.5f, Color.rgb(102, 110, 86), Color.rgb(62, 70, 52)))
+        add(Building("mil_tower", "Радарна вежа", BuildingKind.MILITARY_TOWER, 265f, -14266f, 5.5f, 5.5f, 19.0f, Color.rgb(92, 102, 82), Color.rgb(52, 62, 48)))
     }
 
     val busStops: List<Pair<Float, Float>> = listOf(
@@ -398,7 +418,10 @@ object DymerkaWorldData {
     val landmarks: List<WorldLandmark> = listOf(
         WorldLandmark("Центральна площа", 0f, 0f, Color.rgb(255, 198, 45)),
         WorldLandmark("ФОРА Супермаркет", -30f, -24f, Color.rgb(34, 152, 82)),
-        WorldLandmark("АТБ Маркет", 46f, 24f, Color.rgb(24, 92, 198)),
+        WorldLandmark("Аврора Маркет", 48f, 22f, Color.rgb(255, 206, 22)),
+        WorldLandmark("Копієчка Продукти", -88f, 22f, Color.rgb(218, 42, 46)),
+        WorldLandmark("Sensei (Одяг)", -24f, -74f, Color.rgb(255, 198, 45)),
+        WorldLandmark("Магазин зброї • Тир", -88f, -76f, Color.rgb(255, 112, 62)),
         WorldLandmark("Нова Пошта №1", -54f, -22f, Color.rgb(220, 32, 42)),
         WorldLandmark("Селищна рада", -26f, -40f, Color.rgb(255, 214, 52)),
         WorldLandmark("Димерський Ліцей", 36f, -25f, Color.rgb(236, 178, 72)),
@@ -422,6 +445,7 @@ object DymerkaWorldData {
         WorldLandmark("Логіст. центр Схід", 820f, 40f, Color.rgb(168, 178, 192)),
         WorldLandmark("Агробаза Захід", -820f, -40f, Color.rgb(196, 188, 174)),
         WorldLandmark("Траса Кільцева 30×30 км", 5000f, 0f, Color.rgb(255, 208, 62)),
+        WorldLandmark("ВІЙСЬКОВА БАЗА", MILITARY_BASE_X, MILITARY_BASE_Z, Color.rgb(122, 178, 78)),
     )
 
     val missionStarts: List<MissionStartMarker> = listOf(
@@ -443,20 +467,21 @@ object DymerkaWorldData {
 
     val heroDialogues: List<HeroDialogue> = listOf(
         HeroDialogue(0, 2, "Каріно, бачила ту тачку? Погнали покатаємось!"),
-        HeroDialogue(2, 0, "Артеме, тільки без штрафів — поліція поруч!"),
+        HeroDialogue(2, 0, "Дімо, тільки без штрафів — поліція поруч!"),
         HeroDialogue(1, 2, "Каріно, тримайся, зараз покажу стант на BMX!"),
-        HeroDialogue(2, 1, "Максе, ти тільки не падай з велика!"),
-        HeroDialogue(0, 1, "Брате, давай перевіримо, чи їде вже електричка!"),
-        HeroDialogue(1, 0, "Якщо що — зустрінемось біля нашого дому!"),
-        HeroDialogue(0, 2, "Ходімо в ФОРУ за морозивом після місії!"),
-        HeroDialogue(2, 0, "І заїдемо в Нову Пошту за посилкою!"),
-        HeroDialogue(1, 0, "Слухай, ця пісня на радіо — просто топ!"),
-        HeroDialogue(2, 1, "Обережно біля банку, там багато охорони."),
+        HeroDialogue(2, 1, "Артеме, ти тільки не падай з велика!"),
+        HeroDialogue(0, 1, "Артеме, давай перевіримо, чи їде вже електричка!"),
+        HeroDialogue(1, 0, "Дімо, зустрінемось у нас вдома чи зайдемо в Sensei!"),
+        HeroDialogue(0, 2, "Ходімо в Копієчку чи Аврору після місії!"),
+        HeroDialogue(2, 0, "І заїдемо в тир потренуватись зі зброєю!"),
+        HeroDialogue(1, 0, "Дімо, ця пісня на радіо — просто топ!"),
+        HeroDialogue(2, 1, "Обережно на півночі — там аж в кінці карти військова база!"),
     )
 
     fun districtName(x: Float, z: Float): String {
         val dist = kotlin.math.hypot(x, z)
         return when {
+            hypot(x - MILITARY_BASE_X, z - MILITARY_BASE_Z) < 420f -> "Військова база • $AREA_LABEL"
             dist < 65f -> "Центр • $AREA_LABEL"
             x < -100f && kotlin.math.abs(z) < 90f && dist < 350f -> "Промзона • $AREA_LABEL"
             x > 100f && kotlin.math.abs(z) < 90f && dist < 350f -> "ЖК / Ставок • $AREA_LABEL"
@@ -468,14 +493,67 @@ object DymerkaWorldData {
         }
     }
 
+    private fun hypot(a: Float, b: Float): Float = kotlin.math.hypot(a, b)
+
+    fun isBuildingEnterable(kind: BuildingKind): Boolean = when (kind) {
+        BuildingKind.SCHOOL,
+        BuildingKind.SENSEI,
+        BuildingKind.WEAPON_SHOP,
+        BuildingKind.KOPIEYKA,
+        BuildingKind.AVRORA,
+        BuildingKind.FORA,
+        BuildingKind.CAFE,
+        BuildingKind.PHARMACY,
+        BuildingKind.NOVA_POSHTA,
+        BuildingKind.BANK,
+        BuildingKind.POLICE_STATION,
+        BuildingKind.HOSPITAL,
+        BuildingKind.TOWN_HALL,
+        BuildingKind.HOME,
+        BuildingKind.HOUSE -> true
+        else -> false
+    }
+
+    fun shopKindForBuilding(kind: BuildingKind): ShopKind? = when (kind) {
+        BuildingKind.SENSEI -> ShopKind.SENSEI
+        BuildingKind.WEAPON_SHOP -> ShopKind.WEAPONS
+        BuildingKind.KOPIEYKA, BuildingKind.FORA, BuildingKind.CAFE -> ShopKind.KOPIEYKA
+        BuildingKind.AVRORA, BuildingKind.PHARMACY -> ShopKind.AVRORA
+        else -> null
+    }
+
+    fun doorPosition(b: Building): Pair<Float, Float> {
+        val frontPlusZ = when (b.kind) {
+            BuildingKind.FORA,
+            BuildingKind.NOVA_POSHTA,
+            BuildingKind.TOWN_HALL,
+            BuildingKind.SCHOOL,
+            BuildingKind.POLICE_STATION,
+            BuildingKind.HOSPITAL,
+            BuildingKind.HOME,
+            BuildingKind.SENSEI,
+            BuildingKind.WEAPON_SHOP -> true
+            BuildingKind.AVRORA,
+            BuildingKind.KOPIEYKA -> b.z < 0f
+            BuildingKind.BANK,
+            BuildingKind.CAFE,
+            BuildingKind.PHARMACY,
+            BuildingKind.STATION,
+            BuildingKind.GAS_STATION -> false
+            else -> b.z < 0f
+        }
+        val dz = if (frontPlusZ) b.z + b.halfD + 1.4f else b.z - b.halfD - 1.4f
+        return b.x to dz
+    }
+
     fun createMission(type: MissionType): ActiveMission = when (type) {
         MissionType.DELIVERY -> ActiveMission(
             type = type,
             title = "Торт для Каріни",
             checkpoints = listOf(
-                MissionCheckpoint(24f, 12f, "Кафе", "Каріна", "Артеме, забери мій торт у Кафе біля площі!"),
-                MissionCheckpoint(-54f, -12f, "Нова Пошта", "Артем", "Забрав! Тепер швидко заскочимо на Нову Пошту."),
-                MissionCheckpoint(36f, -12f, "Ліцей", "Макс", "Клас! Зараз друзі біля Ліцею зацінять."),
+                MissionCheckpoint(24f, 12f, "Кафе", "Каріна", "Дімо, забери мій торт у Кафе біля площі!"),
+                MissionCheckpoint(-54f, -12f, "Нова Пошта", "Діма", "Забрав! Тепер швидко заскочимо на Нову Пошту."),
+                MissionCheckpoint(36f, -12f, "Ліцей", "Артем", "Клас! Зараз друзі біля Ліцею зацінять."),
                 MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Каріна", "Вези все додому — святкуємо!"),
             ),
             timeLeft = 105f,
@@ -485,10 +563,10 @@ object DymerkaWorldData {
             type = type,
             title = "Справа в банку",
             checkpoints = listOf(
-                MissionCheckpoint(BANK_ROB_X, BANK_ROB_Z, "БАНК", "Макс", "Дивись уважно — чи не бачить нас поліція біля Банку!"),
-                MissionCheckpoint(46f, 12f, "АТБ", "Артем", "Сумку забрали! Заховайся за АТБ."),
+                MissionCheckpoint(BANK_ROB_X, BANK_ROB_Z, "БАНК", "Артем", "Дивись уважно — чи не бачить нас поліція біля Банку!"),
+                MissionCheckpoint(48f, 12f, "Аврора", "Діма", "Сумку забрали! Заховайся біля Аврори."),
                 MissionCheckpoint(24f, -72f, "Храм", "Каріна", "Тепер їдемо до Свято-Покровського храму."),
-                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Макс", "Тікаємо додому і зберігаємо здобич!"),
+                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Артем", "Тікаємо додому і зберігаємо здобич!"),
             ),
             timeLeft = 120f,
             reward = 1100,
@@ -497,10 +575,10 @@ object DymerkaWorldData {
             type = type,
             title = "Рейс електрички",
             checkpoints = listOf(
-                MissionCheckpoint(-24f, 74f, "Станція", "Артем", "Поспішай на станцію — електричка ось-ось прийде!"),
-                MissionCheckpoint(46f, 72f, "Східна колія", "Макс", "Круто! Перевір вантаж вздовж колії."),
+                MissionCheckpoint(-24f, 74f, "Станція", "Діма", "Поспішай на станцію — електричка ось-ось прийде!"),
+                MissionCheckpoint(46f, 72f, "Східна колія", "Артем", "Круто! Перевір вантаж вздовж колії."),
                 MissionCheckpoint(-46f, 18f, "АЗС", "Каріна", "Тепер заправимось на АЗС біля дому."),
-                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Артем", "Місія майже зроблена — додому!"),
+                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Діма", "Місія майже зроблена — додому!"),
             ),
             timeLeft = 110f,
             reward = 850,
@@ -509,10 +587,10 @@ object DymerkaWorldData {
             type = type,
             title = "Гран-прі 30×30 км",
             checkpoints = listOf(
-                MissionCheckpoint(180f, 0f, "Броварська пряма", "Макс", "Газ у підлогу! Доведи, що ти найшвидший!"),
+                MissionCheckpoint(180f, 0f, "Броварська пряма", "Артем", "Газ у підлогу! Доведи, що ти найшвидший!"),
                 MissionCheckpoint(560f, 0f, "Східна об'їзна", "Каріна", "Ого, яка швидкість! Тримайся дороги!"),
-                MissionCheckpoint(560f, 560f, "Південний поворот", "Артем", "Плавний дрифт на повороті!"),
-                MissionCheckpoint(0f, 560f, "Південна пряма", "Макс", "Вмикай нітро — фініш попереду!"),
+                MissionCheckpoint(560f, 560f, "Південний поворот", "Діма", "Плавний дрифт на повороті!"),
+                MissionCheckpoint(0f, 560f, "Південна пряма", "Артем", "Вмикай нітро — фініш попереду!"),
                 MissionCheckpoint(0f, 0f, "Центральна площа", "Каріна", "Фініш! Ми чемпіони Великої Димерки!"),
             ),
             timeLeft = 150f,
@@ -523,8 +601,8 @@ object DymerkaWorldData {
             title = "Порятунок біля ставка",
             checkpoints = listOf(
                 MissionCheckpoint(44f, -48f, "Ставок", "Каріна", "Хтось загубив аптечку біля ставку! Заберімо."),
-                MissionCheckpoint(HOSPITAL_SPAWN_X, HOSPITAL_SPAWN_Z, "Лікарня", "Артем", "Швидко доставляємо в Лікарню!"),
-                MissionCheckpoint(-30f, -12f, "ФОРА", "Макс", "Супер! Заскочимо у ФОРУ за водою."),
+                MissionCheckpoint(HOSPITAL_SPAWN_X, HOSPITAL_SPAWN_Z, "Лікарня", "Діма", "Швидко доставляємо в Лікарню!"),
+                MissionCheckpoint(-30f, -12f, "ФОРА", "Артем", "Супер! Заскочимо у ФОРУ за водою."),
                 MissionCheckpoint(POLICE_SPAWN_X, POLICE_SPAWN_Z, "Відділок поліції", "Каріна", "Передамо звіт у відділок поліції."),
             ),
             timeLeft = 120f,
@@ -549,6 +627,13 @@ object DymerkaWorldData {
         VehicleState(8, VehicleType.POLICE, 68f, 0f, 44f, 180f, color = Color.rgb(245, 248, 255), aiTargetIndex = 4),
         VehicleState(14, VehicleType.POLICE, 38f, 0f, 55f, 90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 3),
         VehicleState(15, VehicleType.POLICE, 54f, 0f, 55f, -90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 4),
+        // Military Base vehicles at far north end of 30x30 km map!
+        VehicleState(16, VehicleType.TANK, 165f, 0f, -14195f, 180f, color = Color.rgb(74, 88, 56), isPlayerOwned = true),
+        VehicleState(17, VehicleType.TANK, 188f, 0f, -14195f, 180f, color = Color.rgb(84, 96, 62), isPlayerOwned = true),
+        VehicleState(18, VehicleType.HELICOPTER, 232f, 0f, -14190f, 180f, color = Color.rgb(66, 82, 54), isPlayerOwned = true),
+        VehicleState(19, VehicleType.HELICOPTER, 266f, 0f, -14190f, 180f, color = Color.rgb(52, 68, 76), isPlayerOwned = true),
+        VehicleState(20, VehicleType.AIRPLANE, 185f, 0f, -14340f, 90f, color = Color.rgb(198, 206, 214), isPlayerOwned = true),
+        VehicleState(21, VehicleType.AIRPLANE, 315f, 0f, -14340f, 90f, color = Color.rgb(92, 108, 78), isPlayerOwned = true),
     )
 
     fun createInitialNpcs(): MutableList<NpcPedestrian> = buildList {
@@ -636,7 +721,7 @@ object DymerkaWorldData {
         PickupItem(5, PickupKind.HEALTH, 36f, 1.15f, -12.5f), // School
         PickupItem(6, PickupKind.HEALTH, -46f, 1.15f, 12.5f), // Gas station
         PickupItem(7, PickupKind.HEALTH, -24f, 1.15f, 72f), // Station
-        PickupItem(8, PickupKind.HEALTH, 46f, 1.15f, 12.5f), // ATB
+        PickupItem(8, PickupKind.HEALTH, 48f, 1.15f, 12.5f), // Avrora
         PickupItem(9, PickupKind.HEALTH, 260f, 1.15f, -12f),
         PickupItem(10, PickupKind.HEALTH, -260f, 1.15f, 12f),
         // Body Armor (Бронежилети)
@@ -648,6 +733,7 @@ object DymerkaWorldData {
         PickupItem(106, PickupKind.ARMOR, -138f, 1.15f, 12f), // Industrial zone
         PickupItem(107, PickupKind.ARMOR, 108f, 1.15f, 12f), // East apartments
         PickupItem(108, PickupKind.ARMOR, HOSPITAL_SPAWN_X + 5f, 1.15f, HOSPITAL_SPAWN_Z),
+        PickupItem(109, PickupKind.ARMOR, -88f, 1.15f, -66f), // Near Weapon Shop
     )
 
     fun createInitialOfficers(): MutableList<PoliceOfficer> = mutableListOf(
@@ -662,5 +748,45 @@ object DymerkaWorldData {
         PoliceOfficer(6, 16f, 0f, -12.5f, yaw = -90f, homeX = 16f, homeZ = -12.5f, axisX = true, patrolDist = 14f),
         PoliceOfficer(7, -14f, 0f, 70f, yaw = 90f, homeX = -14f, homeZ = 70f, axisX = true, patrolDist = 16f),
         PoliceOfficer(8, HOSPITAL_SPAWN_X + 4f, 0f, HOSPITAL_SPAWN_Z + 1f, yaw = 90f, homeX = HOSPITAL_SPAWN_X, homeZ = HOSPITAL_SPAWN_Z + 1f, axisX = true, patrolDist = 10f),
+    )
+
+    fun createInitialCats(): MutableList<CatEntity> = mutableListOf(
+        // Hero 1 (Діма) ginger cat — Мажор
+        CatEntity(
+            id = 101,
+            x = -4.2f,
+            z = 14.0f,
+            yaw = 180f,
+            furColor = Color.rgb(236, 124, 34),
+            accentColor = Color.rgb(255, 224, 186),
+            speed = 5.4f,
+            homeX = -4.2f,
+            homeZ = 14.0f,
+            visibleTimer = 999f,
+            name = "Мажор",
+            ownerHeroId = 0,
+        ),
+        // Hero 2 (Артем) & Hero 3 (Каріна) black cat — Фелікс
+        CatEntity(
+            id = 102,
+            x = 1.6f,
+            z = 16.0f,
+            yaw = 180f,
+            furColor = Color.rgb(22, 24, 28),
+            accentColor = Color.rgb(34, 38, 46),
+            speed = 5.4f,
+            homeX = 1.6f,
+            homeZ = 16.0f,
+            visibleTimer = 999f,
+            name = "Фелікс",
+            ownerHeroId = 1,
+        ),
+        // Rare neighborhood cats near park, Hero Home, School yard, and cottages
+        CatEntity(1, -38f, 56f, 45f, Color.rgb(238, 146, 54), Color.rgb(252, 242, 224), homeX = -38f, homeZ = 56f, visibleTimer = 40f),
+        CatEntity(2, 42f, -44f, 120f, Color.rgb(42, 44, 52), Color.rgb(246, 246, 250), homeX = 42f, homeZ = -44f, visibleTimer = 32f),
+        CatEntity(3, -16f, -64f, -40f, Color.rgb(168, 174, 186), Color.rgb(236, 240, 246), homeX = -16f, homeZ = -64f, visibleTimer = 28f),
+        CatEntity(4, 108f, -72f, 210f, Color.rgb(244, 236, 220), Color.rgb(196, 112, 46), homeX = 108f, homeZ = -72f, visibleTimer = 36f),
+        CatEntity(5, -104f, -78f, 15f, Color.rgb(218, 118, 42), Color.rgb(248, 242, 232), homeX = -104f, homeZ = -78f, visibleTimer = 30f),
+        CatEntity(6, 98f, 118f, -90f, Color.rgb(112, 116, 126), Color.rgb(240, 240, 244), homeX = 98f, homeZ = 118f, visibleTimer = 35f),
     )
 }

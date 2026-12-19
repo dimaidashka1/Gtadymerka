@@ -37,12 +37,20 @@ enum class VehicleType(
     SWAT("КОРД / Спецназ", 33f, 21f, 2.35f, 1.32f, 2.8f, 1.0f, 0.95f, 0),
     APC("БТР / Армія", 29f, 16f, 1.8f, 1.55f, 3.5f, 1.25f, 0.68f, 0),
     SCOOTER("Скутер", 26f, 21f, 3.35f, 0.55f, 1.25f, 0.55f, 0.35f, 300),
+    TANK("Танк Т-64", 21f, 12f, 1.35f, 1.85f, 3.7f, 1.15f, 0.75f, 0),
+    HELICOPTER("Вертоліт Мі-8", 38f, 22f, 2.2f, 1.75f, 4.4f, 1.45f, 0.9f, 0),
+    AIRPLANE("Літак Ан-2", 58f, 26f, 1.75f, 3.6f, 4.3f, 1.1f, 0.8f, 0),
+    FIRE_TRUCK("Пожежна ДСНС", 29f, 16f, 1.9f, 1.32f, 3.6f, 1.28f, 0.85f, 0),
+    AMBULANCE("Швидка 103", 33f, 20f, 2.3f, 1.22f, 2.95f, 1.05f, 0.85f, 0),
 }
 
 enum class BuildingKind {
     SCHOOL,
     FORA,
-    ATB,
+    SENSEI,
+    WEAPON_SHOP,
+    KOPIEYKA,
+    AVRORA,
     NOVA_POSHTA,
     TOWN_HALL,
     PHARMACY,
@@ -54,12 +62,49 @@ enum class BuildingKind {
     WATER_TOWER,
     HOUSE,
     APARTMENT,
-    MONUMENT,
     BANK,
     POLICE_STATION,
     HOSPITAL,
     HOME,
     SAVE_POINT,
+    MILITARY_HANGAR,
+    MILITARY_TOWER,
+}
+
+enum class WeaponType(
+    val titleUk: String,
+    val price: Int,
+    val damage: Int,
+    val fireRate: Float,
+    val spread: Float,
+    val pellets: Int,
+    val range: Float,
+) {
+    FIST("Кулаки", 0, 1, 0.28f, 0f, 0, 3.9f),
+    PISTOL("Пістолет ПМ", 250, 2, 0.34f, 0.03f, 1, 56f),
+    SHOTGUN("Дробовик", 650, 2, 0.72f, 0.14f, 4, 34f),
+    RIFLE("Автомат АК", 1100, 2, 0.14f, 0.05f, 1, 72f),
+}
+
+enum class ShopKind(val titleUk: String, val subtitleUk: String) {
+    SENSEI("SENSEI • ОДЯГ", "Стильний одяг для Діми, Артема і Каріни"),
+    WEAPONS("МАГАЗИН ЗБРОЇ • ТИР", "Купуй зброю та тренуйся у тирі"),
+    KOPIEYKA("КОПІЄЧКА", "Свіжа їжа, напої та перекус"),
+    AVRORA("АВРОРА", "Броня, аптечки та корисні дрібниці"),
+}
+
+enum class EmergencyService(val titleUk: String, val numberUk: String) {
+    POLICE("Поліція", "102"),
+    FIRE("Пожежники ДСНС", "101"),
+    AMBULANCE("Швидка допомога", "103"),
+}
+
+enum class InteriorNpcRole {
+    STUDENT,
+    TEACHER,
+    HOMEOWNER,
+    CLERK,
+    GUARD,
 }
 
 enum class EndState {
@@ -181,15 +226,70 @@ data class BulletTracer(
     var vz: Float,
     var life: Float,
     var maxLife: Float,
+    val fromPlayer: Boolean = false,
+    val damage: Int = 1,
+    val isCannon: Boolean = false,
+)
+
+data class CatEntity(
+    val id: Int,
+    var x: Float,
+    var z: Float,
+    var yaw: Float,
+    val furColor: Int,
+    val accentColor: Int,
+    var speed: Float = 1.6f,
+    var walkPhase: Float = 0f,
+    var stateTimer: Float = 2f,
+    var wanderYaw: Float = 0f,
+    var meowCooldown: Float = 0f,
+    val homeX: Float,
+    val homeZ: Float,
+    var visibleTimer: Float = 0f,
+    val name: String = "",
+    val ownerHeroId: Int? = null,
+)
+
+data class InteriorNpc(
+    val id: Int,
+    val role: InteriorNpcRole,
+    var x: Float,
+    var z: Float,
+    var yaw: Float,
+    var speed: Float,
+    var walkPhase: Float,
+    val shirtColor: Int,
+    val pantsColor: Int,
+    val hairColor: Int,
+    val skinColor: Int,
+    var homeX: Float,
+    var homeZ: Float,
+    var patrolDist: Float,
+    var dir: Float = 1f,
+    var axisX: Boolean = true,
+    var scoldCooldown: Float = 0f,
+    val scale: Float = 1f,
+)
+
+data class RangeTarget(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    val baseX: Float,
+    val moveSpeed: Float,
+    val moveRange: Float,
+    var hitTimer: Float = 0f,
+    var phase: Float = 0f,
 )
 
 data class HeroState(
     val id: Int,
     var name: String,
-    val shirtColor: Int,
-    val sleeveColor: Int,
-    val pantsColor: Int,
-    val shoeColor: Int,
+    var shirtColor: Int,
+    var sleeveColor: Int,
+    var pantsColor: Int,
+    var shoeColor: Int,
     val hairColor: Int,
     var x: Float,
     var y: Float,
@@ -351,6 +451,8 @@ data class ControlInput(
     @Volatile var wheelieHeld: Boolean = false,
     @Volatile var handbrake: Boolean = false,
     @Volatile var hornPressed: Boolean = false,
+    @Volatile var ascendHeld: Boolean = false,
+    @Volatile var descendHeld: Boolean = false,
     @Volatile var cameraYawDelta: Float = 0f,
     @Volatile var cameraPitchDelta: Float = 0f,
 )
@@ -379,6 +481,9 @@ enum class BlipKind {
     TRAIN,
     HOME,
     SAVE,
+    SHOP,
+    MILITARY_BASE,
+    CAT,
 }
 
 data class GameHudState(
@@ -386,9 +491,11 @@ data class GameHudState(
     val timeOfDay: TimeOfDay = TimeOfDay.SUNSET,
     val cameraMode: CameraMode = CameraMode.FIRST_PERSON,
     val activeHeroId: Int = 0,
-    val hero1Name: String = "Артем",
-    val hero2Name: String = "Макс",
+    val hero1Name: String = "Діма",
+    val hero2Name: String = "Артем",
     val hero3Name: String = "Каріна",
+    val activePetName: String = "Мажор",
+    val activePetIsBlack: Boolean = false,
     val cash: Int = 500,
     val score: Int = 0,
     val health: Int = 100,
@@ -407,6 +514,19 @@ data class GameHudState(
     val canSaveAtPoint: Boolean = false,
     val hasSavedGame: Boolean = false,
     val showMap: Boolean = false,
+    val showPhone: Boolean = false,
+    val phoneCallStatus: String? = null,
+    val activeShop: ShopKind? = null,
+    val inInteriorName: String? = null,
+    val inInteriorKind: BuildingKind? = null,
+    val canEnterBuildingLabel: String? = null,
+    val lockedBuildingHint: String? = null,
+    val nearExitDoor: Boolean = false,
+    val canOpenShopKind: ShopKind? = null,
+    val activeWeapon: WeaponType = WeaponType.FIST,
+    val ownedWeapons: Set<WeaponType> = setOf(WeaponType.FIST),
+    val ammo: Int = 0,
+    val weaponSkill: Int = 0,
     val subtitleSpeaker: String? = null,
     val subtitleTo: String? = null,
     val subtitleText: String? = null,
@@ -418,6 +538,9 @@ data class GameHudState(
     val nitroPercent: Float = 1f,
     val inVehicle: Boolean = false,
     val isBicycleOrScooter: Boolean = false,
+    val isAircraft: Boolean = false,
+    val isTank: Boolean = false,
+    val altitudeMeters: Int = 0,
     val isWheelieActive: Boolean = false,
     val wheelieComboCash: Int = 0,
     val canGrabTrain: Boolean = false,
@@ -428,7 +551,7 @@ data class GameHudState(
     val canEnterVehicle: Boolean = false,
     val nearbyVehicleName: String = "",
     val nearestLandmark: String = "Центральна площа",
-    val districtLabel: String = "Центр • 12 км²",
+    val districtLabel: String = "Центр • 30×30 км",
     val activeMissionTitle: String? = null,
     val activeMissionStep: String? = null,
     val activeMissionTimeLeft: Int = 0,

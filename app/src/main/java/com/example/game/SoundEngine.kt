@@ -60,6 +60,18 @@ class SoundEngine {
 
     fun playWasted() = playToneSeq(listOf(330f to 0.18f, 247f to 0.18f, 165f to 0.34f), 0.26f)
 
+    fun playMeow() = playToneSeq(listOf(720f to 0.08f, 940f to 0.11f, 680f to 0.14f), 0.22f)
+
+    fun playPhoneBeep(freq: Float = 860f) = playToneSeq(listOf(freq to 0.06f), 0.18f)
+
+    fun playPhoneDial() = playToneSeq(listOf(440f to 0.12f, 440f to 0.12f), 0.18f)
+
+    fun playCashRegister() = playToneSeq(listOf(987f to 0.06f, 1318f to 0.12f, 1568f to 0.14f), 0.22f)
+
+    fun playTankCannon() = playSweep(160f, 38f, 0.24f, 0.32f)
+
+    fun playDoorOpen() = playSweep(180f, 320f, 0.12f, 0.18f)
+
     private fun submit(block: () -> Unit) {
         if (!enabled || released.get() || executor.isShutdown) return
         if (!playing.compareAndSet(false, true)) return

@@ -27,7 +27,11 @@ class TextureFactory(private val context: Context) {
     var flagUa = 0
     var rampStripes = 0
     var signFora = 0
-    var signAtb = 0
+    var signSensei = 0
+    var signWeaponShop = 0
+    var signKopieyka = 0
+    var signAvrora = 0
+    var signMilitary = 0
     var signNovaPoshta = 0
     var signTownHall = 0
     var signPharmacy = 0
@@ -58,7 +62,11 @@ class TextureFactory(private val context: Context) {
         flagUa = uploadAndRecycle(makeUaFlag(), repeat = false)
         rampStripes = uploadAndRecycle(makeRampStripes(), repeat = true)
         signFora = uploadAndRecycle(makeSign("ФОРА", "СУПЕРМАРКЕТ", Color.rgb(24, 146, 76), Color.WHITE, Color.rgb(255, 224, 62)), repeat = false)
-        signAtb = uploadAndRecycle(makeSign("АТБ", "МАРКЕТ", Color.rgb(18, 62, 146), Color.WHITE, Color.rgb(232, 42, 48)), repeat = false)
+        signSensei = uploadAndRecycle(makeSign("SENSEI", "МАГАЗИН ОДЯГУ", Color.rgb(22, 24, 32), Color.WHITE, Color.rgb(255, 198, 45)), repeat = false)
+        signWeaponShop = uploadAndRecycle(makeSign("ЗБРОЯ • ТИР", "СТРІЛЬБА І ТРЕНУВАННЯ", Color.rgb(72, 24, 24), Color.WHITE, Color.rgb(255, 168, 38)), repeat = false)
+        signKopieyka = uploadAndRecycle(makeSign("КОПІЄЧКА", "ПРОДУКТИ • НАПОЇ", Color.rgb(218, 42, 46), Color.WHITE, Color.rgb(255, 224, 52)), repeat = false)
+        signAvrora = uploadAndRecycle(makeSign("АВРОРА", "МУЛЬТИМАРКЕТ", Color.rgb(255, 206, 22), Color.rgb(22, 26, 36), Color.rgb(214, 42, 52)), repeat = false)
+        signMilitary = uploadAndRecycle(makeSign("ВОЄННА БАЗА", "ТАНКИ • ГЕЛІКОПТЕРИ • ЛІТАК", Color.rgb(44, 58, 36), Color.rgb(255, 214, 58), Color.rgb(186, 198, 128)), repeat = false)
         signNovaPoshta = uploadAndRecycle(makeSign("НОВА ПОШТА", "ВІДДІЛЕННЯ №1", Color.rgb(220, 32, 42), Color.WHITE, Color.rgb(255, 224, 224)), repeat = false)
         signTownHall = uploadAndRecycle(makeSign("СЕЛИЩНА РАДА", "ВЕЛИКА ДИМЕРКА", Color.rgb(24, 66, 134), Color.rgb(255, 218, 52), Color.WHITE), repeat = false)
         signPharmacy = uploadAndRecycle(makeSign("АПТЕКА", "ЦІЛОДОБОВО", Color.rgb(240, 248, 244), Color.rgb(24, 152, 76), Color.rgb(24, 152, 76)), repeat = false)

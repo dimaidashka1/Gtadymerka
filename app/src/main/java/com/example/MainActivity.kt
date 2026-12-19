@@ -31,6 +31,8 @@ import com.example.ui.FullMapOverlay
 import com.example.ui.GameControlsOverlay
 import com.example.ui.GarageOverlay
 import com.example.ui.PauseMenuOverlay
+import com.example.ui.PhoneOverlay
+import com.example.ui.ShopOverlay
 import com.example.ui.TitleScreenOverlay
 import com.example.ui.theme.MyApplicationTheme
 
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme {
                 DymerkaGameRoot(
                     sim = simulation,
+                    soundEngine = soundEngine,
                     onGlViewCreated = { glView = it },
                 )
             }
@@ -113,12 +116,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DymerkaGameRoot(
     sim: GameSimulation,
+    soundEngine: SoundEngine,
     onGlViewCreated: (GLSurfaceView) -> Unit,
 ) {
     var hud by remember { mutableStateOf(sim.buildHudSnapshot()) }
 
-    BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage || hud.showMap) {
+    BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage || hud.showMap || hud.showPhone || hud.activeShop != null) {
         when {
+            hud.activeShop != null -> {
+                sim.closeShop()
+                hud = sim.buildHudSnapshot()
+            }
+            hud.showPhone -> {
+                sim.setPhoneVisible(false)
+                hud = sim.buildHudSnapshot()
+            }
             hud.showMap -> {
                 sim.setMapVisible(false)
                 hud = sim.buildHudSnapshot()
@@ -186,7 +198,7 @@ private fun DymerkaGameRoot(
                 )
             }
             GamePhase.PLAYING -> {
-                if (!hud.showGarage && !hud.showMap) {
+                if (!hud.showGarage && !hud.showMap && !hud.showPhone && hud.activeShop == null) {
                     GameControlsOverlay(
                         hud = hud,
                         input = sim.input,
@@ -236,6 +248,30 @@ private fun DymerkaGameRoot(
                         },
                         onRobBank = {
                             sim.triggerBankRobbery()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onOpenPhone = {
+                            sim.setPhoneVisible(true)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onEnterBuilding = {
+                            sim.enterNearbyBuilding()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onExitBuilding = {
+                            sim.exitInterior()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onOpenShop = {
+                            sim.openShop()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onCycleWeapon = {
+                            sim.cycleWeapon()
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onPetCat = {
+                            sim.petActiveCat()
                             hud = sim.buildHudSnapshot()
                         },
                     )
@@ -321,6 +357,56 @@ private fun DymerkaGameRoot(
                 },
                 onUpgradeNitro = {
                     sim.buyNitroUpgrade()
+                    hud = sim.buildHudSnapshot()
+                },
+            )
+        }
+
+        if (hud.showPhone) {
+            PhoneOverlay(
+                hud = hud,
+                onDialBeep = { soundEngine.playPhoneBeep() },
+                onDialEmergency = { number, service ->
+                    sim.dialEmergency(number, service)
+                    hud = sim.buildHudSnapshot()
+                },
+                onClose = {
+                    sim.setPhoneVisible(false)
+                    hud = sim.buildHudSnapshot()
+                },
+            )
+        }
+
+        hud.activeShop?.let { shopKind ->
+            ShopOverlay(
+                hud = hud,
+                shopKind = shopKind,
+                onClose = {
+                    sim.closeShop()
+                    hud = sim.buildHudSnapshot()
+                },
+                onBuySenseiOutfit = { heroId, name, shirt, sleeve, pants, shoe, price ->
+                    sim.buySenseiOutfit(heroId, name, shirt, sleeve, pants, shoe, price)
+                    hud = sim.buildHudSnapshot()
+                },
+                onBuyWeapon = { weapon ->
+                    sim.buyShopWeapon(weapon)
+                    hud = sim.buildHudSnapshot()
+                },
+                onBuyAmmoPack = { amount, price ->
+                    sim.buyAmmoPack(amount, price)
+                    hud = sim.buildHudSnapshot()
+                },
+                onStartRangeTraining = {
+                    sim.startRangeTraining()
+                    hud = sim.buildHudSnapshot()
+                },
+                onBuyKopieykaItem = { title, heal, price ->
+                    sim.buyKopieykaItem(title, heal, price)
+                    hud = sim.buildHudSnapshot()
+                },
+                onBuyAvroraItem = { title, armor, heal, price ->
+                    sim.buyAvroraItem(title, armor, heal, price)
                     hud = sim.buildHudSnapshot()
                 },
             )

@@ -31,7 +31,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.LocalPolice
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.ZoomIn
@@ -299,6 +302,12 @@ fun FullMapOverlay(
                                     BlipKind.HEALTH -> if (!worldZoomOut) drawCircle(RadarMint, radius = 4.5f, center = Offset(bx, by))
                                     BlipKind.ARMOR -> if (!worldZoomOut) drawCircle(SkyBlue, radius = 4.5f, center = Offset(bx, by))
                                     BlipKind.VEHICLE -> if (!worldZoomOut) drawCircle(Color.White.copy(alpha = 0.7f), radius = 3.2f, center = Offset(bx, by))
+                                    BlipKind.SHOP -> drawCircle(Color(blip.color), radius = if (worldZoomOut) 4.2f else 6.8f, center = Offset(bx, by))
+                                    BlipKind.MILITARY_BASE -> {
+                                        drawCircle(Color(0xFF7EC84E), radius = 11f, center = Offset(bx, by))
+                                        drawCircle(Color(0xFF182A12), radius = 5.2f, center = Offset(bx, by))
+                                    }
+                                    BlipKind.CAT -> if (!worldZoomOut) drawCircle(Color(0xFFFFB448), radius = 4.2f, center = Offset(bx, by))
                                     BlipKind.NPC -> {}
                                 }
                             }
@@ -353,6 +362,9 @@ fun FullMapOverlay(
                         LegendRow(Icons.Filled.Save, Color(0xFF34E0FF), "Збереження", "Точка запису прогресу")
                         LegendRow(Icons.Filled.LocalHospital, ActionCrimson, "Лікарня", "Аптечки та респавн")
                         LegendRow(Icons.Filled.Train, Color(0xFFB4E4FF), "Електричка", "Можна робити ЗАЧЕП")
+                        LegendRow(Icons.Filled.Storefront, SunsetGold, "Магазини і Ліцей", "Sensei, Тир, Копієчка, Аврора")
+                        LegendRow(Icons.Filled.Security, Color(0xFF7EC84E), "Військова база", "Танк, вертоліт, літак (північ)")
+                        LegendRow(Icons.Filled.Pets, Color(0xFFFFB448), "Коти", "Рідко з'являються у дворах")
 
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -375,6 +387,17 @@ fun FullMapOverlay(
                             QuickJumpChip("ЛІКАРНЯ", ActionCrimson, Modifier.weight(1f).testTag("map_tp_hospital")) {
                                 onTeleportTo(DymerkaWorldData.HOSPITAL_SPAWN_X, DymerkaWorldData.HOSPITAL_SPAWN_Z, "Лікарня")
                             }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            QuickJumpChip("SENSEI / ТИР", Color(0xFFFF9F43), Modifier.weight(1f).testTag("map_tp_shops")) {
+                                onTeleportTo(-24f, -64f, "Sensei • Зброя")
+                            }
+                            QuickJumpChip("ЛІЦЕЙ", SkyBlue, Modifier.weight(1f).testTag("map_tp_school")) {
+                                onTeleportTo(36f, -13f, "Димерський Ліцей")
+                            }
+                        }
+                        QuickJumpChip("ВІЙСЬКОВА БАЗА (ТАНК / ЛІТАК)", Color(0xFF7EC84E), Modifier.fillMaxWidth().testTag("map_tp_military")) {
+                            onTeleportTo(DymerkaWorldData.MILITARY_SPAWN_X, DymerkaWorldData.MILITARY_SPAWN_Z, "Військова база")
                         }
 
                         Spacer(modifier = Modifier.height(2.dp))

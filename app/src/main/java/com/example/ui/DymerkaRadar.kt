@@ -148,6 +148,12 @@ fun DymerkaRadar(
                     }
                     BlipKind.SAVE -> drawRect(Color(0xFF34E0FF), topLeft = Offset(bx - 4f, by - 4f), size = Size(8f, 8f))
                     BlipKind.TRAIN -> drawRect(Color(0xFFB4E4FF), topLeft = Offset(bx - 5f, by - 2.5f), size = Size(10f, 5f))
+                    BlipKind.SHOP -> drawCircle(Color(blip.color), radius = 4.2f, center = Offset(bx, by))
+                    BlipKind.MILITARY_BASE -> {
+                        drawCircle(Color(0xFF7EC84E), radius = 6.2f, center = Offset(bx, by))
+                        drawCircle(Color(0xFF142410), radius = 2.6f, center = Offset(bx, by))
+                    }
+                    BlipKind.CAT -> drawCircle(Color(0xFFFFB448), radius = 3.2f, center = Offset(bx, by))
                     BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {
                         drawCircle(SunsetGold.copy(alpha = 0.45f), radius = 8.0f, center = Offset(bx, by))

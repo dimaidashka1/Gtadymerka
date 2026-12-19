@@ -37,6 +37,7 @@ class DymerkaRenderer(
 
     private val shader = ShaderProgram()
     private val textures = TextureFactory(context)
+    private val extraRenderer = DymerkaExtraRenderer(this, sim, textures)
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -77,7 +78,7 @@ class DymerkaRenderer(
         }
     }
 
-    private fun isVisible(x: Float, z: Float, maxDist: Float, pad: Float = 18f): Boolean {
+    internal fun isVisible(x: Float, z: Float, maxDist: Float, pad: Float = 18f): Boolean {
         val dx = x - sim.camX
         val dz = z - sim.camZ
         if (abs(dx) > maxDist || abs(dz) > maxDist) return false
@@ -175,6 +176,41 @@ class DymerkaRenderer(
                 }
             }
 
+            val interior = sim.currentInterior
+            if (interior != null) {
+                GLES20.glClearColor(0.14f, 0.15f, 0.18f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+                Matrix.setLookAtM(
+                    viewMatrix, 0,
+                    sim.camX, sim.camY, sim.camZ,
+                    sim.camLookX, sim.camLookY, sim.camLookZ,
+                    0f, 1f, 0f,
+                )
+                Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+                shader.use()
+                shader.set3f(shader.uCameraPos, sim.camX, sim.camY, sim.camZ)
+                shader.set3f(shader.uFogColor, 0.14f, 0.15f, 0.18f)
+                shader.set3f(shader.uFogHorizonColor, 0.14f, 0.15f, 0.18f)
+                shader.set1f(shader.uFogStart, 95f)
+                shader.set1f(shader.uFogEnd, 180f)
+                shader.set1f(shader.uTime, sim.worldTime)
+                shader.set1f(shader.uNightFactor, 0.05f)
+                shader.set3f(shader.uLightDir, 0.35f, 0.9f, 0.25f)
+                shader.set3f(shader.uSkyAmbient, 0.64f, 0.64f, 0.68f)
+                shader.set3f(shader.uGroundAmbient, 0.42f, 0.40f, 0.38f)
+                shader.set3f(shader.uLightColor, 1.0f, 0.96f, 0.90f)
+
+                extraRenderer.drawInteriorScene(interior)
+                drawHeroes()
+                extraRenderer.drawCats()
+                extraRenderer.drawFirstPersonHandheld()
+                drawBullets()
+                drawParticles()
+                return
+            }
+
             drawSkyDome()
             drawGroundAndRoads()
             drawWheatFields()
@@ -195,10 +231,11 @@ class DymerkaRenderer(
             drawCoins()
             drawMissionBeacons()
             drawNpcs()
+            extraRenderer.drawCats()
             drawOfficers()
             drawVehicles()
             drawHeroes()
-            drawFirstPersonFist()
+            extraRenderer.drawFirstPersonHandheld()
             drawBullets()
             drawParticles()
         } catch (t: Throwable) {
@@ -206,7 +243,7 @@ class DymerkaRenderer(
         }
     }
 
-    private fun drawMesh(
+    internal fun drawMesh(
         mesh: MeshBuffer,
         tx: Float, ty: Float, tz: Float,
         sx: Float, sy: Float, sz: Float,
@@ -538,11 +575,6 @@ class DymerkaRenderer(
         )
 
         when (b.kind) {
-            BuildingKind.MONUMENT -> {
-                drawMesh(MeshPrimitives.cube, b.x, b.height + 1.8f, b.z, 1.8f, 3.6f, 1.8f, Color.rgb(232, 226, 214))
-                drawMesh(MeshPrimitives.sphereLow, b.x, b.height + 4.3f, b.z, 2.0f, 2.0f, 2.0f, Color.rgb(255, 204, 34), shaderMode = 2f, specular = 0.95f)
-                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height * 0.58f, b.z + b.halfD + 0.15f, 4.4f, 1.4f, 1f, Color.WHITE, textureId = textures.signDymerka, unlit = true)
-            }
             BuildingKind.CHURCH -> {
                 drawMesh(MeshPrimitives.cylinder, b.x, b.height + 2.0f, b.z, 4.6f, 4.0f, 4.6f, Color.rgb(252, 250, 246))
                 drawMesh(MeshPrimitives.sphereLow, b.x, b.height + 4.8f, b.z, 5.2f, 4.8f, 5.2f, b.roofColor, shaderMode = 2f, specular = 1.0f)
@@ -568,9 +600,26 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.5f, b.z, w + 0.8f, 1.0f, d + 0.8f, b.roofColor)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.9f, b.z + b.halfD + 0.18f, 12f, 3.6f, 1f, Color.WHITE, textureId = textures.signFora, unlit = true)
             }
-            BuildingKind.ATB -> {
-                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.8f, 0.8f, d + 0.8f, b.roofColor)
-                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.0f, b.z - b.halfD - 0.18f, 11f, 3.2f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signAtb, unlit = true)
+            BuildingKind.SENSEI -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.7f, 0.8f, d + 0.7f, b.roofColor)
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.85f, b.z, w + 0.75f, 0.16f, d + 0.75f, Color.rgb(255, 198, 45), unlit = true)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.0f, b.z + b.halfD + 0.18f, 11.5f, 3.2f, 1f, Color.WHITE, textureId = textures.signSensei, unlit = true)
+            }
+            BuildingKind.WEAPON_SHOP -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.45f, b.z, w + 0.8f, 0.9f, d + 0.8f, b.roofColor)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.0f, b.z + b.halfD + 0.18f, 12f, 3.2f, 1f, Color.WHITE, textureId = textures.signWeaponShop, unlit = true)
+            }
+            BuildingKind.KOPIEYKA -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.7f, 0.8f, d + 0.7f, b.roofColor)
+                val signZ = if (b.z < 0f) b.z + b.halfD + 0.18f else b.z - b.halfD - 0.18f
+                val signYaw = if (b.z < 0f) 0f else 180f
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.95f, signZ, 11f, 3.0f, 1f, Color.WHITE, yaw = signYaw, textureId = textures.signKopieyka, unlit = true)
+            }
+            BuildingKind.AVRORA -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.7f, 0.8f, d + 0.7f, b.roofColor)
+                val signZ = if (b.z < 0f) b.z + b.halfD + 0.18f else b.z - b.halfD - 0.18f
+                val signYaw = if (b.z < 0f) 0f else 180f
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.95f, signZ, 11f, 3.0f, 1f, Color.WHITE, yaw = signYaw, textureId = textures.signAvrora, unlit = true)
             }
             BuildingKind.NOVA_POSHTA -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.35f, b.z, w + 0.6f, 0.7f, d + 0.6f, b.roofColor)
@@ -613,19 +662,26 @@ class DymerkaRenderer(
             }
             BuildingKind.HOSPITAL -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.45f, b.z, w + 0.9f, 0.9f, d + 0.9f, Color.rgb(220, 48, 56))
-                // Big rooftop red cross (distinct heights prevent Z-fighting in the center)
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 1.2f, b.z, 5.2f, 0.4f, 1.4f, Color.rgb(232, 34, 46), unlit = true)
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 1.22f, b.z, 1.4f, 0.46f, 5.2f, Color.rgb(232, 34, 46), unlit = true)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.2f, b.z + b.halfD + 0.18f, 14f, 3.6f, 1f, Color.WHITE, textureId = textures.signHospital, unlit = true)
             }
             BuildingKind.HOME -> {
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.9f, b.z, w + 1.2f, 3.8f, d + 1.2f, b.roofColor)
-                // Cozy wooden porch awning facing the save point (+Z)
                 drawMesh(MeshPrimitives.cube, b.x, 3.0f, b.z + b.halfD + 1.4f, 7.2f, 0.28f, 2.8f, Color.rgb(148, 92, 54))
                 drawMesh(MeshPrimitives.cube, b.x - 3.2f, 1.5f, b.z + b.halfD + 2.5f, 0.35f, 3.0f, 0.35f, Color.rgb(122, 74, 42))
                 drawMesh(MeshPrimitives.cube, b.x + 3.2f, 1.5f, b.z + b.halfD + 2.5f, 0.35f, 3.0f, 0.35f, Color.rgb(122, 74, 42))
                 drawMesh(MeshPrimitives.cube, b.x, 1.45f, b.z + b.halfD + 0.12f, 2.0f, 2.9f, 0.16f, Color.rgb(104, 58, 34))
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.1f, b.z + b.halfD + 0.20f, 10.5f, 2.9f, 1f, Color.WHITE, textureId = textures.signHome, unlit = true)
+            }
+            BuildingKind.MILITARY_HANGAR -> {
+                drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.6f, b.z, w + 1.0f, 3.2f, d + 1.0f, b.roofColor)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.1f, b.z + b.halfD + 0.18f, 14f, 3.4f, 1f, Color.WHITE, textureId = textures.signMilitary, unlit = true)
+            }
+            BuildingKind.MILITARY_TOWER -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 1.5f, b.z, w + 1.2f, 2.6f, d + 1.2f, Color.rgb(42, 68, 86))
+                val radarSpin = sim.worldTime * 48f
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 3.6f, b.z, 6.2f, 1.8f, 0.6f, Color.rgb(212, 224, 212), yaw = radarSpin, unlit = true)
             }
             BuildingKind.WAREHOUSE -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.8f, 0.8f, d + 0.8f, b.roofColor)
@@ -637,6 +693,16 @@ class DymerkaRenderer(
                     drawMesh(MeshPrimitives.cube, b.x, b.height + 0.3f, b.z, w + 0.5f, 0.6f, d + 0.5f, b.roofColor)
                 }
             }
+        }
+
+        // Visible door frame + glowing threshold mat for enterable buildings
+        if (DymerkaWorldData.isBuildingEnterable(b.kind) && b.kind != BuildingKind.HOME) {
+            val door = DymerkaWorldData.doorPosition(b)
+            val wallFaceZ = if (door.second > b.z) b.z + b.halfD + 0.08f else b.z - b.halfD - 0.08f
+            val doorCol = if (b.kind == BuildingKind.HOUSE) Color.rgb(112, 68, 38) else Color.rgb(34, 62, 108)
+            drawMesh(MeshPrimitives.cube, b.x, 1.45f, wallFaceZ, 2.1f, 2.9f, 0.16f, doorCol)
+            val matCol = if (b.kind == BuildingKind.HOUSE) Color.rgb(255, 196, 48) else Color.rgb(34, 229, 139)
+            drawMesh(MeshPrimitives.openCylinder, door.first, 0.14f, door.second, 2.1f, 0.18f, 2.1f, matCol, alpha = 0.48f, unlit = true)
         }
     }
 
@@ -847,7 +913,13 @@ class DymerkaRenderer(
     private fun drawBullets() {
         for (b in sim.snapshotBullets()) {
             val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
-            drawMesh(MeshPrimitives.sphereLow, b.x, b.y, b.z, 0.22f, 0.22f, 0.22f, Color.rgb(255, 214, 62), alpha = alpha, unlit = true)
+            val sz = if (b.isCannon) 0.55f else 0.22f
+            val col = when {
+                b.isCannon -> Color.rgb(255, 132, 32)
+                b.fromPlayer -> Color.rgb(92, 236, 255)
+                else -> Color.rgb(255, 214, 62)
+            }
+            drawMesh(MeshPrimitives.sphereLow, b.x, b.y, b.z, sz, sz, sz, col, alpha = alpha, unlit = true)
         }
     }
 
@@ -861,6 +933,7 @@ class DymerkaRenderer(
     }
 
     private fun drawVehicle(v: VehicleState, isPlayerCockpit: Boolean) {
+        if (extraRenderer.drawSpecialVehicle(v, isPlayerCockpit)) return
         val w = v.type.halfWidth * 2f
         val l = v.type.halfLength * 2f
         val bh = v.type.bodyHeight
@@ -1024,7 +1097,13 @@ class DymerkaRenderer(
         val leftArmPitch = if (h.punchTimer > 0f && h.punchHand == 0) -90f * punchExtend else -swing
         val rightArmPitch = if (h.punchTimer > 0f && h.punchHand == 1) -90f * punchExtend else swing
         drawLocal(-0.44f, 1.16f, if (h.punchTimer > 0f && h.punchHand == 0) 0.38f * punchExtend else 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = leftArmPitch)
-        drawLocal(0.44f, 1.16f, if (h.punchTimer > 0f && h.punchHand == 1) 0.38f * punchExtend else 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = rightArmPitch)
+        val hasGun = h.id == sim.activeHeroId && sim.activeWeapon != com.example.game.WeaponType.FIST
+        val rightPitch = if (hasGun) -82f else rightArmPitch
+        val rightFwd = if (hasGun) 0.28f else if (h.punchTimer > 0f && h.punchHand == 1) 0.38f * punchExtend else 0f
+        drawLocal(0.44f, 1.16f, rightFwd, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = rightPitch)
+        if (hasGun) {
+            drawLocal(0.44f, 1.24f, 0.64f, 0.10f, 0.14f, 0.48f, Color.rgb(42, 46, 52))
+        }
 
         drawLocal(0f, 1.88f, 0f, 0.62f, 0.62f, 0.56f, Color.rgb(228, 192, 168))
         drawLocal(0f, 2.15f, -0.02f, 0.65f, 0.18f, 0.60f, h.hairColor)
@@ -1048,25 +1127,6 @@ class DymerkaRenderer(
             }
             drawLocal(0f, 2.65f + bob, 0f, 0.42f, 0.32f, 0.42f, markerColor, mesh = MeshPrimitives.cone, pitch = 180f, unlit = true)
         }
-    }
-
-    private fun drawFirstPersonFist() {
-        val h = sim.activeHero
-        if (sim.cameraMode != CameraMode.FIRST_PERSON || sim.phase != GamePhase.PLAYING || h.inVehicleId != null || h.punchTimer <= 0f) return
-        val p = (h.punchTimer / 0.28f).coerceIn(0f, 1f)
-        val thrust = sin(p * Math.PI.toFloat())
-        val yawRad = Math.toRadians(sim.lookYaw.toDouble()).toFloat()
-        val fx = sin(yawRad)
-        val fz = cos(yawRad)
-        val rx = -fz
-        val rz = fx
-        val side = if (h.punchHand == 0) -0.34f else 0.34f
-        val dist = 0.58f + thrust * 0.72f
-        val fistX = sim.camX + fx * dist + rx * side * (1f - thrust * 0.45f)
-        val fistY = sim.camY - 0.26f + thrust * 0.16f
-        val fistZ = sim.camZ + fz * dist + rz * side * (1f - thrust * 0.45f)
-        drawMesh(MeshPrimitives.cube, fistX, fistY, fistZ, 0.22f, 0.20f, 0.42f, h.sleeveColor, yaw = sim.lookYaw)
-        drawMesh(MeshPrimitives.sphereLow, fistX + fx * 0.22f, fistY + 0.02f, fistZ + fz * 0.22f, 0.24f, 0.22f, 0.24f, Color.rgb(232, 192, 166))
     }
 
     private fun drawParticles() {
