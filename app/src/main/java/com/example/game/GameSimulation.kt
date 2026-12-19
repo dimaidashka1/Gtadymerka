@@ -279,11 +279,15 @@ class GameSimulation(
         saveStore = store
     }
 
-    fun saveGame(): Boolean = synchronized(lock) {
+    var gameMinuteOfDay: Float = 780f // Starts at 13:00 (780 min), 1 real sec = 1 game min
+
+    fun saveGame(slot: Int = 0): Boolean = synchronized(lock) {
         val store = saveStore ?: return@synchronized false
         val pos = outdoorPlayerPosition()
         val ok = store.save(
+            slot,
             GameSaveStore.SavedData(
+                slotId = slot,
                 cash = cash,
                 score = score,
                 health = health,
@@ -301,16 +305,16 @@ class GameSimulation(
         )
         if (ok) {
             sound.playPickup()
-            showBanner("ГРУ ЗБЕРЕЖЕНО!", 0xFF22E58BL, 2.2f)
+            showBanner("ГРУ ЗБЕРЕЖЕНО У СЛОТ ${slot + 1}!", 0xFF22E58BL, 2.2f)
         } else {
             showBanner("Не вдалося зберегти гру", 0xFFFF4757L, 2.0f)
         }
         ok
     }
 
-    fun loadGame(): Boolean = synchronized(lock) {
+    fun loadGame(slot: Int = 0): Boolean = synchronized(lock) {
         val store = saveStore ?: return@synchronized false
-        val saved = store.load() ?: return@synchronized false
+        val saved = store.load(slot) ?: return@synchronized false
         cash = saved.cash
         score = saved.score
         health = saved.health
@@ -1493,6 +1497,16 @@ class GameSimulation(
     fun step(rawDt: Float) = synchronized(lock) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
+        gameMinuteOfDay += dt
+        if (gameMinuteOfDay >= 1440f) gameMinuteOfDay -= 1440f
+        if (abs(gameMinuteOfDay - 1080f) <= 0.5f) {
+            showBanner("ОЛІМПІАДИ В ДИМЕРЦІ! Змагання у спортзалі та на стадіоні!", 0xFF29A8FFL, 3.5f)
+        }
+        timeOfDay = when {
+            gameMinuteOfDay >= 360f && gameMinuteOfDay < 1080f -> TimeOfDay.DAY
+            gameMinuteOfDay >= 1080f && gameMinuteOfDay < 1260f -> TimeOfDay.SUNSET
+            else -> TimeOfDay.NIGHT
+        }
 
         // Sync live Internet Ukrainian car radio playback state cleanly
         syncRadioState()
@@ -4413,6 +4427,11 @@ class GameSimulation(
     }
 
     fun buildHudSnapshot(): GameHudState = synchronized(lock) {
+        val totalMins = (gameMinuteOfDay.toInt() % 1440 + 1440) % 1440
+        val tHours = totalMins / 60
+        val tMins = totalMins % 60
+        val timeFmt = String.format("%02d:%02d", tHours, tMins)
+
         val pos = outdoorPlayerPosition()
         val v = activeVehicle()
         val nearestVeh = if (v == null && currentInterior == null) findNearestVehicle(7.5f) else null
@@ -4512,6 +4531,7 @@ class GameSimulation(
         GameHudState(
             phase = phase,
             timeOfDay = timeOfDay,
+            timeFormatted = timeFmt,
             cameraMode = cameraMode,
             activeHeroId = activeHeroId,
             hero1Name = heroes[0].name,

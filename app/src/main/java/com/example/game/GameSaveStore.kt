@@ -4,12 +4,13 @@ import android.content.Context
 import android.util.Log
 
 /**
- * Lightweight offline SharedPreferences persistence for Velyka Dymerka 3D.
+ * Lightweight offline SharedPreferences persistence supporting up to 10 save slots for Velyka Dymerka 3D.
  */
 class GameSaveStore(context: Context) {
-    private val prefs = context.getSharedPreferences("dymerka_save_v2", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("dymerka_saves_v3", Context.MODE_PRIVATE)
 
     data class SavedData(
+        val slotId: Int,
         val cash: Int,
         val score: Int,
         val health: Float,
@@ -23,44 +24,56 @@ class GameSaveStore(context: Context) {
         val unlockedVehicles: Set<VehicleType>,
         val ownedWeapons: Set<WeaponType> = setOf(WeaponType.FIST),
         val weaponSkill: Int = 0,
+        val timestamp: Long = System.currentTimeMillis(),
     )
 
-    fun hasSave(): Boolean = try {
-        prefs.getBoolean("has_save", false)
+    fun hasSave(slot: Int = 0): Boolean = try {
+        prefs.getBoolean("has_save_$slot", false)
     } catch (_: Throwable) {
         false
     }
 
-    fun save(data: SavedData): Boolean = try {
+    fun getExistingSlots(): List<Int> {
+        val list = mutableListOf<Int>()
+        for (i in 0..9) {
+            if (hasSave(i)) list.add(i)
+        }
+        return list
+    }
+
+    fun save(slot: Int, data: SavedData): Boolean = try {
+        val s = slot.coerceIn(0, 9)
         val vehNames = data.unlockedVehicles.joinToString(",") { it.name }
         val weapNames = data.ownedWeapons.joinToString(",") { it.name }
         prefs.edit()
-            .putBoolean("has_save", true)
-            .putInt("cash", data.cash)
-            .putInt("score", data.score)
-            .putFloat("health", data.health)
-            .putFloat("armor", data.armor)
-            .putInt("active_hero_id", data.activeHeroId.coerceIn(0, 2))
-            .putString("hero_0", data.heroNames.getOrElse(0) { "Діма" })
-            .putString("hero_1", data.heroNames.getOrElse(1) { "Артем" })
-            .putString("hero_2", data.heroNames.getOrElse(2) { "Каріна" })
-            .putFloat("px", data.playerX)
-            .putFloat("pz", data.playerZ)
-            .putInt("speed_lvl", data.speedUpgradeLevel.coerceIn(1, 5))
-            .putInt("nitro_lvl", data.nitroUpgradeLevel.coerceIn(1, 5))
-            .putString("vehicles", vehNames)
-            .putString("weapons", weapNames)
-            .putInt("weapon_skill", data.weaponSkill.coerceIn(0, 100))
+            .putBoolean("has_save_$s", true)
+            .putInt("cash_$s", data.cash)
+            .putInt("score_$s", data.score)
+            .putFloat("health_$s", data.health)
+            .putFloat("armor_$s", data.armor)
+            .putInt("active_hero_id_$s", data.activeHeroId.coerceIn(0, 2))
+            .putString("hero_0_$s", data.heroNames.getOrElse(0) { "Діма" })
+            .putString("hero_1_$s", data.heroNames.getOrElse(1) { "Артем" })
+            .putString("hero_2_$s", data.heroNames.getOrElse(2) { "Каріна" })
+            .putFloat("px_$s", data.playerX)
+            .putFloat("pz_$s", data.playerZ)
+            .putInt("speed_lvl_$s", data.speedUpgradeLevel.coerceIn(1, 5))
+            .putInt("nitro_lvl_$s", data.nitroUpgradeLevel.coerceIn(1, 5))
+            .putString("vehicles_$s", vehNames)
+            .putString("weapons_$s", weapNames)
+            .putInt("weapon_skill_$s", data.weaponSkill.coerceIn(0, 100))
+            .putLong("time_$s", System.currentTimeMillis())
             .apply()
         true
     } catch (t: Throwable) {
-        Log.w("GameSaveStore", "Save failed", t)
+        Log.w("GameSaveStore", "Save slot $slot failed", t)
         false
     }
 
-    fun load(): SavedData? = try {
-        if (!hasSave()) return null
-        val vehSet = prefs.getString("vehicles", "")
+    fun load(slot: Int = 0): SavedData? = try {
+        val s = slot.coerceIn(0, 9)
+        if (!hasSave(s)) return null
+        val vehSet = prefs.getString("vehicles_$s", "")
             ?.split(",")
             ?.mapNotNull { name ->
                 VehicleType.entries.find { it.name == name }
@@ -70,7 +83,7 @@ class GameSaveStore(context: Context) {
         vehSet.add(VehicleType.CLASSIC)
         vehSet.add(VehicleType.BICYCLE)
 
-        val weapSet = prefs.getString("weapons", "")
+        val weapSet = prefs.getString("weapons_$s", "")
             ?.split(",")
             ?.mapNotNull { name ->
                 WeaponType.entries.find { it.name == name }
@@ -80,26 +93,28 @@ class GameSaveStore(context: Context) {
         weapSet.add(WeaponType.FIST)
 
         SavedData(
-            cash = prefs.getInt("cash", 500).coerceAtLeast(0),
-            score = prefs.getInt("score", 0).coerceAtLeast(0),
-            health = prefs.getFloat("health", 100f).coerceIn(20f, 100f),
-            armor = prefs.getFloat("armor", 0f).coerceIn(0f, 100f),
-            activeHeroId = prefs.getInt("active_hero_id", 0).coerceIn(0, 2),
+            slotId = s,
+            cash = prefs.getInt("cash_$s", 500).coerceAtLeast(0),
+            score = prefs.getInt("score_$s", 0).coerceAtLeast(0),
+            health = prefs.getFloat("health_$s", 100f).coerceIn(20f, 100f),
+            armor = prefs.getFloat("armor_$s", 0f).coerceIn(0f, 100f),
+            activeHeroId = prefs.getInt("active_hero_id_$s", 0).coerceIn(0, 2),
             heroNames = listOf(
-                prefs.getString("hero_0", "Діма") ?: "Діма",
-                prefs.getString("hero_1", "Артем") ?: "Артем",
-                prefs.getString("hero_2", "Каріна") ?: "Каріна",
+                prefs.getString("hero_0_$s", "Діма") ?: "Діма",
+                prefs.getString("hero_1_$s", "Артем") ?: "Артем",
+                prefs.getString("hero_2_$s", "Каріна") ?: "Каріна",
             ),
-            playerX = prefs.getFloat("px", DymerkaWorldData.HOME_SPAWN_X),
-            playerZ = prefs.getFloat("pz", DymerkaWorldData.HOME_SPAWN_Z),
-            speedUpgradeLevel = prefs.getInt("speed_lvl", 1).coerceIn(1, 5),
-            nitroUpgradeLevel = prefs.getInt("nitro_lvl", 1).coerceIn(1, 5),
+            playerX = prefs.getFloat("px_$s", DymerkaWorldData.HOME_SPAWN_X),
+            playerZ = prefs.getFloat("pz_$s", DymerkaWorldData.HOME_SPAWN_Z),
+            speedUpgradeLevel = prefs.getInt("speed_lvl_$s", 1).coerceIn(1, 5),
+            nitroUpgradeLevel = prefs.getInt("nitro_lvl_$s", 1).coerceIn(1, 5),
             unlockedVehicles = vehSet,
             ownedWeapons = weapSet,
-            weaponSkill = prefs.getInt("weapon_skill", 0).coerceIn(0, 100),
+            weaponSkill = prefs.getInt("weapon_skill_$s", 0).coerceIn(0, 100),
+            timestamp = prefs.getLong("time_$s", System.currentTimeMillis()),
         )
     } catch (t: Throwable) {
-        Log.w("GameSaveStore", "Load failed", t)
+        Log.w("GameSaveStore", "Load slot $slot failed", t)
         null
     }
 }

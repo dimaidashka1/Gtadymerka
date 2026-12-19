@@ -598,8 +598,18 @@ fun GameControlsOverlay(
                     IconButton(onClick = onOpenGarage, modifier = Modifier.testTag("garage_button")) {
                         Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SkyBlue)
                     }
-                    IconButton(onClick = onCycleTime, modifier = Modifier.testTag("time_toggle_button")) {
-                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SunsetGold)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AsphaltCard)
+                            .clickable(onClick = onCycleTime)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("time_toggle_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SunsetGold, modifier = Modifier.size(18.dp))
+                        Text(text = hud.timeFormatted, color = SunsetGold, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                     }
                     IconButton(onClick = onToggleSound, modifier = Modifier.testTag("sound_toggle_button")) {
                         Icon(

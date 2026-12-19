@@ -428,23 +428,7 @@ object DymerkaWorldData {
         }
     }
 
-    val ramps: List<RampProp> = listOf(
-        RampProp(x = 34f, z = 0f, halfW = 3.2f, halfL = 5.5f, height = 2.4f, yaw = 90f),
-        RampProp(x = -34f, z = 64f, halfW = 3.2f, halfL = 5.0f, height = 2.2f, yaw = -90f),
-        RampProp(x = 68f, z = 24f, halfW = 3.0f, halfL = 5.0f, height = 2.5f, yaw = 0f),
-        RampProp(x = -68f, z = -22f, halfW = 3.0f, halfL = 5.0f, height = 2.2f, yaw = 180f),
-        RampProp(x = 180f, z = 0f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = 90f),
-        RampProp(x = -180f, z = 0f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = -90f),
-        RampProp(x = 0f, z = -190f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = 180f),
-        RampProp(x = 0f, z = 200f, halfW = 3.6f, halfL = 6.5f, height = 3.0f, yaw = 0f),
-        // BMX stunt ramp right beside Central Square!
-        RampProp(x = 12f, z = 19f, halfW = 2.4f, halfL = 4.0f, height = 1.65f, yaw = 90f),
-        // Outer highway mega-ramps
-        RampProp(x = 680f, z = 0f, halfW = 4.0f, halfL = 7.2f, height = 3.5f, yaw = 90f),
-        RampProp(x = -680f, z = 0f, halfW = 4.0f, halfL = 7.2f, height = 3.5f, yaw = -90f),
-        RampProp(x = 0f, z = -760f, halfW = 4.0f, halfL = 7.2f, height = 3.5f, yaw = 180f),
-        RampProp(x = 0f, z = 760f, halfW = 4.0f, halfL = 7.2f, height = 3.5f, yaw = 0f),
-    )
+    val ramps: List<RampProp> = emptyList()
 
     val trees: List<TreeProp> = buildList {
         fun isBlockedByWorld(x: Float, z: Float): Boolean {

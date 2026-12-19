@@ -570,6 +570,7 @@ enum class BlipKind {
 data class GameHudState(
     val phase: GamePhase = GamePhase.TITLE,
     val timeOfDay: TimeOfDay = TimeOfDay.SUNSET,
+    val timeFormatted: String = "13:00",
     val cameraMode: CameraMode = CameraMode.FIRST_PERSON,
     val activeHeroId: Int = 0,
     val hero1Name: String = "Діма",
