@@ -661,7 +661,11 @@ fun GameControlsOverlay(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SunsetGold, modifier = Modifier.size(18.dp))
-                        Text(text = hud.timeFormatted, color = SunsetGold, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        val speedSuffix = if (hud.isCurfew && hud.curfewSpeedScale > 1.1f) {
+                            val label = if (hud.curfewSpeedScale >= 7.5f) "8×" else "4.5×"
+                            " ⏩$label"
+                        } else ""
+                        Text(text = "${hud.timeFormatted}$speedSuffix", color = SunsetGold, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                     }
                     IconButton(onClick = onToggleSound, modifier = Modifier.testTag("sound_toggle_button")) {
                         Icon(

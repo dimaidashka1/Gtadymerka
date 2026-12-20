@@ -129,8 +129,8 @@ class DymerkaRenderer(
                 TimeOfDay.SUNSET -> 0.22f
                 TimeOfDay.NIGHT -> 1f
             }
-            val skyTopR: Float; val skyTopG: Float; val skyTopB: Float
-            val horR: Float; val horG: Float; val horB: Float
+            var skyTopR: Float; var skyTopG: Float; var skyTopB: Float
+            var horR: Float; var horG: Float; var horB: Float
             when (tod) {
                 TimeOfDay.SUNSET -> {
                     skyTopR = 0.24f; skyTopG = 0.34f; skyTopB = 0.58f
@@ -144,6 +144,15 @@ class DymerkaRenderer(
                     skyTopR = 0.04f; skyTopG = 0.07f; skyTopB = 0.16f
                     horR = 0.14f; horG = 0.20f; horB = 0.34f
                 }
+            }
+            val blastFlash = sim.skyFlashIntensity.coerceIn(0f, 1f)
+            if (blastFlash > 0.01f) {
+                skyTopR = (skyTopR + blastFlash * 0.62f).coerceAtMost(1f)
+                skyTopG = (skyTopG + blastFlash * 0.40f).coerceAtMost(1f)
+                skyTopB = (skyTopB + blastFlash * 0.18f).coerceAtMost(1f)
+                horR = (horR + blastFlash * 0.68f).coerceAtMost(1f)
+                horG = (horG + blastFlash * 0.46f).coerceAtMost(1f)
+                horB = (horB + blastFlash * 0.20f).coerceAtMost(1f)
             }
 
             val interior = sim.currentInterior
@@ -204,21 +213,21 @@ class DymerkaRenderer(
             when (tod) {
                 TimeOfDay.SUNSET -> {
                     shader.set3f(shader.uLightDir, 0.72f, 0.34f, 0.55f)
-                    shader.set3f(shader.uSkyAmbient, 0.58f, 0.48f, 0.58f)
+                    shader.set3f(shader.uSkyAmbient, (0.58f + blastFlash * 0.38f).coerceAtMost(1f), (0.48f + blastFlash * 0.28f).coerceAtMost(1f), (0.58f + blastFlash * 0.14f).coerceAtMost(1f))
                     shader.set3f(shader.uGroundAmbient, 0.36f, 0.34f, 0.42f)
-                    shader.set3f(shader.uLightColor, 1.0f, 0.80f, 0.56f)
+                    shader.set3f(shader.uLightColor, 1.0f, (0.80f + blastFlash * 0.18f).coerceAtMost(1f), (0.56f + blastFlash * 0.16f).coerceAtMost(1f))
                 }
                 TimeOfDay.DAY -> {
                     shader.set3f(shader.uLightDir, 0.45f, 0.86f, 0.35f)
-                    shader.set3f(shader.uSkyAmbient, 0.62f, 0.72f, 0.86f)
+                    shader.set3f(shader.uSkyAmbient, (0.62f + blastFlash * 0.30f).coerceAtMost(1f), (0.72f + blastFlash * 0.22f).coerceAtMost(1f), 0.86f)
                     shader.set3f(shader.uGroundAmbient, 0.46f, 0.50f, 0.56f)
                     shader.set3f(shader.uLightColor, 1.0f, 0.98f, 0.95f)
                 }
                 TimeOfDay.NIGHT -> {
                     shader.set3f(shader.uLightDir, -0.35f, 0.78f, 0.4f)
-                    shader.set3f(shader.uSkyAmbient, 0.24f, 0.34f, 0.54f)
-                    shader.set3f(shader.uGroundAmbient, 0.14f, 0.20f, 0.32f)
-                    shader.set3f(shader.uLightColor, 0.62f, 0.76f, 1.0f)
+                    shader.set3f(shader.uSkyAmbient, (0.24f + blastFlash * 0.65f).coerceAtMost(1f), (0.34f + blastFlash * 0.45f).coerceAtMost(1f), (0.54f + blastFlash * 0.22f).coerceAtMost(1f))
+                    shader.set3f(shader.uGroundAmbient, (0.14f + blastFlash * 0.40f).coerceAtMost(1f), (0.20f + blastFlash * 0.28f).coerceAtMost(1f), (0.32f + blastFlash * 0.15f).coerceAtMost(1f))
+                    shader.set3f(shader.uLightColor, (0.62f + blastFlash * 0.38f).coerceAtMost(1f), (0.76f + blastFlash * 0.18f).coerceAtMost(1f), 1.0f)
                 }
             }
 
@@ -250,6 +259,7 @@ class DymerkaRenderer(
             drawLamps()
             extraRenderer.drawElectricPowerLines()
             extraRenderer.drawPowerPlant()
+            extraRenderer.drawPpoBatteries()
             drawGasPads()
             drawBankPad()
             drawSavePoint()
@@ -996,6 +1006,19 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.cube, b.x + 3.2f, 1.5f, b.z + b.halfD + 2.5f, 0.35f, 3.0f, 0.35f, Color.rgb(122, 74, 42))
                 drawMesh(MeshPrimitives.cube, b.x, 1.45f, b.z + b.halfD + 0.12f, 2.0f, 2.9f, 0.16f, Color.rgb(104, 58, 34))
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.1f, b.z + b.halfD + 0.20f, 10.5f, 2.9f, 1f, Color.WHITE, textureId = textures.signHome, unlit = true)
+                // Cozy winter brick chimney + rising warm smoke wisps
+                val chX = b.x + b.halfW * 0.48f
+                val chZ = b.z - b.halfD * 0.28f
+                drawMesh(MeshPrimitives.cube, chX, b.height + 3.2f, chZ, 0.95f, 2.2f, 0.95f, Color.rgb(142, 68, 52))
+                drawMesh(MeshPrimitives.cube, chX, b.height + 4.3f, chZ, 1.15f, 0.22f, 1.15f, Color.rgb(240, 246, 255))
+                for (si in 0 until 4) {
+                    val phase = ((sim.worldTime * 0.55f + si * 0.25f) % 1f)
+                    val sy = b.height + 4.7f + phase * 5.4f
+                    val sx = chX + sin(sim.worldTime * 1.3f + si) * (0.35f + phase * 0.9f)
+                    val sz = chZ + cos(sim.worldTime * 0.9f + si) * (0.25f + phase * 0.5f)
+                    val rad = 0.65f + phase * 1.15f
+                    drawMesh(MeshPrimitives.sphereLow, sx, sy, sz, rad, rad * 0.72f, rad, Color.rgb(232, 238, 246), alpha = (1f - phase) * 0.52f, unlit = true)
+                }
             }
             BuildingKind.MILITARY_HANGAR -> {
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.6f, b.z, w + 1.0f, 3.2f, d + 1.0f, b.roofColor)

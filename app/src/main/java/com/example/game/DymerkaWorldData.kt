@@ -100,6 +100,12 @@ object DymerkaWorldData {
     const val POWER_PLANT_X = 336f
     const val POWER_PLANT_Z = -34f
 
+    // 3D ЗРК «Щит Димерки» ППО Air-Defense Batteries guarding Velyka Dymerka
+    val ppoBatteries: List<Pair<Float, Float>> = listOf(
+        152f to -218f,
+        -152f to 224f,
+    )
+
     val flagPositions: List<Pair<Float, Float>> = listOf(
         -16.5f to -15.5f,
         16.5f to -15.5f,
@@ -164,6 +170,14 @@ object DymerkaWorldData {
         add(RoadRect(0f, 64f, 260f, 6.0f, horizontal = true))
         add(RoadRect(-68f, 4f, 6.0f, 140f, horizontal = false))
         add(RoadRect(68f, 34f, 6.0f, 120f, horizontal = false))
+
+        // Expanded Greater Dymerka Avenues (North, South, East & West microdistricts)
+        add(RoadRect(0f, -158f, 260f, 5.6f, horizontal = true))
+        add(RoadRect(0f, 151f, 260f, 5.6f, horizontal = true))
+        add(RoadRect(192f, 0f, 5.6f, 340f, horizontal = false))
+        add(RoadRect(-238f, 0f, 5.6f, 340f, horizontal = false))
+        add(RoadRect(0f, -340f, 260f, 6.0f, horizontal = true))
+        add(RoadRect(0f, 340f, 260f, 6.0f, horizontal = true))
 
         // Inner Ring Boulevard (±260m)
         add(RoadRect(0f, -260f, 260f, 6.8f, horizontal = true))
@@ -258,6 +272,38 @@ object DymerkaWorldData {
             val hx = -218f - (i % 2) * 36f
             val hz = -88f - (i / 2) * 42f
             add(Building("h_ext_w_$i", "Західний Проспект", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.3f, Color.rgb(244, 230, 216), Color.rgb(172, 68, 52), true))
+        }
+
+        // Expanded Greater Dymerka District Landmarks, Shops & High-Rises
+        add(Building("fora_east", "ФОРА №2 • Східна", BuildingKind.FORA, 284f, 28f, 11f, 7.5f, 6.6f, Color.rgb(240, 244, 240), Color.rgb(34, 152, 82)))
+        add(Building("tech_east", "ТехноМаркет №2 • Схід", BuildingKind.TECH_SHOP, 284f, -118f, 7.5f, 5.5f, 5.6f, Color.rgb(228, 238, 252), Color.rgb(24, 108, 224)))
+        add(Building("fire_dsns", "Пожежна частина ДСНС", BuildingKind.WAREHOUSE, 284f, 134f, 10f, 7f, 6.8f, Color.rgb(236, 238, 242), Color.rgb(208, 44, 48)))
+        add(Building("culture_center", "Будинок Культури «Димерка»", BuildingKind.TOWN_HALL, -284f, -118f, 11f, 7f, 8.8f, Color.rgb(242, 236, 222), Color.rgb(52, 86, 138), true))
+        add(Building("np_west", "Нова Пошта №3 • Захід", BuildingKind.NOVA_POSHTA, -284f, 28f, 7f, 5.5f, 5.0f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
+        add(Building("mall_west", "ТЦ «Димерка Молл»", BuildingKind.FORA, -284f, 134f, 12f, 7.5f, 8.6f, Color.rgb(232, 240, 248), Color.rgb(34, 128, 188)))
+        add(Building("arena_north", "Спорткомплекс «Димерка Арена»", BuildingKind.SCHOOL, -48f, -296f, 14f, 8.5f, 9.2f, Color.rgb(226, 234, 246), Color.rgb(42, 112, 178), true))
+        add(Building("avrora_north", "Аврора №2 • Північна", BuildingKind.AVRORA, 48f, -296f, 8f, 6f, 5.6f, Color.rgb(252, 236, 164), Color.rgb(255, 204, 24)))
+        add(Building("kopieyka_south", "Копієчка №2 • Південна", BuildingKind.KOPIEYKA, -48f, 296f, 8.5f, 6f, 5.6f, Color.rgb(248, 242, 242), Color.rgb(218, 42, 46)))
+        add(Building("cafe_south", "Кафе «Теплиця» • Південне", BuildingKind.CAFE, 48f, 296f, 7.5f, 6f, 5.2f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
+        add(Building("apt_kalyn", "ЖК Калиновий Гай", BuildingKind.APARTMENT, 120f, 296f, 10f, 9f, 19.5f, Color.rgb(230, 224, 214), Color.rgb(66, 98, 128)))
+        add(Building("apt_leleka", "ЖК Лелека", BuildingKind.APARTMENT, -120f, 296f, 10f, 9f, 18.0f, Color.rgb(222, 232, 242), Color.rgb(54, 82, 118)))
+        add(Building("apt_svitanok", "ЖК Світанок", BuildingKind.APARTMENT, -120f, -296f, 10f, 9f, 20.0f, Color.rgb(234, 226, 218), Color.rgb(86, 94, 106)))
+        add(Building("apt_zatysh", "ЖК Затишний Двір", BuildingKind.APARTMENT, 120f, -296f, 10f, 9f, 18.5f, Color.rgb(224, 234, 238), Color.rgb(52, 92, 112)))
+        add(Building("pharmacy_west", "Аптека №2 • Захід", BuildingKind.PHARMACY, -124f, 76f, 5.2f, 4.5f, 4.6f, Color.rgb(242, 248, 244), Color.rgb(28, 152, 78)))
+        add(Building("cafe_teplytsia", "Кафе «Світанок»", BuildingKind.CAFE, 218f, -28f, 6.5f, 5f, 4.8f, Color.rgb(248, 232, 214), Color.rgb(186, 56, 48), true))
+        add(Building("np_east", "Нова Пошта №4 • Схід", BuildingKind.NOVA_POSHTA, 218f, 28f, 6.5f, 5f, 4.8f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
+
+        // Expanded North, South, East & West Private Cottages across Velyka Dymerka
+        val bigSuburbs = listOf(
+            -165f to -296f, -208f to -296f, 165f to -296f, 208f to -296f,
+            -165f to 296f, -208f to 296f, 165f to 296f, 210f to 296f,
+            286f to -180f, 316f to -180f, 286f to -216f, 316f to -216f,
+            286f to 180f, 316f to 180f, 286f to 216f, 316f to 216f,
+            -286f to 180f, -316f to 180f, -286f to 216f, -316f to 216f,
+            -286f to 74f, -316f to 74f, -286f to -84f, -316f to -84f,
+        )
+        bigSuburbs.forEachIndexed { idx, (hx, hz) ->
+            add(Building("h_big_$idx", "Садиба Великої Димерки", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.4f + (idx % 3) * 0.3f, Color.rgb(244, 236, 224), Color.rgb(72 + (idx * 29) % 120, 88, 128 - (idx * 17) % 60), true))
         }
 
         // West industrial & warehouse zone (Промзона)
@@ -425,6 +471,15 @@ object DymerkaWorldData {
         ZebraCrossing(-68f, -40f, 6.2f, 2.6f, acrossZRoad = false),
         ZebraCrossing(68f, -14f, 6.2f, 2.6f, acrossZRoad = false),
         ZebraCrossing(68f, 14f, 6.2f, 2.6f, acrossZRoad = false),
+        // Expanded Dymerka town avenue crosswalks
+        ZebraCrossing(-14f, -158f, 2.6f, 6.0f, acrossZRoad = true),
+        ZebraCrossing(14f, -158f, 2.6f, 6.0f, acrossZRoad = true),
+        ZebraCrossing(-14f, 151f, 2.6f, 6.0f, acrossZRoad = true),
+        ZebraCrossing(14f, 151f, 2.6f, 6.0f, acrossZRoad = true),
+        ZebraCrossing(192f, -18f, 6.0f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(192f, 18f, 6.0f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(-238f, -18f, 6.0f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(-238f, 18f, 6.0f, 2.6f, acrossZRoad = false),
         // Kyiv city center crosswalks
         ZebraCrossing(-8385f, 0f, 2.8f, 9.0f, acrossZRoad = true),
         ZebraCrossing(-8415f, 0f, 2.8f, 9.0f, acrossZRoad = true),
@@ -475,6 +530,13 @@ object DymerkaWorldData {
         -680f to 11.4f,
         1180f to -11.4f,
         -1180f to 11.4f,
+        // Expanded Dymerka town stops
+        0f to -165.4f,
+        0f to 158.4f,
+        199.4f to 0f,
+        -245.4f to 0f,
+        0f to -267.4f,
+        0f to 267.4f,
         // Kyiv & Brovary stops
         -4800f to 71.2f,
         -8400f to -11.4f,
@@ -660,6 +722,14 @@ object DymerkaWorldData {
         WorldLandmark("Дім героїв / Збереження", HOME_X, HOME_Z, Color.rgb(34, 229, 139)),
         WorldLandmark("Промзона / Склади", -138f, 26f, Color.rgb(168, 178, 192)),
         WorldLandmark("ЖК Димерка", 134f, 26f, Color.rgb(222, 226, 234)),
+        WorldLandmark("ФОРА №2 • Східна", 284f, 28f, Color.rgb(34, 152, 82)),
+        WorldLandmark("ТехноМаркет №2 • Схід", 284f, -118f, Color.rgb(24, 132, 255)),
+        WorldLandmark("Пожежна ДСНС", 284f, 134f, Color.rgb(224, 52, 48)),
+        WorldLandmark("Будинок Культури", -284f, -118f, Color.rgb(255, 214, 52)),
+        WorldLandmark("ТЦ Димерка Молл", -284f, 134f, Color.rgb(72, 168, 242)),
+        WorldLandmark("Спорткомплекс Арена", -48f, -296f, Color.rgb(52, 162, 255)),
+        WorldLandmark("ЖК Калиновий Гай", 120f, 296f, Color.rgb(222, 226, 234)),
+        WorldLandmark("ЗРК ППО «Щит Димерки»", 152f, -218f, Color.rgb(34, 229, 139)),
         WorldLandmark("Пшеничні поля", -380f, -260f, Color.rgb(248, 208, 62)),
         WorldLandmark("АЗС Східна", 360f, 32f, Color.rgb(42, 168, 255)),
         WorldLandmark("АЗС Броварська", -360f, -32f, Color.rgb(42, 168, 255)),
@@ -686,6 +756,7 @@ object DymerkaWorldData {
     val patrolWaypoints: List<Pair<Float, Float>> = listOf(
         0f to -56f, -68f to -56f, -68f to 64f, 68f to 64f, 68f to 0f, 260f to 0f,
         260f to -260f, -260f to -260f, -260f to 260f, 260f to 260f,
+        192f to -158f, -238f to -158f, -238f to 151f, 192f to 151f,
     )
 
     val trafficLoopWaypoints: List<Pair<Float, Float>> = listOf(
@@ -703,6 +774,10 @@ object DymerkaWorldData {
         listOf(3.5f to -255f, 255f to -255f, 255f to 0f, -3.5f to 0f, -3.5f to 255f, -255f to 255f, -255f to -255f),
         // Route 4: Kyiv city center loop
         listOf(-8470f to 0f, -8330f to 0f, -8330f to 64f, -8470f to 64f),
+        // Route 5: Expanded Greater Dymerka District Loop (North-South-East-West boulevards)
+        listOf(-238f to -158f, 192f to -158f, 192f to 151f, -238f to 151f),
+        // Route 6: Outer Greater Dymerka North-South Ring (-340..340)
+        listOf(-260f to -340f, 260f to -340f, 260f to 340f, -260f to 340f),
     )
 
     val heroDialogues: List<HeroDialogue> = listOf(
@@ -736,7 +811,7 @@ object DymerkaWorldData {
             x < -100f && kotlin.math.abs(z) < 90f && dist < 350f -> "Промзона • $AREA_LABEL"
             x > 100f && kotlin.math.abs(z) < 90f && dist < 350f -> "ЖК / Східний парк • $AREA_LABEL"
             z > 82f && z < 160f -> "Залізниця • $AREA_LABEL"
-            dist < 300f -> "Приватний сектор • $AREA_LABEL"
+            dist < 420f -> "Мікрорайони В. Димерки • $AREA_LABEL"
             dist < 1400f -> "Поля і траси • $AREA_LABEL"
             dist < 4800f -> "Велика траса • $AREA_LABEL"
             else -> "Дальні землі 20×20 км"
@@ -888,6 +963,11 @@ object DymerkaWorldData {
         VehicleState(45, VehicleType.SPORT, 255f, 0f, -96f, 180f, color = Color.rgb(66, 214, 248), isTrafficAi = true, aiTargetIndex = 2, aiRouteId = 3),
         VehicleState(46, VehicleType.CLASSIC, 120f, 0f, 260f, -90f, color = Color.rgb(142, 152, 168), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 0),
         VehicleState(47, VehicleType.SUV, -80f, 0f, 260f, -90f, color = Color.rgb(92, 56, 48), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 0),
+        VehicleState(48, VehicleType.CLASSIC, -120f, 0f, -158f, 90f, color = Color.rgb(42, 134, 218), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 5),
+        VehicleState(49, VehicleType.MINIBUS, 192f, 0f, -40f, 180f, color = Color.rgb(255, 196, 34), isTrafficAi = true, aiTargetIndex = 2, aiRouteId = 5),
+        VehicleState(50, VehicleType.SUV, -238f, 0f, 40f, 0f, color = Color.rgb(46, 138, 86), isTrafficAi = true, aiTargetIndex = 0, aiRouteId = 5),
+        VehicleState(51, VehicleType.CLASSIC, 80f, 0f, -340f, 90f, color = Color.rgb(214, 72, 62), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 6),
+        VehicleState(52, VehicleType.MINIBUS, -80f, 0f, 340f, -90f, color = Color.rgb(245, 204, 48), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 6),
 
         // Police patrols in Velyka Dymerka
         VehicleState(7, VehicleType.POLICE, -52f, 0f, -56f, 90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 0),
@@ -963,6 +1043,17 @@ object DymerkaWorldData {
         spots.add(Triple(-8382f, -14f, true))
         spots.add(Triple(-8425f, 52f, true))
         spots.add(Triple(-8375f, 52f, true))
+        // Expanded Greater Dymerka outer district sidewalks!
+        spots.add(Triple(-270f, 24f, false))
+        spots.add(Triple(270f, 24f, false))
+        spots.add(Triple(270f, -118f, false))
+        spots.add(Triple(-270f, -118f, false))
+        spots.add(Triple(-48f, -278f, true))
+        spots.add(Triple(48f, -278f, true))
+        spots.add(Triple(-48f, 278f, true))
+        spots.add(Triple(48f, 278f, true))
+        spots.add(Triple(199f, -45f, false))
+        spots.add(Triple(-245f, -45f, false))
 
         var npcIdSeq = 1
         spots.filter { !isOnCarRoad(it.first, it.second, 0.9f) }.forEachIndexed { idx, (px, pz, axisX) ->
@@ -989,7 +1080,7 @@ object DymerkaWorldData {
         val zebraWalkers = listOf(
             zebraCrossings[0], zebraCrossings[1], zebraCrossings[2], zebraCrossings[3],
             zebraCrossings[6], zebraCrossings[7], zebraCrossings[10], zebraCrossings[14],
-            zebraCrossings[23],
+            zebraCrossings[23], zebraCrossings[25], zebraCrossings[27], zebraCrossings[31],
         )
         zebraWalkers.forEachIndexed { idx, zc ->
             val walkAxisX = !zc.acrossZRoad
@@ -1025,6 +1116,8 @@ object DymerkaWorldData {
             40f to -34f, -46f to 18f, 46f to 13f, -46f to -13f,
             140f to 13.5f, 220f to -13.5f, -140f to 13.5f, -220f to -13.5f,
             13.5f to 160f, -13.5f to -160f, 248f to 120f, -248f to -120f,
+            272f to 28f, -272f to 28f, 272f to -118f, -272f to -118f,
+            -48f to -282f, 48f to 282f, 152f to -205f, -152f to 210f,
             546f to 13.5f, -546f to -13.5f, 13.5f to -546f, -13.5f to 546f,
             1086f to 13.5f, -1086f to -13.5f, 13.5f to -1086f, -13.5f to 1086f,
         )

@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         soundEngine = SoundEngine()
+        soundEngine.attachContext(this)
         newYearMusic = NewYearMusicEngine()
         simulation = GameSimulation(soundEngine)
         simulation.attachSaveStore(GameSaveStore(this))

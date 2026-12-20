@@ -647,6 +647,17 @@ data class InterceptorMissile(
     var life: Float = 6.5f,
 )
 
+data class SkyExplosion(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    var age: Float = 0f,
+    val duration: Float = 1.65f,
+    val maxRadius: Float = 16f,
+    val isMissile: Boolean = false,
+)
+
 data class SaveSlotSummary(
     val slotId: Int,
     val exists: Boolean,
@@ -776,5 +787,7 @@ data class GameHudState(
     val isCurfew: Boolean = false,
     val curfewSafeAtHome: Boolean = false,
     val curfewGraceSec: Int = 0,
+    val curfewSpeedScale: Float = 1f,
+    val ppoInterceptCount: Int = 0,
     val radarBlips: List<RadarBlip> = emptyList(),
 )

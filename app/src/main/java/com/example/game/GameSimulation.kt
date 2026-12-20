@@ -166,13 +166,19 @@ class GameSimulation(
     private var airAlertTimer: Float = 75f
     private var airAlertSinceLabel: String = "13:00"
 
-    // Visible sky threats & ППО interceptions
+    // Visible sky threats, ППО interceptions & massive explosions
     val airThreats: MutableList<AirThreat> = mutableListOf()
     val interceptors: MutableList<InterceptorMissile> = mutableListOf()
+    val skyExplosions: MutableList<SkyExplosion> = mutableListOf()
+    @Volatile var skyFlashIntensity: Float = 0f
+    @Volatile var blastShakeTimer: Float = 0f
+    @Volatile var blastShakeStrength: Float = 0f
+    @Volatile var ppoInterceptCount: Int = 0
     private var nextAirId: Int = 1
     private var airSpawnTimer: Float = 1.6f
     private var airSfxTimer: Float = 0f
     private var ppoBannerCooldown: Float = 0f
+    private var winterWindTimer: Float = 7f
 
     // Curfew 01:00 - 05:00 state
     private var wasCurfewActive: Boolean = false
@@ -686,6 +692,10 @@ class GameSimulation(
         curfewGraceTimer = 0f
         airThreats.clear()
         interceptors.clear()
+        skyExplosions.clear()
+        skyFlashIntensity = 0f
+        blastShakeTimer = 0f
+        blastShakeStrength = 0f
         endState = EndState.NONE
         showMap = false
         showGarage = false
@@ -2069,7 +2079,21 @@ class GameSimulation(
     fun step(rawDt: Float) = synchronized(lock) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
-        gameMinuteOfDay += dt
+        if (skyFlashIntensity > 0f) {
+            skyFlashIntensity = (skyFlashIntensity - dt * 1.85f).coerceAtLeast(0f)
+        }
+        if (blastShakeTimer > 0f) {
+            blastShakeTimer = (blastShakeTimer - dt).coerceAtLeast(0f)
+            if (blastShakeTimer <= 0f) blastShakeStrength = 0f
+        }
+        val curfewClockNow = isCurfewWindow()
+        val clockSpeed = when {
+            phase != GamePhase.PLAYING -> 1f
+            curfewClockNow && currentInterior?.kind == BuildingKind.HOME -> 8.0f
+            curfewClockNow -> 4.5f
+            else -> 1f
+        }
+        gameMinuteOfDay += dt * clockSpeed
         if (gameMinuteOfDay >= 1440f) gameMinuteOfDay -= 1440f
         if (abs(gameMinuteOfDay - 1080f) <= 0.5f) {
             showBanner("ОЛІМПІАДИ В ДИМЕРЦІ! Змагання у спортзалі та на стадіоні!", 0xFF29A8FFL, 3.5f)
@@ -2086,6 +2110,11 @@ class GameSimulation(
         updateTrainSystem(dt)
         updateOnlinePlayers(dt)
         if (phase == GamePhase.PLAYING && currentInterior == null) {
+            winterWindTimer -= dt
+            if (winterWindTimer <= 0f) {
+                winterWindTimer = 15f + Math.random().toFloat() * 7f
+                sound.playWinterWindAmbience()
+            }
             electricHumTimer -= dt
             if (electricHumTimer <= 0f) {
                 val px = activeHero.x
@@ -3216,7 +3245,7 @@ class GameSimulation(
                 curfewGraceTimer = 18f
                 curfewWantedCooldown = 0f
                 sound.playCurfewAlarm()
-                showBanner("КОМЕНДАНТСЬКА ГОДИНА (01:00–05:00)! Всі герої йдуть додому, вулиці порожні!", 0xFFFFB800L, 4.8f)
+                showBanner("КОМЕНДАНТСЬКА ГОДИНА (01:00–05:00 • ЧАС ПРИСКОРЕНО)! Всі герої йдуть додому!", 0xFFFFB800L, 4.8f)
                 if (sound.enabled) {
                     voice.speak(
                         "Увага! Комендантська година з першої до п'ятої. Усім повертатися додому, радіо тимчасово мовчить!",
@@ -3385,21 +3414,34 @@ class GameSimulation(
                 }
             }
 
-            if (!t.targetForPpo && t.age >= (if (t.kind == AirThreatKind.MISSILE) 1.45f else 2.35f)) {
+            if (!t.targetForPpo && t.age >= (if (t.kind == AirThreatKind.MISSILE) 1.35f else 2.20f)) {
                 t.targetForPpo = true
-                val launchAng = (Math.random() * 2.0 * PI).toFloat()
-                val launchR = 55f + Math.random().toFloat() * 45f
-                val lx = pos.first + cos(launchAng) * launchR
-                val lz = pos.second + sin(launchAng) * launchR
+                val battery = if (hypot(pos.first, pos.second) < 560f) {
+                    DymerkaWorldData.ppoBatteries.minByOrNull { hypot(it.first - t.x, it.second - t.z) }
+                } else null
+                val lx: Float
+                val lz: Float
+                if (battery != null) {
+                    lx = battery.first
+                    lz = battery.second
+                } else {
+                    val launchAng = (Math.random() * 2.0 * PI).toFloat()
+                    val launchR = 55f + Math.random().toFloat() * 45f
+                    lx = pos.first + cos(launchAng) * launchR
+                    lz = pos.second + sin(launchAng) * launchR
+                }
                 interceptors.add(
                     InterceptorMissile(
                         id = nextAirId++,
                         targetId = t.id,
-                        x = lx, y = 2.6f, z = lz,
+                        x = lx, y = 3.2f, z = lz,
                     ),
                 )
-                spawnBurst(lx, 3.2f, lz, Color.rgb(230, 245, 255), 7)
-                if (currentInterior == null) sound.playAirDefenseLaunch()
+                spawnBurst(lx, 3.6f, lz, Color.rgb(255, 224, 130), 10)
+                if (currentInterior == null) {
+                    sound.playPatriotRadarPing()
+                    sound.playAirDefenseLaunch()
+                }
             }
 
             if (t.life <= 0f || t.y < 2f) {
@@ -3420,7 +3462,7 @@ class GameSimulation(
             val dy = target.y - m.y
             val dz = target.z - m.z
             val d3 = hypot(hypot(dx, dz), dy).coerceAtLeast(0.1f)
-            val spd = 76f
+            val spd = 82f
             m.vx = (dx / d3) * spd
             m.vy = (dy / d3) * spd
             m.vz = (dz / d3) * spd
@@ -3431,32 +3473,114 @@ class GameSimulation(
             val horiz = hypot(dx, dz).coerceAtLeast(0.1f)
             m.pitch = -Math.toDegrees(atan2(dy.toDouble(), horiz.toDouble())).toFloat()
 
-            if (particles.size < 84 && Math.random() < 0.7) {
+            if (particles.size < 130 && Math.random() < 0.72) {
                 particles.add(
                     Particle(
                         m.x, m.y, m.z,
                         0f, 0.2f, 0f,
-                        0.45f, 0.45f, 0.65f,
+                        0.45f, 0.45f, 0.70f,
                         if (Math.random() < 0.5) Color.rgb(120, 232, 255) else Color.rgb(255, 224, 130),
                     ),
                 )
             }
 
-            if (d3 < 6.8f) {
+            if (d3 < 7.2f) {
+                val isMissile = target.kind == AirThreatKind.MISSILE
                 airThreats.removeAll { it.id == target.id }
                 intIt.remove()
-                spawnBurst(target.x, target.y, target.z, Color.rgb(255, 198, 46), 16)
-                spawnBurst(target.x, target.y + 0.8f, target.z, Color.rgb(255, 86, 42), 10)
-                if (currentInterior == null) sound.playSkyInterceptBoom()
-                if (ppoBannerCooldown <= 0f && currentInterior == null && phase == GamePhase.PLAYING) {
-                    ppoBannerCooldown = 3.0f
-                    showBanner(
-                        if (target.kind == AirThreatKind.SHAHED) "ППО ЗБИЛА ШАХЕД У НЕБІ!" else "ППО ПЕРЕХОПИЛА РАКЕТУ!",
-                        0xFF22E58BL,
-                        2.5f,
-                    )
+                skyExplosions.add(
+                    SkyExplosion(
+                        id = nextAirId++,
+                        x = target.x,
+                        y = target.y,
+                        z = target.z,
+                        age = 0f,
+                        duration = if (isMissile) 2.25f else 1.75f,
+                        maxRadius = if (isMissile) 25f else 17f,
+                        isMissile = isMissile,
+                    ),
+                )
+                skyFlashIntensity = if (isMissile) 1.0f else 0.72f
+                val distToBlast = hypot(target.x - pos.first, target.z - pos.second)
+                val proximity = (1f - (distToBlast / 240f)).coerceIn(0.28f, 1.0f)
+                blastShakeStrength = (if (isMissile) 1.15f else 0.74f) * proximity
+                blastShakeTimer = if (isMissile) 0.80f else 0.52f
+                spawnBigBlastParticles(target.x, target.y, target.z, isMissile)
+                sound.playSkyInterceptBoom(isMissile = isMissile)
+                if (phase == GamePhase.PLAYING) {
+                    ppoInterceptCount++
+                    val bonus = if (isMissile) 300 else 150
+                    if (currentInterior == null) {
+                        cash += bonus
+                        score += bonus
+                    }
+                    if (ppoBannerCooldown <= 0f) {
+                        ppoBannerCooldown = 2.6f
+                        val label = if (isMissile) {
+                            "ППО ЗБИЛА РАКЕТУ! ПОТУЖНИЙ ВИБУХ!" + if (currentInterior == null) " +$bonus ₴" else ""
+                        } else {
+                            "ППО ЗБИЛА ШАХЕД! ПОТУЖНИЙ ВИБУХ!" + if (currentInterior == null) " +$bonus ₴" else ""
+                        }
+                        showBanner(label, 0xFF22E58BL, 2.8f)
+                    }
                 }
             }
+        }
+
+        val expIt = skyExplosions.iterator()
+        while (expIt.hasNext()) {
+            val exp = expIt.next()
+            exp.age += dt
+            if (exp.age >= exp.duration) {
+                expIt.remove()
+            }
+        }
+    }
+
+    private fun spawnBigBlastParticles(x: Float, y: Float, z: Float, isMissile: Boolean) {
+        val sparkCount = if (isMissile) 44 else 30
+        val smokeCount = if (isMissile) 18 else 12
+        repeat(sparkCount) {
+            if (particles.size >= 148) return@repeat
+            val az = (Math.random() * 2.0 * PI).toFloat()
+            val el = ((Math.random() - 0.35) * PI * 0.75).toFloat()
+            val spd = (if (isMissile) 14f else 10f) + Math.random().toFloat() * 14f
+            val col = when ((Math.random() * 3.0).toInt()) {
+                0 -> Color.rgb(255, 244, 175)
+                1 -> Color.rgb(255, 168, 42)
+                else -> Color.rgb(255, 76, 32)
+            }
+            particles.add(
+                Particle(
+                    x = x, y = y, z = z,
+                    vx = cos(az) * cos(el) * spd,
+                    vy = sin(el) * spd + 3.5f,
+                    vz = sin(az) * cos(el) * spd,
+                    life = 0.75f + Math.random().toFloat() * 0.55f,
+                    maxLife = 1.25f,
+                    size = if (isMissile) 1.35f else 1.0f,
+                    color = col,
+                ),
+            )
+        }
+        repeat(smokeCount) {
+            if (particles.size >= 165) return@repeat
+            val az = (Math.random() * 2.0 * PI).toFloat()
+            val spd = 2.5f + Math.random().toFloat() * 4.5f
+            particles.add(
+                Particle(
+                    x = x + (Math.random().toFloat() - 0.5f) * 3.5f,
+                    y = y + (Math.random().toFloat() - 0.3f) * 2.5f,
+                    z = z + (Math.random().toFloat() - 0.5f) * 3.5f,
+                    vx = cos(az) * spd,
+                    vy = 4.5f + Math.random().toFloat() * 4.5f,
+                    vz = sin(az) * spd,
+                    life = 1.4f + Math.random().toFloat() * 0.9f,
+                    maxLife = 2.3f,
+                    size = if (isMissile) 2.5f else 1.9f,
+                    color = Color.rgb(72, 76, 84),
+                ),
+            )
         }
     }
 
@@ -5735,6 +5859,19 @@ class GameSimulation(
         camLookX += (targetX - camLookX) * (dt * 14f).coerceAtMost(1f)
         camLookY += (targetY - camLookY) * (dt * 14f).coerceAtMost(1f)
         camLookZ += (targetZ - camLookZ) * (dt * 14f).coerceAtMost(1f)
+
+        if (blastShakeTimer > 0f && blastShakeStrength > 0f) {
+            val env = (blastShakeTimer / 0.80f).coerceIn(0f, 1f) * blastShakeStrength * 0.42f
+            val sx = sin(worldTime * 54f) * env
+            val sy = cos(worldTime * 67f) * env * 0.85f
+            val sz = sin(worldTime * 48f + 1.3f) * env
+            camX += sx
+            camY += sy
+            camZ += sz
+            camLookX += sx * 0.65f
+            camLookY += sy * 0.65f
+            camLookZ += sz * 0.65f
+        }
     }
 
     private fun collidesWorld(x: Float, z: Float, radius: Float): Boolean {
@@ -6204,13 +6341,19 @@ class GameSimulation(
             isCurfew = curfewNow,
             curfewSafeAtHome = currentInterior?.kind == BuildingKind.HOME,
             curfewGraceSec = curfewGraceTimer.toInt().coerceAtLeast(0),
+            curfewSpeedScale = when {
+                !curfewNow -> 1f
+                currentInterior?.kind == BuildingKind.HOME -> 8f
+                else -> 4.5f
+            },
+            ppoInterceptCount = ppoInterceptCount,
             allHeroesHome = everyHeroHome,
             radarBlips = blips,
         )
     }
 
     class RenderFrameSnapshot {
-        val particles = ArrayList<Particle>(64)
+        val particles = ArrayList<Particle>(128)
         val vehicles = ArrayList<VehicleState>(48)
         val heroes = ArrayList<HeroState>(4)
         val npcs = ArrayList<NpcPedestrian>(64)
@@ -6225,6 +6368,7 @@ class GameSimulation(
         val bribeStars = ArrayList<PoliceBribeStar>(6)
         val airThreats = ArrayList<AirThreat>(8)
         val interceptors = ArrayList<InterceptorMissile>(8)
+        val skyExplosions = ArrayList<SkyExplosion>(8)
     }
 
     fun fillRenderSnapshot(out: RenderFrameSnapshot, camX: Float, camZ: Float) = synchronized(lock) {
@@ -6298,6 +6442,10 @@ class GameSimulation(
         out.interceptors.clear()
         for (m in interceptors) {
             if (abs(m.x - camX) <= 320f && abs(m.z - camZ) <= 320f) out.interceptors.add(m.copy())
+        }
+        out.skyExplosions.clear()
+        for (ex in skyExplosions) {
+            if (abs(ex.x - camX) <= 340f && abs(ex.z - camZ) <= 340f) out.skyExplosions.add(ex.copy())
         }
     }
 

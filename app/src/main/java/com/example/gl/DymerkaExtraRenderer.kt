@@ -1292,5 +1292,131 @@ class DymerkaExtraRenderer(
                 unlit = true,
             )
         }
+
+        // Massive multi-stage 3D mid-air explosions when Shaheds or missiles are shot down
+        val explosions = snap.skyExplosions
+        for (i in 0 until explosions.size) {
+            val ex = explosions[i]
+            val p = (ex.age / ex.duration).coerceIn(0f, 1f)
+            // Expanding shockwave blast ring
+            val ringExpand = (p * 1.45f).coerceIn(0.05f, 1.35f)
+            val ringR = ex.maxRadius * ringExpand
+            val ringAlpha = ((1f - p) * (1f - p) * 0.78f).coerceIn(0f, 0.78f)
+            if (ringAlpha > 0.03f) {
+                val ringCol = if (p < 0.25f) Color.rgb(255, 248, 200) else Color.rgb(255, 168, 62)
+                r.drawMesh(
+                    MeshPrimitives.openCylinder,
+                    ex.x, ex.y, ex.z,
+                    ringR * 2f, 1.2f + (1f - p) * 1.8f, ringR * 2f,
+                    ringCol,
+                    alpha = ringAlpha,
+                    unlit = true,
+                )
+            }
+            // Blinding white-yellow plasma core flash in early stage
+            if (p < 0.36f) {
+                val flashP = (p / 0.36f).coerceIn(0f, 1f)
+                val coreSize = ex.maxRadius * (0.45f + sin(flashP * 3.14159f) * 0.65f)
+                r.drawMesh(
+                    MeshPrimitives.sphereLow,
+                    ex.x, ex.y, ex.z,
+                    coreSize, coreSize, coreSize,
+                    Color.rgb(255, 250, 210),
+                    alpha = (1f - flashP * 0.65f),
+                    unlit = true,
+                )
+            }
+            // Multi-lobe orange-crimson fireball
+            if (p < 0.78f) {
+                val fireP = (p / 0.78f).coerceIn(0f, 1f)
+                val fAlpha = ((1f - fireP) * 0.90f).coerceIn(0f, 0.90f)
+                val mainR = ex.maxRadius * (0.42f + fireP * 0.68f)
+                r.drawMesh(
+                    MeshPrimitives.sphereLow,
+                    ex.x, ex.y + fireP * 2.5f, ex.z,
+                    mainR, mainR * 0.92f, mainR,
+                    Color.rgb(255, 134, 34),
+                    alpha = fAlpha,
+                    unlit = true,
+                )
+                r.drawMesh(
+                    MeshPrimitives.sphereLow,
+                    ex.x + mainR * 0.28f, ex.y - mainR * 0.14f, ex.z - mainR * 0.22f,
+                    mainR * 0.72f, mainR * 0.72f, mainR * 0.72f,
+                    Color.rgb(245, 58, 24),
+                    alpha = fAlpha * 0.85f,
+                    unlit = true,
+                )
+                r.drawMesh(
+                    MeshPrimitives.sphereLow,
+                    ex.x - mainR * 0.26f, ex.y + mainR * 0.20f, ex.z + mainR * 0.24f,
+                    mainR * 0.68f, mainR * 0.68f, mainR * 0.68f,
+                    Color.rgb(255, 198, 52),
+                    alpha = fAlpha * 0.85f,
+                    unlit = true,
+                )
+            }
+            // Billowing dark smoke cloud rising after detonation
+            if (p > 0.14f) {
+                val smP = ((p - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                val smAlpha = ((1f - smP) * 0.68f).coerceIn(0f, 0.68f)
+                val smR = ex.maxRadius * (0.55f + smP * 0.85f)
+                r.drawMesh(
+                    MeshPrimitives.sphereLow,
+                    ex.x, ex.y + 3.0f + smP * 9.5f, ex.z,
+                    smR, smR * 0.78f, smR,
+                    Color.rgb(68, 72, 82),
+                    alpha = smAlpha,
+                )
+                r.drawMesh(
+                    MeshPrimitives.sphereLow,
+                    ex.x - smR * 0.25f, ex.y + 1.8f + smP * 7.2f, ex.z + smR * 0.22f,
+                    smR * 0.78f, smR * 0.66f, smR * 0.78f,
+                    Color.rgb(52, 56, 64),
+                    alpha = smAlpha * 0.9f,
+                )
+            }
+        }
+    }
+
+    /**
+     * 3D Air-Defense Battery («ЗРК Щит Димерки») guarding Velyka Dymerka with spinning radar dish
+     * and angled interceptor launch tubes.
+     */
+    fun drawPpoBatteries() {
+        val alert = sim.airAlertLevel
+        val batteries = DymerkaWorldData.ppoBatteries
+        for (idx in 0 until batteries.size) {
+            val (bx, bz) = batteries[idx]
+            if (!r.isVisible(bx, bz, 220f, 16f)) continue
+
+            // Concrete tactical pad
+            r.drawMesh(MeshPrimitives.cube, bx, 0.09f, bz, 11f, 0.18f, 11f, Color.rgb(122, 128, 136))
+            // Armored tactical launcher chassis
+            r.drawMesh(MeshPrimitives.cube, bx, 1.3f, bz, 3.4f, 1.4f, 7.4f, Color.rgb(68, 82, 56))
+            r.drawMesh(MeshPrimitives.cube, bx, 2.25f, bz + 2.3f, 3.1f, 1.35f, 2.2f, Color.rgb(58, 72, 48))
+            r.drawMesh(MeshPrimitives.cube, bx, 2.45f, bz + 3.42f, 2.4f, 0.72f, 0.12f, Color.rgb(32, 68, 92), unlit = true)
+            // Wheels
+            for (wz in listOf(-2.5f, 0f, 2.4f)) {
+                for (wx in listOf(-1.68f, 1.68f)) {
+                    r.drawMesh(MeshPrimitives.cylinder, bx + wx, 0.62f, bz + wz, 1.1f, 0.45f, 1.1f, Color.rgb(28, 30, 34), roll = 90f)
+                }
+            }
+            // Angled 4-tube SAM missile rack
+            for (tx in listOf(-0.85f, -0.28f, 0.28f, 0.85f)) {
+                r.drawMesh(MeshPrimitives.cylinder, bx + tx, 3.15f, bz - 1.1f, 0.42f, 4.4f, 0.42f, Color.rgb(86, 102, 72), pitch = -42f)
+                r.drawMesh(MeshPrimitives.cylinder, bx + tx, 4.55f, bz + 0.35f, 0.36f, 0.22f, 0.36f, Color.rgb(218, 224, 230), pitch = -42f)
+            }
+            // Rotating air-defense radar dish + glowing status beacon
+            val radarYaw = sim.worldTime * 88f + idx * 90f
+            r.drawMesh(MeshPrimitives.cylinder, bx, 3.1f, bz + 0.8f, 0.45f, 1.4f, 0.45f, Color.rgb(54, 62, 48))
+            r.drawMesh(MeshPrimitives.cube, bx, 3.95f, bz + 0.8f, 2.8f, 1.15f, 0.32f, Color.rgb(198, 208, 214), yaw = radarYaw, pitch = -18f)
+            val beaconColor = when (alert) {
+                AirAlertLevel.RED_MISSILE -> Color.rgb(255, 62, 62)
+                AirAlertLevel.YELLOW_SHAHED -> Color.rgb(255, 204, 38)
+                AirAlertLevel.NONE -> Color.rgb(34, 229, 139)
+            }
+            r.drawMesh(MeshPrimitives.sphereLow, bx, 4.75f, bz + 0.8f, 0.42f, 0.42f, 0.42f, beaconColor, unlit = true)
+        }
     }
 }
