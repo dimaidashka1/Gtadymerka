@@ -548,6 +548,26 @@ private fun DymerkaGameRoot(
                     sim.dialEmergency(number, service)
                     hud = sim.buildHudSnapshot()
                 },
+                onOpenMap = {
+                    sim.setMapVisible(true)
+                    hud = sim.buildHudSnapshot()
+                },
+                onOpenGarage = {
+                    sim.setGarageVisible(true)
+                    hud = sim.buildHudSnapshot()
+                },
+                onNextRadio = {
+                    sim.nextRadioStation()
+                    hud = sim.buildHudSnapshot()
+                },
+                onSelectRadio = { station ->
+                    sim.selectRadioStation(station)
+                    hud = sim.buildHudSnapshot()
+                },
+                onToggleRadioEverywhere = {
+                    sim.toggleRadioEverywhere()
+                    hud = sim.buildHudSnapshot()
+                },
                 onClose = {
                     sim.setPhoneVisible(false)
                     hud = sim.buildHudSnapshot()

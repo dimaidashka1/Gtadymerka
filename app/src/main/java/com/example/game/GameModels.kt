@@ -156,7 +156,7 @@ data class PoliceBribeStar(
 
 enum class MissionType(val titleUk: String) {
     DELIVERY("Торт для Каріни"),
-    RACE("Гран-прі 50×50 км"),
+    RACE("Гран-прі 20×20 км"),
     TOUR("Справа в банку"),
     TRAIN_JOB("Рейс електрички"),
     LAKE_RESCUE("Патруль у парку"),
@@ -246,7 +246,7 @@ enum class TrainDestination(
     DYMERKA("dymerka", "Велика Димерка", "Рідне місто • Центр", -24f, -24f, 89.2f, 0),
     BROVARY("brovary", "Бровари", "Торговий проспект і ТЦ", -4800f, -4800f, 89.2f, 35),
     BORYSPIL("boryspil", "Бориспіль", "Аеропорт і термінал", 6400f, 6400f, 89.2f, 55),
-    KYIV("kyiv", "Київ (Вокзал)", "Столиця, хмарочоси, Майдан", -12800f, -12800f, 89.2f, 80),
+    KYIV("kyiv", "Київ (Вокзал)", "Столиця, хмарочоси, Майдан", -8400f, -8400f, 89.2f, 80),
 }
 
 data class TrainPlatform(
@@ -418,6 +418,9 @@ data class VehicleState(
     var officersDeployed: Boolean = false,
     var driverDoorAngle: Float = 0f,
     var aiRouteId: Int = 0,
+    var busStopWaitTimer: Float = 0f,
+    var busStopCooldown: Float = 0f,
+    var lastBusStopIdx: Int = -1,
 )
 
 data class Building(
@@ -579,6 +582,12 @@ data class MultiplayerMemberSnapshot(
     val uid: String = "",
 )
 
+enum class AirAlertLevel(val titleUk: String, val detailUk: String) {
+    NONE("ВІДБІЙ ТРИВОГИ", "Небо чисте • Спокійно"),
+    YELLOW_SHAHED("ЖОВТА ТРИВОГА", "Загроза ударних БпЛА (Шахед)"),
+    RED_MISSILE("ЧЕРВОНА ТРИВОГА", "Ракетна / Балістична загроза!"),
+}
+
 data class SaveSlotSummary(
     val slotId: Int,
     val exists: Boolean,
@@ -676,7 +685,7 @@ data class GameHudState(
     val canEnterVehicle: Boolean = false,
     val nearbyVehicleName: String = "",
     val nearestLandmark: String = "Центральна площа",
-    val districtLabel: String = "Центр • 30×30 км",
+    val districtLabel: String = "Центр • 20×20 км",
     val activeMissionTitle: String? = null,
     val activeMissionStep: String? = null,
     val activeMissionTimeLeft: Int = 0,
@@ -693,5 +702,8 @@ data class GameHudState(
     val playerZ: Float = 0f,
     val playerYaw: Float = 0f,
     val camYaw: Float = 180f,
+    val airAlertLevel: AirAlertLevel = AirAlertLevel.NONE,
+    val airAlertSecondsLeft: Int = 0,
+    val airAlertSinceLabel: String = "13:00",
     val radarBlips: List<RadarBlip> = emptyList(),
 )

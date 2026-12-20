@@ -102,7 +102,7 @@ fun FullMapOverlay(
     var mapCenterZ by remember { mutableFloatStateOf(hud.playerZ) }
     var mapRotationDeg by remember { mutableFloatStateOf(0f) }
 
-    val isOverview = mapHalfRange >= 4500f
+    val isOverview = mapHalfRange >= 3200f
 
     Box(
         modifier = Modifier
@@ -170,7 +170,7 @@ fun FullMapOverlay(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isOverview) "МІСТО" else "50×50 КМ",
+                                text = if (isOverview) "МІСТО" else "20×20 КМ",
                                 color = SkyBlue,
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                             )
@@ -299,7 +299,7 @@ fun FullMapOverlay(
                                 gz += gridStep
                             }
 
-                            // Dry land boundary frame (50×50 km)
+                            // Dry land boundary frame (20×20 km)
                             drawWorldRect(
                                 0f, 0f,
                                 DymerkaWorldData.WORLD_HALF,
@@ -345,7 +345,7 @@ fun FullMapOverlay(
                                 Triple(0f, 0f, RadarMint),
                                 Triple(-4800f, 40f, SkyBlue),
                                 Triple(6400f, 20f, SkyBlue),
-                                Triple(-12800f, -40f, SunsetGold),
+                                Triple(-8400f, -40f, SunsetGold),
                                 Triple(DymerkaWorldData.MILITARY_BASE_X, DymerkaWorldData.MILITARY_BASE_Z, Color(0xFF7EC84E)),
                             )
                             for ((hx, hz, hCol) in cityHubs) {
@@ -506,10 +506,10 @@ fun FullMapOverlay(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             QuickJumpChip("КИЇВ • МАЙДАН", SunsetGold, Modifier.weight(1f).testTag("map_tp_maidan")) {
-                                onTeleportTo(-12800f, -18f, "Київ • Майдан Незалежності")
+                                onTeleportTo(-8400f, -18f, "Київ • Майдан Незалежності")
                             }
                             QuickJumpChip("КИЇВ • ВОКЗАЛ", SkyBlue, Modifier.weight(1f).testTag("map_tp_kyiv")) {
-                                onTeleportTo(-12800f, 82f, "Київ • Вокзал")
+                                onTeleportTo(-8400f, 82f, "Київ • Вокзал")
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

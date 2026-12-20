@@ -151,6 +151,11 @@ class GameSimulation(
     var multiplayerMyUid: String? = null
     @Volatile var remoteControlledHeroIds: Set<Int> = emptySet()
 
+    // Air raid alert system: calm most of the time, occasional Yellow (Shahed) or Red (Missile/Ballistic)
+    @Volatile var airAlertLevel: AirAlertLevel = AirAlertLevel.NONE
+    private var airAlertTimer: Float = 75f
+    private var airAlertSinceLabel: String = "13:00"
+
     data class PlayerTransformSnapshot(
         val x: Float,
         val y: Float,
@@ -709,7 +714,7 @@ class GameSimulation(
         showGarage = false
         lookYaw = activeHero.yaw
         lookPitch = 2f
-        showBanner("Велика Димерка 50×50 км • 3 герої • Місії • 6★", 0xFFFFB800L, 2.8f)
+        showBanner("Велика Димерка 20×20 км • 3 герої • Місії • 6★", 0xFFFFB800L, 2.8f)
         showSubtitle(
             speaker = heroes[2].name,
             to = heroes[0].name,
@@ -781,7 +786,7 @@ class GameSimulation(
         radio.syncState(
             enabled = sound.enabled,
             inVehicle = (activeVehicle() != null || radio.playEverywhere) && phase == GamePhase.PLAYING && endState == EndState.NONE,
-            paused = phase != GamePhase.PLAYING || showGarage || showMap || activeShop != null || showTrainDestinations,
+            paused = phase != GamePhase.PLAYING || endState != EndState.NONE,
         )
     }
 
@@ -1897,6 +1902,7 @@ class GameSimulation(
             bannerTimer -= dt
             if (bannerTimer <= 0f) bannerText = null
         }
+        updateAirAlerts(dt)
         if (subtitleTimer > 0f) {
             subtitleTimer -= dt
             if (subtitleTimer <= 0f) {
@@ -2610,7 +2616,7 @@ class GameSimulation(
                     sound.playTrainDoorChime()
                     sound.playTrainHorn()
                     val curPlat = DymerkaWorldData.trainPlatforms.minByOrNull { abs(it.x - activeTrainStationX) }
-                    if (sound.enabled && curPlat != null && trainCarMode != TrainCarMode.NONE) {
+                    if (sound.enabled && curPlat != null && (trainCarMode != TrainCarMode.NONE || activeHero.attachedToTrain)) {
                         voice.speak("Обережно, двері зачиняються. Відправляємось зі станції ${curPlat.label}.", VoiceRole.DISPATCH)
                     }
                 }
@@ -2618,35 +2624,41 @@ class GameSimulation(
             return
         }
 
-        // Automatic loop around active city's station with realistic UZ acceleration & braking
-        val minLoop = activeTrainStationX - 240f
-        val maxLoop = activeTrainStationX + 260f
-        val stopPoint = activeTrainStationX + 18f
-        val distToStop = stopPoint - trainX
+        // Full-map 20×20 km intercity loop (-9880..+9880) stopping smoothly at every station platform
+        val nextPlat = DymerkaWorldData.trainPlatforms.firstOrNull { (it.x + 18f) >= trainX - 2f }
+        if (nextPlat != null) {
+            activeTrainStationX = nextPlat.x
+        }
+        val stopPoint = nextPlat?.let { it.x + 18f } ?: Float.MAX_VALUE
+        val distToStop = if (nextPlat != null) stopPoint - trainX else Float.MAX_VALUE
 
-        if (trainStopCooldown <= 0f && distToStop in 0f..14f) {
+        if (nextPlat != null && trainStopCooldown <= 0f && distToStop in -2f..15f) {
             trainStopTimer = 5.5f
             trainSpeed = 0f
+            activeTrainStationX = nextPlat.x
             refreshTrainPassengers()
             if (phase == GamePhase.PLAYING && playerNearTrain) {
                 sound.playTrainBrakeHiss()
                 sound.playTrainDoorChime()
-                val curPlat = DymerkaWorldData.trainPlatforms.minByOrNull { abs(it.x - activeTrainStationX) }
-                if (sound.enabled && curPlat != null) {
-                    voice.speak("Прибуває електропоїзд. ${curPlat.label}.", VoiceRole.DISPATCH)
+                if (sound.enabled) {
+                    voice.speak("Прибуває електропоїзд. ${nextPlat.label}.", VoiceRole.DISPATCH)
                 }
+            }
+            if (trainCarMode != TrainCarMode.NONE || activeHero.attachedToTrain) {
+                showBanner("Станція ${nextPlat.label}", 0xFF22E58BL, 2.5f)
             }
             return
         }
 
         trainDoorOpen = (trainDoorOpen - dt * 2.8f).coerceAtLeast(0f)
         val targetSpeed = when {
-            distToStop in 0f..54f && trainStopCooldown <= 0f -> 7.2f
-            else -> 18.0f
+            nextPlat != null && trainStopCooldown <= 0f && distToStop in -2f..65f -> 8.5f
+            nextPlat != null && trainStopCooldown <= 0f && distToStop in 65f..190f -> 20.0f
+            else -> 46.0f
         }
         val prevSpd = trainSpeed
-        // Smooth realistic acceleration from standstill
-        val rate = if (targetSpeed > trainSpeed) 0.85f else 1.9f
+        // Smooth realistic acceleration from standstill & express intercity cruise
+        val rate = if (targetSpeed > trainSpeed) 0.9f else 1.85f
         trainSpeed += (targetSpeed - trainSpeed) * (dt * rate).coerceAtMost(1f)
         if (trainWasStopped && trainSpeed > 0.8f) {
             trainWasStopped = false
@@ -2655,9 +2667,9 @@ class GameSimulation(
         val prevTrainX = trainX
         trainX += dt * trainSpeed
         if (phase == GamePhase.PLAYING && playerNearTrain) {
-            val sr = (abs(trainSpeed) / 22f).coerceIn(0.08f, 1f)
+            val sr = (abs(trainSpeed) / 42f).coerceIn(0.08f, 1f)
             trainAccelSfxTimer -= dt
-            if (trainSpeed > prevSpd + 0.01f && trainSpeed < 16f && trainAccelSfxTimer <= 0f) {
+            if (trainSpeed > prevSpd + 0.01f && trainSpeed < 22f && trainAccelSfxTimer <= 0f) {
                 sound.playTrainAccelHum(sr)
                 trainAccelSfxTimer = 0.55f
             }
@@ -2666,14 +2678,16 @@ class GameSimulation(
                 trainClackDist = 0f
                 sound.playTrainClack(sr)
             }
-            if (prevTrainX < stopPoint - 62f && trainX >= stopPoint - 62f) {
+            if (nextPlat != null && prevTrainX < stopPoint - 85f && trainX >= stopPoint - 85f) {
                 sound.playTrainHorn()
             }
         }
-        if (trainX > maxLoop) {
-            trainX = minLoop
+        if (trainX > DymerkaWorldData.TRAIN_LOOP_MAX_X) {
+            trainX = DymerkaWorldData.TRAIN_LOOP_MIN_X
+            activeTrainStationX = DymerkaWorldData.trainPlatforms.first().x
             if (activeHero.attachedToTrain) {
                 activeHero.x = trainX + activeHero.trainOffsetX
+                snapCompanionCatsToOwners()
             }
         }
     }
@@ -2878,14 +2892,42 @@ class GameSimulation(
 
     private val heroHangoutSpots = listOf(
         TownHangoutSpot(24f, 12f, "Біля Кафе"),
+        TownHangoutSpot(26f, 72.5f, "Біля Шаурми Аслбека"),
         TownHangoutSpot(-24f, -60f, "Біля Sensei"),
-        TownHangoutSpot(44f, -48f, "В парку біля ставка"),
+        TownHangoutSpot(DymerkaWorldData.RINK_X - 12f, DymerkaWorldData.RINK_Z + 12f, "Біля Ковзанки та Ялинки"),
         TownHangoutSpot(36f, -12f, "Біля Ліцею"),
         TownHangoutSpot(DymerkaWorldData.HOME_SPAWN_X, DymerkaWorldData.HOME_SPAWN_Z, "Біля дому"),
         TownHangoutSpot(48f, 11f, "Біля Аврори"),
         TownHangoutSpot(-24f, 70f, "На станції"),
         TownHangoutSpot(-8f, 10f, "На площі"),
     )
+
+    private fun updateAirAlerts(dt: Float) {
+        airAlertTimer -= dt
+        if (airAlertTimer > 0f) return
+        val totalMin = (gameMinuteOfDay.toInt() % 1440 + 1440) % 1440
+        val hh = (totalMin / 60).toString().padStart(2, '0')
+        val mm = (totalMin % 60).toString().padStart(2, '0')
+        airAlertSinceLabel = "$hh:$mm"
+
+        if (airAlertLevel == AirAlertLevel.NONE) {
+            val isRed = Math.random() < 0.40
+            airAlertLevel = if (isRed) AirAlertLevel.RED_MISSILE else AirAlertLevel.YELLOW_SHAHED
+            airAlertTimer = 32f + Math.random().toFloat() * 14f
+            if (isRed) {
+                sound.playRedAlertSiren()
+                showBanner("ЧЕРВОНА ТРИВОГА! Ракетна / Балістична загроза!", 0xFFFF4757L, 5.2f)
+            } else {
+                sound.playYellowAlertChime()
+                showBanner("ЖОВТА ТРИВОГА: Загроза Шахедів (БпЛА)", 0xFFFACC15L, 4.8f)
+            }
+        } else {
+            airAlertLevel = AirAlertLevel.NONE
+            airAlertTimer = 95f + Math.random().toFloat() * 50f
+            sound.playAlertClearChime()
+            showBanner("ВІДБІЙ ТРИВОГИ — Небо чисте!", 0xFF22E58BL, 3.8f)
+        }
+    }
 
     private fun pickHeroHangout(h: HeroState) {
         val spot = heroHangoutSpots[((Math.random() * heroHangoutSpots.size).toInt()).coerceIn(0, heroHangoutSpots.lastIndex)]
@@ -2938,14 +2980,53 @@ class GameSimulation(
                 val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
                 val yawDiff = ((targetYaw - veh.yaw + 540f) % 360f) - 180f
                 veh.steerAngle += ((-yawDiff).coerceIn(-24f, 24f) - veh.steerAngle) * (dt * 6f).coerceAtMost(1f)
-                veh.yaw = lerpAngle(veh.yaw, targetYaw, (dt * 2.8f).coerceAtMost(1f))
-                val spd = if (veh.type == VehicleType.BICYCLE || veh.type == VehicleType.SCOOTER) 9.5f else 12.2f
+                veh.yaw = lerpAngle(veh.yaw, targetYaw, (dt * 3.0f).coerceAtMost(1f))
+                val baseSpd = if (veh.type == VehicleType.BICYCLE || veh.type == VehicleType.SCOOTER) 9.2f else 12.2f
                 val rad = Math.toRadians(veh.yaw.toDouble()).toFloat()
-                val nx = veh.x + sin(rad) * spd * dt
-                val nz = veh.z + cos(rad) * spd * dt
-                val colR = veh.type.halfWidth + 0.45f
-                if (!collidesOutdoorWorld(nx, veh.z, colR)) veh.x = nx
-                if (!collidesOutdoorWorld(veh.x, nz, colR)) veh.z = nz
+                val fx = sin(rad)
+                val fz = cos(rad)
+                // Brake safely for other vehicles or heroes in front
+                var speedMult = 1f
+                for (other in vehicles) {
+                    if (other.id == veh.id) continue
+                    val ox = other.x - veh.x
+                    val oz = other.z - veh.z
+                    if (abs(ox) > 12f || abs(oz) > 12f) continue
+                    val od = hypot(ox, oz)
+                    if (od < 10.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.60f) {
+                        speedMult = if (od < 5.8f) 0f else 0.35f
+                        break
+                    }
+                }
+                if (speedMult > 0f) {
+                    for (otherH in heroes) {
+                        if (otherH.id == h.id || otherH.inVehicleId != null) continue
+                        val ox = otherH.x - veh.x
+                        val oz = otherH.z - veh.z
+                        val od = hypot(ox, oz)
+                        if (od < 7.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.65f) {
+                            speedMult = if (od < 4.5f) 0f else 0.35f
+                            break
+                        }
+                    }
+                }
+                val spd = baseSpd * speedMult
+                val nx = veh.x + fx * spd * dt
+                val nz = veh.z + fz * spd * dt
+                val colR = veh.type.halfWidth + 0.55f
+                if (!collidesOutdoorWorld(nx, nz, colR)) {
+                    veh.x = nx
+                    veh.z = nz
+                } else {
+                    // Steer smoothly around corners instead of wedging into walls
+                    val altYaw = veh.yaw + 38f
+                    val ar = Math.toRadians(altYaw.toDouble()).toFloat()
+                    if (!collidesOutdoorWorld(veh.x + sin(ar) * spd * dt, veh.z + cos(ar) * spd * dt, colR)) {
+                        veh.yaw = altYaw
+                    } else {
+                        veh.yaw -= 38f
+                    }
+                }
                 veh.wheelSpin += spd * dt * 135f
                 veh.speed = spd
                 h.x = veh.x
@@ -2973,13 +3054,13 @@ class GameSimulation(
                 continue
             }
 
-            // On foot autonomous life: roam town & sometimes hop into another car!
+            // On foot autonomous life: roam town with smooth obstacle/car/hero avoidance!
             h.aiTimer -= dt
             val dx = h.aiGoalX - h.x
             val dz = h.aiGoalZ - h.z
             val dist = hypot(dx, dz)
 
-            // Check if walking toward a car or ready to enter one
+            // Check if walking toward a parked car ready to drive
             val nearCar = vehicles.firstOrNull { v ->
                 isAutonomousDriveAllowed(v) && abs(v.x - h.x) < 16f && abs(v.z - h.z) < 16f && hypot(v.x - h.x, v.z - h.z) < 5.5f
             }
@@ -2999,25 +3080,59 @@ class GameSimulation(
             }
 
             if (dist > 1.6f) {
-                val spd = if (dist > 35f) 4.4f else 2.8f
-                val vx = (dx / dist) * spd
-                val vz = (dz / dist) * spd
-                val nx = h.x + vx * dt
-                val nz = h.z + vz * dt
+                val spd = if (dist > 35f) 4.2f else 2.8f
+                var dirX = dx / dist
+                var dirZ = dz / dist
+
+                // Gentle repulsion from other heroes & active vehicles so they never bump into you!
+                for (otherH in heroes) {
+                    if (otherH.id == h.id) continue
+                    val sx = h.x - otherH.x
+                    val sz = h.z - otherH.z
+                    val sd = hypot(sx, sz)
+                    if (sd in 0.1f..2.6f) {
+                        val push = (2.6f - sd) * 0.7f
+                        dirX += (sx / sd) * push
+                        dirZ += (sz / sd) * push
+                    }
+                }
+                for (veh in vehicles) {
+                    if (abs(veh.x - h.x) > 6f || abs(veh.z - h.z) > 6f) continue
+                    val sx = h.x - veh.x
+                    val sz = h.z - veh.z
+                    val sd = hypot(sx, sz)
+                    val safeR = veh.type.halfWidth + 2.4f
+                    if (sd in 0.1f..safeR) {
+                        val push = (safeR - sd) * 1.15f
+                        dirX += (sx / sd) * push
+                        dirZ += (sz / sd) * push
+                    }
+                }
+                val dLen = hypot(dirX, dirZ).coerceAtLeast(0.001f)
+                dirX /= dLen
+                dirZ /= dLen
+
+                // Probe forward and angled escape directions around buildings/poles
+                val baseAngle = atan2(dirX.toDouble(), dirZ.toDouble())
+                val probeOffsets = floatArrayOf(0f, 0.58f, -0.58f, 1.12f, -1.12f)
                 var moved = false
-                if (!collidesOutdoorWorld(nx, h.z, 0.5f)) {
-                    h.x = nx
-                    moved = true
+                for (off in probeOffsets) {
+                    val ang = baseAngle + off
+                    val vx = sin(ang).toFloat() * spd
+                    val vz = cos(ang).toFloat() * spd
+                    val nx = h.x + vx * dt
+                    val nz = h.z + vz * dt
+                    if (!collidesOutdoorWorld(nx, nz, 0.56f)) {
+                        h.x = nx
+                        h.z = nz
+                        h.yaw = lerpAngle(h.yaw, Math.toDegrees(ang).toFloat(), dt * 7.5f)
+                        h.speed = spd
+                        h.walkPhase += dt * 7.5f
+                        moved = true
+                        break
+                    }
                 }
-                if (!collidesOutdoorWorld(h.x, nz, 0.5f)) {
-                    h.z = nz
-                    moved = true
-                }
-                if (moved) {
-                    h.yaw = lerpAngle(h.yaw, Math.toDegrees(atan2(vx.toDouble(), vz.toDouble())).toFloat(), dt * 7f)
-                    h.speed = spd
-                    h.walkPhase += dt * 7.5f
-                } else {
+                if (!moved) {
                     pickHeroHangout(h)
                 }
             } else {
@@ -3853,12 +3968,40 @@ class GameSimulation(
 
     private fun updateTrafficAI(dt: Float) {
         val routes = DymerkaWorldData.trafficRoutes
+        val busStops = DymerkaWorldData.busStops
         val activeCarjackVid = carjackState?.vehicleId
         for (v in vehicles) {
-            if (v.id != activeCarjackVid && v.driverDoorAngle > 0f) {
+            if (v.id != activeCarjackVid && v.driverDoorAngle > 0f && !(v.type == VehicleType.MINIBUS && v.busStopWaitTimer > 0f)) {
                 v.driverDoorAngle = (v.driverDoorAngle - dt * 115f).coerceAtLeast(0f)
             }
             if (!v.isTrafficAi || v.id == activeHero.inVehicleId) continue
+
+            // Public buses stop cleanly at bus stops along their route, open doors, then continue
+            if (v.type == VehicleType.MINIBUS) {
+                if (v.busStopCooldown > 0f) {
+                    v.busStopCooldown = (v.busStopCooldown - dt).coerceAtLeast(0f)
+                }
+                if (v.busStopWaitTimer > 0f) {
+                    v.busStopWaitTimer = (v.busStopWaitTimer - dt).coerceAtLeast(0f)
+                    v.speed = (v.speed - dt * 16f).coerceAtLeast(0f)
+                    v.driverDoorAngle = (v.driverDoorAngle + dt * 180f).coerceAtMost(46f)
+                    if (v.speed > 0.1f) {
+                        val bRad = Math.toRadians(v.yaw.toDouble()).toFloat()
+                        val nx = v.x + sin(bRad) * v.speed * dt
+                        val nz = v.z + cos(bRad) * v.speed * dt
+                        if (!collidesWorld(nx, nz, 1.6f)) {
+                            v.x = nx
+                            v.z = nz
+                        }
+                        v.wheelSpin += v.speed * dt * 130f
+                    }
+                    if (v.busStopWaitTimer <= 0f) {
+                        v.busStopCooldown = 12f
+                    }
+                    continue
+                }
+            }
+
             val waypoints = routes[v.aiRouteId % routes.size]
             val (tx, tz) = waypoints[v.aiTargetIndex % waypoints.size]
             val dx = tx - v.x
@@ -3873,30 +4016,81 @@ class GameSimulation(
                 else -> 11.8f
             }
             val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
-            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.2f).coerceAtMost(1f))
+            val yawDiff = ((targetYaw - v.yaw + 540f) % 360f) - 180f
+            v.steerAngle += ((-yawDiff).coerceIn(-24f, 24f) - v.steerAngle) * (dt * 6f).coerceAtMost(1f)
+            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.6f).coerceAtMost(1f))
             val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
             val fx = sin(rad)
             val fz = cos(rad)
 
-            // Gentle headway spacing so cars in town don't stack on top of each other
-            var speedMult = 1f
+            // Check if bus arrived alongside a matching bus stop shelter
+            if (v.type == VehicleType.MINIBUS && v.busStopCooldown <= 0f) {
+                for (stopIdx in busStops.indices) {
+                    if (stopIdx == v.lastBusStopIdx) continue
+                    val (sx, sz) = busStops[stopIdx]
+                    val ox = sx - v.x
+                    val oz = sz - v.z
+                    if (abs(ox) > 11f || abs(oz) > 11f) continue
+                    val stopDist = hypot(ox, oz)
+                    val fwdProj = ox * fx + oz * fz
+                    if (stopDist < 10.6f && fwdProj in -2.5f..4.5f) {
+                        v.busStopWaitTimer = 4.2f
+                        v.lastBusStopIdx = stopIdx
+                        if (phase == GamePhase.PLAYING && hypot(v.x - activeHero.x, v.z - activeHero.z) < 38f) {
+                            sound.playTrainBrakeHiss()
+                        }
+                        break
+                    }
+                }
+            }
+
+            // Safe following distance for other vehicles AND pedestrians/heroes so drivers don't crash!
+            var speedMult = if (abs(yawDiff) > 45f) 0.62f else 1f
             for (other in vehicles) {
                 if (other.id == v.id) continue
                 val ox = other.x - v.x
                 val oz = other.z - v.z
-                if (abs(ox) > 10f || abs(oz) > 10f) continue
+                if (abs(ox) > 12f || abs(oz) > 12f) continue
                 val od = hypot(ox, oz)
-                if (od < 8.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.65f) {
-                    speedMult = if (od < 5.2f) 0f else 0.35f
+                if (od < 10.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.62f) {
+                    speedMult = if (od < 5.6f) 0f else minOf(speedMult, 0.34f)
                     break
                 }
             }
+            if (speedMult > 0f) {
+                for (h in heroes) {
+                    if (h.inVehicleId != null) continue
+                    val ox = h.x - v.x
+                    val oz = h.z - v.z
+                    if (abs(ox) > 9f || abs(oz) > 9f) continue
+                    val od = hypot(ox, oz)
+                    if (od < 7.8f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.66f) {
+                        speedMult = if (od < 4.6f) 0f else minOf(speedMult, 0.30f)
+                        break
+                    }
+                }
+            }
 
-            val spd = baseSpd * speedMult
+            val targetSpd = baseSpd * speedMult
+            v.speed += (targetSpd - v.speed) * (dt * 4.5f).coerceAtMost(1f)
+            val spd = v.speed
             val nx = v.x + fx * spd * dt
             val nz = v.z + fz * spd * dt
-            if (!collidesWorld(nx, v.z, 1.5f)) v.x = nx
-            if (!collidesWorld(v.x, nz, 1.5f)) v.z = nz
+            if (!collidesWorld(nx, nz, 1.6f)) {
+                v.x = nx
+                v.z = nz
+            } else {
+                // Smooth angled wall avoidance so traffic never gets stuck on curbs or corners
+                val leftRad = Math.toRadians((v.yaw + 32f).toDouble()).toFloat()
+                val rightRad = Math.toRadians((v.yaw - 32f).toDouble()).toFloat()
+                if (!collidesWorld(v.x + sin(leftRad) * 1.4f, v.z + cos(leftRad) * 1.4f, 1.6f)) {
+                    v.yaw += 36f * dt * 2.5f
+                } else if (!collidesWorld(v.x + sin(rightRad) * 1.4f, v.z + cos(rightRad) * 1.4f, 1.6f)) {
+                    v.yaw -= 36f * dt * 2.5f
+                } else {
+                    v.speed = 0f
+                }
+            }
             v.wheelSpin += spd * dt * 130f
         }
     }
@@ -5069,6 +5263,9 @@ class GameSimulation(
             playerZ = pos.second,
             playerYaw = v?.yaw ?: activeHero.yaw,
             camYaw = camFwdYaw,
+            airAlertLevel = airAlertLevel,
+            airAlertSecondsLeft = airAlertTimer.toInt().coerceAtLeast(0),
+            airAlertSinceLabel = airAlertSinceLabel,
             radarBlips = blips,
         )
     }

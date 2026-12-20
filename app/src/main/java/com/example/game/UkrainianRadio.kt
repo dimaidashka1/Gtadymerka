@@ -6,6 +6,7 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.util.Log
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
@@ -15,12 +16,12 @@ import kotlin.math.sin
 /**
  * Live Internet Streaming Ukrainian Radio backed by Android MediaPlayer
  * with a warm polyphonic FM groove fallback so radio music always plays clearly
- * both in cars and on foot (headphones mode) without squeaky beeps.
+ * both in cars and on foot (headphones mode / after hiding phone) without squeaky beeps.
  */
 class UkrainianRadio {
     private val released = AtomicBoolean(false)
     private val requestToken = AtomicInteger(0)
-    private val executor = Executors.newSingleThreadExecutor { r ->
+    private val executor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "UkrainianRadioWorker").apply { isDaemon = true }
     }
 
@@ -101,10 +102,13 @@ class UkrainianRadio {
 
     fun selectStation(target: RadioStation) {
         station = target
-        if (target != RadioStation.OFF && !inVehicle) {
+        if (target != RadioStation.OFF) {
             playEverywhere = true
+            statusLabel = "Підключення..."
+        } else {
+            playEverywhere = false
+            statusLabel = "Вимк."
         }
-        statusLabel = if (target == RadioStation.OFF) "Вимк." else "Підключення..."
         lastWantedStation = RadioStation.OFF
     }
 
@@ -190,7 +194,7 @@ class UkrainianRadio {
             mp.setOnInfoListener { _, what, _ ->
                 if (player !== mp) return@setOnInfoListener false
                 when (what) {
-                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> statusLabel = "Буферизація..."
+                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> if (!fallbackPlaying.get()) statusLabel = "Буферизація..."
                     MediaPlayer.MEDIA_INFO_BUFFERING_END -> if (mp.isPlaying) statusLabel = "Ефір онлайн"
                 }
                 false
@@ -214,6 +218,13 @@ class UkrainianRadio {
             }
             mp.setDataSource(url)
             mp.prepareAsync()
+
+            // Start warm local FM music right away if internet stream takes > 2.2s to buffer
+            executor.schedule({
+                if (!released.get() && requestToken.get() == token && player === mp && !preparedOk && !fallbackPlaying.get()) {
+                    startFallbackLoop(target)
+                }
+            }, 2200L, TimeUnit.MILLISECONDS)
         } catch (t: Throwable) {
             Log.w("UkrainianRadio", "Could not open internet stream: $url", t)
             if (!useBackup && target.backupUrl.isNotBlank()) {
@@ -226,7 +237,7 @@ class UkrainianRadio {
     }
 
     /**
-     * Warm low-pass electric-piano + bass + groove radio loop if live stream cannot connect
+     * Warm low-pass electric-piano + bass + melody FM loop if live stream cannot connect
      * (never squeaky; rich 110–440 Hz Ukrainian folk-pop/rock/chill chords per station).
      */
     private fun startFallbackLoop(target: RadioStation) {
@@ -259,7 +270,7 @@ class UkrainianRadio {
                 if (track.state != AudioTrack.STATE_INITIALIZED) return@Thread
                 track.play()
 
-                // Warm minor/major Ukrainian pop-rock progressions per station (low warm register)
+                // Warm minor/major progressions per station (distinct musical mood per FM channel)
                 val chords = when (target) {
                     RadioStation.RADIO_ROKS -> listOf(
                         floatArrayOf(110f, 164.8f, 220f, 261.6f),
@@ -273,6 +284,18 @@ class UkrainianRadio {
                         floatArrayOf(103.8f, 155.6f, 207.7f, 261.6f),
                         floatArrayOf(116.5f, 174.6f, 233.1f, 293.7f),
                     )
+                    RadioStation.LUX_FM -> listOf(
+                        floatArrayOf(130.8f, 196f, 246.9f, 329.6f),
+                        floatArrayOf(110f, 164.8f, 220f, 293.7f),
+                        floatArrayOf(123.5f, 185.0f, 246.9f, 369.9f),
+                        floatArrayOf(98f, 146.8f, 196f, 293.7f),
+                    )
+                    RadioStation.MELODIA_FM -> listOf(
+                        floatArrayOf(146.8f, 220f, 277.2f, 349.2f),
+                        floatArrayOf(130.8f, 196f, 246.9f, 329.6f),
+                        floatArrayOf(116.5f, 174.6f, 220f, 293.7f),
+                        floatArrayOf(110f, 164.8f, 207.7f, 261.6f),
+                    )
                     else -> listOf(
                         floatArrayOf(146.8f, 220f, 261.6f, 329.6f),
                         floatArrayOf(116.5f, 174.6f, 220f, 293.7f),
@@ -281,7 +304,12 @@ class UkrainianRadio {
                     )
                 }
 
-                val barSamples = (sr * 1.4f).toInt()
+                val barDur = when (target) {
+                    RadioStation.KISS_FM -> 1.15f
+                    RadioStation.MELODIA_FM -> 1.65f
+                    else -> 1.4f
+                }
+                val barSamples = (sr * barDur).toInt()
                 val buf = ShortArray(2048)
                 var sampleIdx = 0L
                 while (fallbackPlaying.get() && !released.get() && enabled && (inVehicle || playEverywhere) && !paused && station == target) {
@@ -290,17 +318,20 @@ class UkrainianRadio {
                         val inBar = (sampleIdx % barSamples).toFloat() / barSamples
                         val chord = chords[bar]
                         val tSec = sampleIdx.toDouble() / sr
-                        // Warm fundamental + gentle 2nd harmonic pad + soft bass pulse
                         val beatPos = (inBar * 4f) % 1f
+                        val stepIdx = (inBar * 4f).toInt().coerceIn(0, 3)
                         val bassEnv = exp(-beatPos * 4.5f)
+                        val arpEnv = exp(-beatPos * 5.2f)
                         val padEnv = (1f - inBar * 0.25f) * (1f - exp(-inBar * 18f))
-                        val bass = sin(2.0 * PI * chord[0] * tSec) * bassEnv * 0.45
+                        val bass = sin(2.0 * PI * chord[0] * tSec) * bassEnv * 0.44
+                        val arpFreq = chord[1 + (stepIdx % 3)]
+                        val arp = sin(2.0 * PI * arpFreq * tSec) * arpEnv * 0.16
                         val pad = (
-                            sin(2.0 * PI * chord[1] * tSec) * 0.24 +
-                                sin(2.0 * PI * chord[2] * tSec) * 0.18 +
+                            sin(2.0 * PI * chord[1] * tSec) * 0.22 +
+                                sin(2.0 * PI * chord[2] * tSec) * 0.17 +
                                 sin(2.0 * PI * chord[3] * tSec) * 0.12
                             ) * padEnv
-                        val sample = (bass + pad) * 0.18
+                        val sample = (bass + pad + arp) * 0.18
                         buf[i] = (sample * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
                         sampleIdx++
                     }

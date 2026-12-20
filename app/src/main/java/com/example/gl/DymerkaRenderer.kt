@@ -248,6 +248,7 @@ class DymerkaRenderer(
             drawTrees()
             drawLamps()
             extraRenderer.drawElectricPowerLines()
+            extraRenderer.drawPowerPlant()
             drawGasPads()
             drawBankPad()
             drawSavePoint()
@@ -485,7 +486,7 @@ class DymerkaRenderer(
 
     private fun drawLakeAndPier() {
         // Zero water — render Kyiv Maidan Nezalezhnosti Independence Monument when in Kyiv!
-        val mx = -12800f
+        val mx = -8400f
         val mz = -40f
         if (isVisible(mx, mz, 260f, 40f)) {
             // Circular stone plaza podium + stepped base
@@ -522,9 +523,28 @@ class DymerkaRenderer(
             val bx = stop.first
             val bz = stop.second
             if (!isVisible(bx, bz, 190f, 12f)) continue
-            drawMesh(MeshPrimitives.cube, bx, 1.4f, bz, 4.4f, 2.8f, 0.2f, Color.rgb(66, 84, 112))
-            drawMesh(MeshPrimitives.cube, bx, 2.85f, bz + 0.9f, 4.8f, 0.18f, 2.2f, Color.rgb(24, 62, 128))
-            drawMesh(MeshPrimitives.frontFaceQuad, bx, 2.15f, bz + 0.14f, 4.2f, 1.25f, 1f, Color.WHITE, textureId = textures.signBusStop, unlit = true)
+            val yawDeg = when {
+                abs(bx) in 10.0f..13.5f -> if (bx < 0f) 90f else -90f
+                abs(bx) in 73.0f..78.0f -> if (bx < 0f) 90f else -90f
+                bz > 67f || bz > 8f && bz < 15f -> 180f
+                else -> 0f
+            }
+            val rad = yawDeg * DEG_TO_RAD
+            val sinY = sin(rad)
+            val cosY = cos(rad)
+            fun sLoc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, tex: Int = 0, unlit: Boolean = false, mesh: MeshBuffer = MeshPrimitives.cube) {
+                val wx = bx + lx * cosY + lz * sinY
+                val wz = bz - lx * sinY + lz * cosY
+                drawMesh(mesh, wx, ly, wz, sx, sy, sz, col, yaw = yawDeg, textureId = tex, unlit = unlit)
+            }
+            sLoc(0f, 1.4f, 0f, 4.4f, 2.8f, 0.22f, Color.rgb(66, 84, 112))
+            sLoc(0f, 2.85f, 0.9f, 4.8f, 0.18f, 2.2f, Color.rgb(24, 62, 128))
+            sLoc(0f, 3.00f, 0.9f, 4.9f, 0.10f, 2.25f, Color.rgb(242, 248, 255))
+            sLoc(0f, 0.45f, 0.52f, 2.8f, 0.16f, 0.55f, Color.rgb(156, 102, 54))
+            sLoc(0f, 2.15f, 0.15f, 4.2f, 1.25f, 1f, Color.WHITE, tex = textures.signBusStop, unlit = true, mesh = MeshPrimitives.frontFaceQuad)
+            // Roadside glowing yellow bus stop post ("А")
+            sLoc(2.6f, 1.65f, 0.5f, 0.14f, 3.3f, 0.14f, Color.rgb(255, 204, 24), mesh = MeshPrimitives.cylinder)
+            sLoc(2.6f, 3.25f, 0.5f, 0.55f, 0.65f, 0.12f, Color.rgb(42, 148, 255), unlit = true)
         }
     }
 
@@ -847,12 +867,49 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.9f, b.z - b.halfD - 0.18f, 8.5f, 2.6f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signCafe, unlit = true)
             }
             BuildingKind.SHAWARMA -> {
-                drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.4f, b.z, w + 1.1f, 2.8f, d + 1.1f, b.roofColor)
-                // Snow cap on warm shawarma roof
-                drawMesh(MeshPrimitives.cube, b.x, b.height + 2.65f, b.z, w * 0.86f, 0.24f, d * 0.78f, Color.rgb(242, 248, 255))
-                // Warm orange-red glowing awning facing Central Square (-z)
-                drawMesh(MeshPrimitives.cube, b.x, 2.95f, b.z - b.halfD - 0.9f, w + 0.4f, 0.26f, 1.8f, Color.rgb(228, 78, 22), unlit = true)
-                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.75f, b.z - b.halfD - 0.18f, 9.8f, 2.8f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signShawarma, unlit = true)
+                // Dark stone foundation plinth + warm timber corner trim beams
+                drawMesh(MeshPrimitives.cube, b.x, 0.35f, b.z, w + 0.5f, 0.7f, d + 0.5f, Color.rgb(66, 60, 56))
+                val trimCol = Color.rgb(86, 52, 30)
+                for (sx in -1..1 step 2) {
+                    for (sz in -1..1 step 2) {
+                        drawMesh(MeshPrimitives.cube, b.x + sx * (b.halfW + 0.04f), b.height * 0.5f, b.z + sz * (b.halfD + 0.04f), 0.34f, b.height, 0.34f, trimCol)
+                    }
+                }
+                // Warm wood-slat accent band around midsection
+                drawMesh(MeshPrimitives.cube, b.x, 2.35f, b.z - b.halfD - 0.08f, w + 0.1f, 0.28f, 0.18f, Color.rgb(168, 86, 32))
+                // Tall angled gabled roof + fluffy snow cap + chimney vent pipe
+                drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.55f, b.z, w + 1.4f, 3.1f, d + 1.4f, b.roofColor)
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 2.95f, b.z, w * 0.88f, 0.28f, d * 0.82f, Color.rgb(242, 248, 255))
+                drawMesh(MeshPrimitives.cylinder, b.x + b.halfW * 0.45f, b.height + 3.55f, b.z + 1.2f, 0.58f, 1.9f, 0.58f, Color.rgb(92, 98, 108))
+                drawMesh(MeshPrimitives.cylinder, b.x + b.halfW * 0.45f, b.height + 4.55f, b.z + 1.2f, 0.86f, 0.18f, 0.86f, Color.rgb(196, 204, 214))
+
+                // Striped burgundy/orange canopy awning + warm LED under-strip + steel posts
+                val awningZ = b.z - b.halfD - 1.5f
+                drawMesh(MeshPrimitives.cube, b.x, 3.25f, awningZ, w + 0.8f, 0.24f, 3.0f, Color.rgb(208, 62, 24), pitch = 8f)
+                for (si in -2..2 step 2) {
+                    drawMesh(MeshPrimitives.cube, b.x + si * 2.1f, 3.30f, awningZ, 1.25f, 0.26f, 3.05f, Color.rgb(248, 186, 56), pitch = 8f)
+                }
+                drawMesh(MeshPrimitives.cube, b.x, 3.02f, b.z - b.halfD - 0.55f, w * 0.92f, 0.10f, 0.16f, Color.rgb(255, 224, 128), unlit = true)
+                for (px in -1..1 step 2) {
+                    drawMesh(MeshPrimitives.cylinder, b.x + px * (b.halfW - 0.4f), 1.55f, b.z - b.halfD - 2.75f, 0.18f, 3.1f, 0.18f, Color.rgb(44, 48, 56))
+                }
+
+                // Cozy wooden winter terrace deck + 2 outdoor bistro tables with glowing lanterns
+                drawMesh(MeshPrimitives.cube, b.x, 0.10f, b.z - b.halfD - 1.85f, w + 1.2f, 0.20f, 3.8f, Color.rgb(128, 84, 48))
+                for (side in -1..1 step 2) {
+                    val tx = b.x + side * (b.halfW - 2.0f)
+                    val tz = b.z - b.halfD - 2.05f
+                    drawMesh(MeshPrimitives.cylinder, tx, 0.52f, tz, 0.16f, 0.85f, 0.16f, Color.rgb(52, 56, 64))
+                    drawMesh(MeshPrimitives.cylinder, tx, 0.96f, tz, 1.15f, 0.10f, 1.15f, Color.rgb(176, 118, 66))
+                    drawMesh(MeshPrimitives.cube, tx, 1.14f, tz, 0.20f, 0.22f, 0.20f, Color.rgb(255, 212, 92), unlit = true)
+                }
+
+                // Glowing glass ordering window + bright illuminated front & roof signboard
+                drawMesh(MeshPrimitives.cube, b.x, 1.85f, b.z - b.halfD - 0.08f, 5.4f, 1.75f, 0.12f, Color.rgb(255, 218, 146), unlit = true)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.55f, b.z - b.halfD - 0.22f, 11.2f, 3.0f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signShawarma, unlit = true)
+                // Illuminated double-sided roof pylon sign visible from the boulevard
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 3.45f, b.z - b.halfD + 0.4f, 6.2f, 1.45f, 0.30f, Color.rgb(42, 24, 18))
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height + 3.45f, b.z - b.halfD + 0.22f, 5.9f, 1.32f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signShawarma, unlit = true)
             }
             BuildingKind.STATION -> {
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.4f, b.z, w + 1.4f, 2.8f, d + 1.4f, b.roofColor)

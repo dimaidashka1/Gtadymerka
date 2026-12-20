@@ -168,32 +168,104 @@ class DymerkaExtraRenderer(
     }
 
     /**
-     * Roadside concrete utility poles with cross-arms, insulators, and sagging black power cables.
+     * Continuous roadside concrete utility poles with 3 insulators and sagging black power cables
+     * strictly anchored from pole to pole (no floating ends across intersections).
      */
     fun drawElectricPowerLines() {
-        val blackWire = Color.rgb(16, 18, 22)
+        val blackWire = Color.rgb(12, 14, 18)
         val poleCol = Color.rgb(112, 118, 126)
+        val steelCol = Color.rgb(52, 58, 66)
         val insCol = Color.rgb(198, 166, 128)
         val zLine = -11.8f
-        val startX = (((sim.camX - 180f) / 36f).toInt() * 36)
-        val endX = startX + 360
+        val startX = (((sim.camX - 190f) / 36f).toInt() * 36)
+        val endX = startX + 380
+        var prevPoleX: Float? = null
+        val wireOffsets = floatArrayOf(-1.15f, 0f, 1.15f)
         for (px in startX..endX step 36) {
             val fx = px.toFloat()
-            if (abs(fx) < 18f || abs(fx - 36f) < 14f || DymerkaWorldData.isOnCarRoad(fx, zLine, 1.5f)) continue
-            // Vertical concrete utility pole + steel cross-arm + 2 ceramic insulators
-            r.drawMesh(MeshPrimitives.cylinder, fx, 4.1f, zLine, 0.26f, 8.2f, 0.26f, poleCol)
-            r.drawMesh(MeshPrimitives.cube, fx, 7.75f, zLine, 0.16f, 0.16f, 2.8f, Color.rgb(52, 58, 66))
-            r.drawMesh(MeshPrimitives.cylinder, fx, 7.98f, zLine - 1.1f, 0.16f, 0.34f, 0.16f, insCol)
-            r.drawMesh(MeshPrimitives.cylinder, fx, 7.98f, zLine + 1.1f, 0.16f, 0.34f, 0.16f, insCol)
-            // Sagging black electrical cables to the next pole (3 segments per span)
-            val seg = 12f
-            r.drawMesh(MeshPrimitives.cube, fx + 6f, 7.90f, zLine - 1.1f, seg, 0.06f, 0.06f, blackWire, roll = -3.2f, unlit = true)
-            r.drawMesh(MeshPrimitives.cube, fx + 18f, 7.56f, zLine - 1.1f, seg, 0.06f, 0.06f, blackWire, unlit = true)
-            r.drawMesh(MeshPrimitives.cube, fx + 30f, 7.90f, zLine - 1.1f, seg, 0.06f, 0.06f, blackWire, roll = 3.2f, unlit = true)
-            r.drawMesh(MeshPrimitives.cube, fx + 6f, 7.90f, zLine + 1.1f, seg, 0.06f, 0.06f, blackWire, roll = -3.2f, unlit = true)
-            r.drawMesh(MeshPrimitives.cube, fx + 18f, 7.56f, zLine + 1.1f, seg, 0.06f, 0.06f, blackWire, unlit = true)
-            r.drawMesh(MeshPrimitives.cube, fx + 30f, 7.90f, zLine + 1.1f, seg, 0.06f, 0.06f, blackWire, roll = 3.2f, unlit = true)
+            if (abs(fx) < 18f || DymerkaWorldData.isOnCarRoad(fx, zLine, 1.6f)) continue
+            // Vertical concrete utility pole + steel cross-arm + 3 ceramic insulators
+            r.drawMesh(MeshPrimitives.cylinder, fx, 4.25f, zLine, 0.28f, 8.5f, 0.28f, poleCol)
+            r.drawMesh(MeshPrimitives.cube, fx, 7.95f, zLine, 0.16f, 0.16f, 2.95f, steelCol)
+            for (wo in wireOffsets) {
+                r.drawMesh(MeshPrimitives.cylinder, fx, 8.18f, zLine + wo, 0.14f, 0.34f, 0.14f, insCol)
+            }
+            // Connect exact pole-to-pole catenary black wires (even across wider intersections!)
+            val prevX = prevPoleX
+            if (prevX != null && (fx - prevX) <= 82f) {
+                val span = fx - prevX
+                val segLen = span / 3f + 0.08f
+                val sagDeg = (span / 36f) * 3.0f
+                val yMid = 8.08f - (span / 36f) * 0.34f
+                val yEnd = 8.20f - (span / 36f) * 0.10f
+                for (wo in wireOffsets) {
+                    val wz = zLine + wo
+                    r.drawMesh(MeshPrimitives.cube, prevX + span / 6f, yEnd, wz, segLen, 0.065f, 0.065f, blackWire, roll = -sagDeg, unlit = true)
+                    r.drawMesh(MeshPrimitives.cube, prevX + span / 2f, yMid, wz, segLen, 0.065f, 0.065f, blackWire, unlit = true)
+                    r.drawMesh(MeshPrimitives.cube, prevX + span * 5f / 6f, yEnd, wz, segLen, 0.065f, 0.065f, blackWire, roll = sagDeg, unlit = true)
+                }
+            }
+            prevPoleX = fx
         }
+    }
+
+    /**
+     * Huge Electrical Power Plant («Електростанція») at the east end of Velyka Dymerka
+     * with turbine hall, cooling towers, rising steam, tall smokestack, and high-voltage pylons.
+     */
+    fun drawPowerPlant() {
+        val px = DymerkaWorldData.POWER_PLANT_X
+        val pz = DymerkaWorldData.POWER_PLANT_Z
+        if (!r.isVisible(px, pz, 280f, 38f)) return
+
+        // Industrial concrete yard pad
+        r.drawMesh(MeshPrimitives.cube, px, 0.08f, pz, 56f, 0.16f, 40f, Color.rgb(122, 128, 136))
+
+        // Main Turbine Hall with glowing control windows & snow-trimmed roof
+        r.drawMesh(MeshPrimitives.cube, px - 6f, 5.5f, pz - 4f, 24f, 11f, 14f, Color.rgb(168, 174, 182))
+        r.drawMesh(MeshPrimitives.cube, px - 6f, 11.2f, pz - 4f, 25f, 0.8f, 15f, Color.rgb(72, 82, 96))
+        r.drawMesh(MeshPrimitives.cube, px - 6f, 11.75f, pz - 4f, 23f, 0.35f, 13f, Color.rgb(240, 246, 255))
+        for (wi in -2..2) {
+            r.drawMesh(MeshPrimitives.cube, px - 6f + wi * 4.2f, 5.8f, pz + 3.08f, 2.8f, 2.2f, 0.12f, Color.rgb(255, 208, 96), unlit = true)
+        }
+
+        // Two iconic cooling towers with rising animated winter steam plumes
+        val steamLift = (sim.worldTime * 2.2f) % 6f
+        for (ti in 0..1) {
+            val tx = px + 14f + ti * 11.5f
+            val tz = pz - 6f
+            r.drawMesh(MeshPrimitives.cylinder, tx, 4.8f, tz, 9.6f, 9.6f, 9.6f, Color.rgb(196, 202, 210))
+            r.drawMesh(MeshPrimitives.cylinder, tx, 12.2f, tz, 7.6f, 6.2f, 7.6f, Color.rgb(184, 192, 202))
+            r.drawMesh(MeshPrimitives.cylinder, tx, 16.0f, tz, 8.2f, 1.8f, 8.2f, Color.rgb(198, 204, 214))
+            // Animated steam puffs
+            r.drawMesh(MeshPrimitives.sphereLow, tx + sin(sim.worldTime * 0.7f + ti) * 1.1f, 18.2f + steamLift * 0.6f, tz, 5.2f, 2.8f, 5.2f, Color.rgb(244, 248, 255), alpha = 0.55f, unlit = true)
+            r.drawMesh(MeshPrimitives.sphereLow, tx + cos(sim.worldTime * 0.55f + ti) * 1.8f, 21.5f + steamLift, tz, 6.4f, 3.2f, 6.4f, Color.rgb(246, 250, 255), alpha = 0.35f, unlit = true)
+        }
+
+        // Tall red/white striped smokestack with blinking aviation beacon
+        val sx = px - 18f
+        val sz = pz - 12f
+        val stripeCols = intArrayOf(Color.rgb(220, 44, 48), Color.rgb(242, 244, 248))
+        for (si in 0 until 6) {
+            r.drawMesh(MeshPrimitives.cylinder, sx, 2.6f + si * 5.2f, sz, 3.8f - si * 0.25f, 5.2f, 3.8f - si * 0.25f, stripeCols[si % 2])
+        }
+        val beaconOn = sin(sim.worldTime * 4.5f) > 0f
+        r.drawMesh(MeshPrimitives.sphereLow, sx, 31.8f, sz, 0.9f, 0.9f, 0.9f, if (beaconOn) Color.rgb(255, 42, 48) else Color.rgb(92, 18, 20), unlit = beaconOn)
+
+        // High-voltage transformer switchyard & feeder pylon toward town power line (z = -11.8)
+        for (i in 0..2) {
+            val tx = px - 12f + i * 9f
+            val tz = pz + 11f
+            r.drawMesh(MeshPrimitives.cube, tx, 1.8f, tz, 4.2f, 3.6f, 3.2f, Color.rgb(88, 102, 114))
+            r.drawMesh(MeshPrimitives.cylinder, tx - 1.1f, 4.1f, tz, 0.45f, 1.2f, 0.45f, Color.rgb(198, 162, 122))
+            r.drawMesh(MeshPrimitives.cylinder, tx + 1.1f, 4.1f, tz, 0.45f, 1.2f, 0.45f, Color.rgb(198, 162, 122))
+            // High-voltage black feeder cable from substation to the town corridor
+            r.drawMesh(MeshPrimitives.cube, tx, 7.6f, (tz + (-11.8f)) * 0.5f, 0.08f, 0.08f, abs(tz - (-11.8f)), Color.rgb(14, 16, 20), unlit = true)
+        }
+        // Steel gantry frame holding feeder wires
+        r.drawMesh(MeshPrimitives.cube, px - 3f, 8.2f, pz + 17.5f, 24f, 0.35f, 0.35f, Color.rgb(58, 66, 78))
+        r.drawMesh(MeshPrimitives.cylinder, px - 14.5f, 4.2f, pz + 17.5f, 0.42f, 8.4f, 0.42f, Color.rgb(66, 74, 86))
+        r.drawMesh(MeshPrimitives.cylinder, px + 8.5f, 4.2f, pz + 17.5f, 0.42f, 8.4f, 0.42f, Color.rgb(66, 74, 86))
     }
 
     /**
@@ -983,25 +1055,39 @@ class DymerkaExtraRenderer(
                 }
             }
             BuildingKind.SHAWARMA -> {
-                // Illuminated Shawarma wall sign & menu board
-                r.drawMesh(MeshPrimitives.frontFaceQuad, 0f, 3.2f, -hd + 0.14f, 5.8f, 1.45f, 1f, Color.WHITE, textureId = textures.signShawarma, unlit = true)
-                // Warm wood + orange service counter separating Aslbek & guests
-                r.drawMesh(MeshPrimitives.cube, 0f, 0.58f, -2.5f, 7.6f, 1.16f, 1.1f, Color.rgb(118, 66, 32))
-                r.drawMesh(MeshPrimitives.cube, 0f, 1.18f, -2.5f, 7.75f, 0.10f, 1.24f, Color.rgb(244, 152, 48))
-                // Rotating vertical doner shawarma grill spit behind counter
-                r.drawMesh(MeshPrimitives.cube, -2.6f, 0.56f, -5.6f, 1.5f, 1.12f, 1.3f, Color.rgb(184, 192, 202), shaderMode = 2f, specular = 0.8f)
-                r.drawMesh(MeshPrimitives.cube, -2.6f, 2.05f, -6.15f, 1.25f, 1.95f, 0.22f, Color.rgb(52, 56, 64))
-                r.drawMesh(MeshPrimitives.cube, -2.95f, 2.05f, -6.0f, 0.12f, 1.6f, 0.10f, Color.rgb(255, 108, 32), unlit = true)
-                r.drawMesh(MeshPrimitives.cube, -2.25f, 2.05f, -6.0f, 0.12f, 1.6f, 0.10f, Color.rgb(255, 108, 32), unlit = true)
-                r.drawMesh(MeshPrimitives.cylinder, -2.6f, 1.95f, -5.45f, 0.68f, 1.55f, 0.68f, Color.rgb(168, 92, 36), yaw = sim.worldTime * 88f)
-                r.drawMesh(MeshPrimitives.cylinder, -2.6f, 2.75f, -5.45f, 0.10f, 0.55f, 0.10f, Color.rgb(212, 218, 226))
+                // Warm backsplash accent wall + illuminated Shawarma wall sign
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.95f, -hd + 0.08f, hw * 1.85f, 3.6f, 0.12f, Color.rgb(92, 46, 30))
+                r.drawMesh(MeshPrimitives.frontFaceQuad, 0f, 3.25f, -hd + 0.16f, 6.2f, 1.55f, 1f, Color.WHITE, textureId = textures.signShawarma, unlit = true)
+                // Modern wood-slat service counter with warm glowing orange LED kickstrip
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.58f, -2.4f, 8.2f, 1.16f, 1.2f, Color.rgb(104, 58, 28))
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.14f, -1.78f, 8.1f, 0.12f, 0.08f, Color.rgb(255, 134, 34), unlit = true)
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.20f, -2.4f, 8.38f, 0.12f, 1.36f, Color.rgb(246, 168, 62))
+                // Stainless steel exhaust hood overhead
+                r.drawMesh(MeshPrimitives.cube, -1.8f, 3.35f, -5.6f, 4.6f, 0.45f, 1.8f, Color.rgb(192, 200, 210), shaderMode = 2f, specular = 0.85f)
+                // Dual rotating vertical doner shawarma grill spits behind counter
+                for (gi in 0..1) {
+                    val gx = -3.0f + gi * 2.2f
+                    r.drawMesh(MeshPrimitives.cube, gx, 0.56f, -5.6f, 1.45f, 1.12f, 1.3f, Color.rgb(184, 192, 202), shaderMode = 2f, specular = 0.8f)
+                    r.drawMesh(MeshPrimitives.cube, gx, 2.05f, -6.15f, 1.22f, 1.95f, 0.22f, Color.rgb(48, 52, 60))
+                    r.drawMesh(MeshPrimitives.cube, gx - 0.34f, 2.05f, -6.0f, 0.12f, 1.6f, 0.10f, Color.rgb(255, 108, 32), unlit = true)
+                    r.drawMesh(MeshPrimitives.cube, gx + 0.34f, 2.05f, -6.0f, 0.12f, 1.6f, 0.10f, Color.rgb(255, 108, 32), unlit = true)
+                    val meatCol = if (gi == 0) Color.rgb(168, 92, 36) else Color.rgb(188, 128, 64)
+                    r.drawMesh(MeshPrimitives.cylinder, gx, 1.95f, -5.45f, 0.72f, 1.55f, 0.72f, meatCol, yaw = sim.worldTime * (84f + gi * 20f))
+                    r.drawMesh(MeshPrimitives.cylinder, gx, 2.75f, -5.45f, 0.10f, 0.55f, 0.10f, Color.rgb(212, 218, 226))
+                }
                 // Cold drinks / ayran fridge on back-right
-                r.drawMesh(MeshPrimitives.cube, 3.6f, 1.35f, -6.0f, 1.8f, 2.7f, 1.2f, Color.rgb(232, 240, 248))
-                r.drawMesh(MeshPrimitives.cube, 3.6f, 1.45f, -5.36f, 1.4f, 1.9f, 0.08f, Color.rgb(112, 206, 255), unlit = true)
-                // Cozy winter dining tables & warm glowing lanterns
+                r.drawMesh(MeshPrimitives.cube, 3.8f, 1.35f, -6.0f, 1.9f, 2.7f, 1.2f, Color.rgb(232, 240, 248))
+                r.drawMesh(MeshPrimitives.cube, 3.8f, 1.45f, -5.36f, 1.5f, 1.9f, 0.08f, Color.rgb(112, 206, 255), unlit = true)
+                // Cozy winter dining booths, tables & glowing overhead pendant lamps
                 for (tx in -1..1 step 2) {
-                    r.drawMesh(MeshPrimitives.cylinder, tx * 4.4f, 0.45f, 1.2f, 1.45f, 0.88f, 1.45f, Color.rgb(154, 102, 54))
-                    r.drawMesh(MeshPrimitives.cube, tx * 4.4f, 0.98f, 1.2f, 0.24f, 0.22f, 0.24f, Color.rgb(255, 208, 92), unlit = true)
+                    val cx = tx * 4.5f
+                    r.drawMesh(MeshPrimitives.cylinder, cx, 0.45f, 1.4f, 1.55f, 0.88f, 1.55f, Color.rgb(148, 96, 52))
+                    r.drawMesh(MeshPrimitives.cube, cx, 0.98f, 1.4f, 0.24f, 0.22f, 0.24f, Color.rgb(255, 212, 92), unlit = true)
+                    r.drawMesh(MeshPrimitives.cube, cx, 0.36f, 2.6f, 2.1f, 0.72f, 0.75f, Color.rgb(168, 46, 38))
+                    r.drawMesh(MeshPrimitives.cube, cx, 0.82f, 2.92f, 2.1f, 0.72f, 0.18f, Color.rgb(148, 36, 30))
+                    // Warm hanging pendant lamp
+                    r.drawMesh(MeshPrimitives.cylinder, cx, 3.8f, 1.4f, 0.06f, 1.8f, 0.06f, Color.rgb(34, 36, 40))
+                    r.drawMesh(MeshPrimitives.cone, cx, 2.9f, 1.4f, 0.88f, 0.38f, 0.88f, Color.rgb(255, 204, 102), unlit = true)
                 }
             }
             else -> {

@@ -143,7 +143,7 @@ fun TitleScreenOverlay(
                         shape = RoundedCornerShape(6.dp),
                     ) {
                         Text(
-                            text = "ЗИМОВИЙ СЕЗОН • 50×50 КМ • 3 ГЕРОЇ",
+                            text = "ЗИМОВИЙ СЕЗОН • 20×20 КМ • 3 ГЕРОЇ",
                             color = DeepNight,
                             style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.1.sp, fontSize = 10.sp),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),

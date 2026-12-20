@@ -274,6 +274,14 @@ fun GameControlsOverlay(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 )
                             }
+                            if (hud.airAlertLevel != com.example.game.AirAlertLevel.NONE) {
+                                val aCol = if (hud.airAlertLevel == com.example.game.AirAlertLevel.RED_MISSILE) ActionCrimson else Color(0xFFFACC15)
+                                Text(
+                                    text = hud.airAlertLevel.titleUk,
+                                    color = aCol.copy(alpha = 0.65f + sirenPulse * 0.35f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                )
+                            }
                         }
                     }
 

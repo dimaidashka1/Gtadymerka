@@ -77,6 +77,32 @@ class SoundEngine {
 
     fun playAlarm() = playToneSeq(listOf(980f to 0.11f, 640f to 0.11f, 980f to 0.11f), 0.18f)
 
+    fun playYellowAlertChime() = playToneSeq(
+        listOf(587.33f to 0.16f, 440f to 0.16f, 587.33f to 0.22f),
+        0.16f,
+    )
+
+    fun playRedAlertSiren() = submit {
+        val dur = 1.05f
+        val count = (dur * sampleRate).toInt()
+        val pcm = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toFloat() / dur
+            val freq = 420f + sin(t * PI * 3.0).toFloat() * 195f
+            phase += 2.0 * PI * freq / sampleRate
+            val env = (t / 0.08f).coerceIn(0f, 1f) * ((1f - t) / 0.14f).coerceIn(0f, 1f)
+            val s = (sin(phase) * 0.72 + sin(phase * 2.0) * 0.18) * env * 0.20
+            pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        writePcm(pcm)
+    }
+
+    fun playAlertClearChime() = playToneSeq(
+        listOf(440f to 0.14f, 554.37f to 0.14f, 659.25f to 0.24f),
+        0.15f,
+    )
+
     fun playPickup() = playToneSeq(listOf(660f to 0.06f, 990f to 0.09f), 0.22f)
 
     fun playRadioClick() = playSweep(520f, 840f, 0.05f, 0.16f)
