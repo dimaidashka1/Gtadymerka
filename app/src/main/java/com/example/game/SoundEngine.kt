@@ -654,6 +654,92 @@ class SoundEngine {
 
     fun playDoorOpen() = playSweep(180f, 320f, 0.12f, 0.18f)
 
+    fun playSnowballThrow() = submit {
+        val dur = 0.14f
+        val count = (dur * sampleRate).toInt()
+        val pcm = ShortArray(count)
+        var last = 0f
+        for (i in 0 until count) {
+            val p = i.toFloat() / count
+            val env = sin(PI * p).toFloat()
+            val white = rng.nextFloat() * 2f - 1f
+            val air = (white - last * 0.65f) * 0.52f
+            last = white
+            val whoosh = sin(2.0 * PI * (320f + 240f * p) * (i.toFloat() / sampleRate)) * 0.25
+            val s = (air + whoosh) * env * 0.20
+            pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        writePcm(pcm)
+    }
+
+    fun playSnowballSplash() {
+        playGoogleClip("impact_stone", volume = 0.34f, rate = 1.45f, minCooldownMs = 110L, maxDurationMs = 160L)
+        submit {
+            val dur = 0.13f
+            val count = (dur * sampleRate).toInt()
+            val pcm = ShortArray(count)
+            var last = 0f
+            for (i in 0 until count) {
+                val t = i.toFloat() / sampleRate
+                val env = exp(-t * 28f)
+                val white = rng.nextFloat() * 2f - 1f
+                val crunch = (white - last * 0.45f) * 0.72f
+                last = white
+                val pop = sin(2.0 * PI * 190.0 * t) * 0.32 * exp(-t * 42f)
+                val s = (crunch + pop) * env * 0.22
+                pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            writePcm(pcm)
+        }
+    }
+
+    fun playFireworkLaunch() = submit {
+        val dur = 0.48f
+        val count = (dur * sampleRate).toInt()
+        val pcm = ShortArray(count)
+        var phase = 0.0
+        var last = 0f
+        for (i in 0 until count) {
+            val p = i.toFloat() / count
+            val freq = 420f + 1380f * p * p
+            phase += 2.0 * PI * freq / sampleRate
+            val env = sin(PI * p).toFloat()
+            val white = rng.nextFloat() * 2f - 1f
+            val fizz = (white - last * 0.75f) * 0.34f
+            last = white
+            val s = (sin(phase) * 0.48 + fizz) * env * 0.24
+            pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        writePcm(pcm)
+    }
+
+    fun playFireworkBurst() {
+        playGoogleClip("explosion_cut", volume = 0.48f, rate = 1.28f + rng.nextFloat() * 0.14f, minCooldownMs = 150L, maxDurationMs = 520L)
+        submit {
+            val dur = 0.56f
+            val count = (dur * sampleRate).toInt()
+            val pcm = ShortArray(count)
+            var last = 0f
+            for (i in 0 until count) {
+                val t = i.toFloat() / sampleRate
+                val thump = sin(2.0 * PI * (125.0 - 70.0 * (t / dur)) * t) * exp(-t * 14f) * 0.55
+                val white = rng.nextFloat() * 2f - 1f
+                val hp = white - last * 0.82f
+                last = white
+                val sparkleGate = if (rng.nextFloat() > 0.94f) 1.5f else 0.35f
+                val crackle = hp * sparkleGate * exp(-t * 4.5f) * 0.55f
+                val s = (thump + crackle) * 0.32
+                pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            writePcm(pcm)
+        }
+    }
+
+    fun playGiftUnwrap() = playToneSeq(
+        listOf(587.33f to 0.07f, 783.99f to 0.07f, 987.77f to 0.08f, 1174.66f to 0.18f),
+        0.24f,
+    )
+
     fun playCompanyIntro() = submit {
         val dur = 1.15f
         val count = (dur * sampleRate).toInt()

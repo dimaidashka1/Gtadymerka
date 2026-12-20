@@ -248,6 +248,37 @@ fun InventoryOverlay(
                             }
                         }
                     }
+
+                    item {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("ЗИМОВІ ПОДАРУНКИ (${hud.collectedGiftsCount}/${hud.totalGiftsCount})", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    item {
+                        Surface(
+                            color = Color(0xFF102422),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, RadarMint.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Знайдено у Димерці та околицях",
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    text = "${hud.collectedGiftsCount}/${hud.totalGiftsCount}",
+                                    color = RadarMint,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -705,6 +705,10 @@ private fun DymerkaGameRoot(
                 onDeletePhoto = { id ->
                     deletePhoto(id)
                 },
+                onLaunchFireworks = {
+                    sim.launchFestiveFireworks()
+                    hud = sim.buildHudSnapshot()
+                },
                 onLookDrag = { dx, dy ->
                     sim.input.cameraYawDelta += dx
                     sim.input.cameraPitchDelta += dy

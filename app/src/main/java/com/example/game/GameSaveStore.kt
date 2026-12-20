@@ -117,6 +117,7 @@ class GameSaveStore(context: Context) {
             ?.toMutableSet()
             ?: mutableSetOf()
         weapSet.add(WeaponType.FIST)
+        weapSet.add(WeaponType.SNOWBALL)
 
         SavedData(
             slotId = s,

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
@@ -179,14 +180,16 @@ fun GameControlsOverlay(
     ) {
         // Subtle first-person crosshair dot when walking on foot (turns crimson in punch/aim range!)
         if (hud.cameraMode == CameraMode.FIRST_PERSON && !hud.inVehicle) {
-            val isGun = hud.activeWeapon != WeaponType.FIST
+            val isSnowball = hud.activeWeapon == WeaponType.SNOWBALL
+            val isGun = hud.activeWeapon != WeaponType.FIST && !isSnowball
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(if (isGun) 12.dp else if (hud.nearbyNpcInPunchRange) 10.dp else 6.dp)
+                    .size(if (isGun || isSnowball) 12.dp else if (hud.nearbyNpcInPunchRange) 10.dp else 6.dp)
                     .clip(CircleShape)
                     .background(
                         when {
+                            isSnowball -> SkyBlue.copy(alpha = 0.90f)
                             isGun -> SunsetGold.copy(alpha = 0.85f)
                             hud.nearbyNpcInPunchRange -> ActionCrimson
                             else -> Color.White.copy(alpha = 0.72f)
@@ -1307,11 +1310,17 @@ fun GameControlsOverlay(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val hasGun = hud.activeWeapon != WeaponType.FIST
+                        val isSnowball = hud.activeWeapon == WeaponType.SNOWBALL
+                        val hasGun = hud.activeWeapon != WeaponType.FIST && !isSnowball
+                        val weaponBorder = when {
+                            isSnowball -> SkyBlue
+                            hasGun -> SunsetGold
+                            else -> Color.White.copy(alpha = 0.25f)
+                        }
                         Surface(
                             color = Color(0xDC121A2C),
                             shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.5.dp, if (hasGun) SunsetGold else Color.White.copy(alpha = 0.25f)),
+                            border = BorderStroke(1.5.dp, weaponBorder),
                             modifier = Modifier
                                 .height(66.dp)
                                 .testTag("switch_weapon_button")
@@ -1323,9 +1332,17 @@ fun GameControlsOverlay(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Icon(
-                                    imageVector = if (hasGun) Icons.Filled.GpsFixed else Icons.Filled.Security,
+                                    imageVector = when {
+                                        isSnowball -> Icons.Filled.AcUnit
+                                        hasGun -> Icons.Filled.GpsFixed
+                                        else -> Icons.Filled.Security
+                                    },
                                     contentDescription = "Змінити зброю",
-                                    tint = if (hasGun) SunsetGold else Color.White.copy(alpha = 0.7f),
+                                    tint = when {
+                                        isSnowball -> SkyBlue
+                                        hasGun -> SunsetGold
+                                        else -> Color.White.copy(alpha = 0.7f)
+                                    },
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
@@ -1333,19 +1350,35 @@ fun GameControlsOverlay(
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
                                 )
-                                if (hasGun) {
+                                if (isSnowball || hasGun) {
                                     Text(
-                                        text = if (hud.inInteriorKind == BuildingKind.WEAPON_SHOP) "ТИР ∞" else "${hud.ammo} патр.",
-                                        color = SunsetGold,
+                                        text = when {
+                                            isSnowball -> "∞ сніжок"
+                                            hud.inInteriorKind == BuildingKind.WEAPON_SHOP -> "ТИР ∞"
+                                            else -> "${hud.ammo} патр."
+                                        },
+                                        color = if (isSnowball) SkyBlue else SunsetGold,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                     )
                                 }
                             }
                         }
                         TapActionButton(
-                            label = if (hasGun) "ВОГОНЬ" else "УДАР",
-                            icon = if (hasGun) Icons.Filled.GpsFixed else Icons.Filled.SportsMma,
-                            accent = if (hasGun || hud.nearbyNpcInPunchRange) ActionCrimson else SunsetGold,
+                            label = when {
+                                isSnowball -> "КИДОК"
+                                hasGun -> "ВОГОНЬ"
+                                else -> "УДАР"
+                            },
+                            icon = when {
+                                isSnowball -> Icons.Filled.AcUnit
+                                hasGun -> Icons.Filled.GpsFixed
+                                else -> Icons.Filled.SportsMma
+                            },
+                            accent = when {
+                                isSnowball -> SkyBlue
+                                hasGun || hud.nearbyNpcInPunchRange -> ActionCrimson
+                                else -> SunsetGold
+                            },
                             onClick = { input.punchPressed = true },
                             modifier = Modifier.size(66.dp).testTag("punch_button"),
                         )

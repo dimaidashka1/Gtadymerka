@@ -97,12 +97,14 @@ class DymerkaExtraRenderer(
                     WeaponType.PISTOL -> Color.rgb(44, 48, 56)
                     WeaponType.SHOTGUN -> Color.rgb(122, 76, 44)
                     WeaponType.RIFLE -> Color.rgb(52, 58, 44)
+                    WeaponType.SNOWBALL -> Color.WHITE
                     WeaponType.FIST -> Color.DKGRAY
                 }
                 val gunLen = when (w) {
                     WeaponType.PISTOL -> 0.52f
                     WeaponType.SHOTGUN -> 1.05f
                     WeaponType.RIFLE -> 1.00f
+                    WeaponType.SNOWBALL -> 0.26f
                     WeaponType.FIST -> 0.4f
                 }
                 val py = item.y + bob + 0.1f
@@ -793,6 +795,15 @@ class DymerkaExtraRenderer(
         }
 
         val weapon = sim.activeWeapon
+        if (weapon == WeaponType.SNOWBALL) {
+            val throwAnim = (h.punchTimer / 0.22f).coerceIn(0f, 1f)
+            val swing = sin(throwAnim * Math.PI.toFloat())
+            val bx = sim.camX + fx * (0.56f + swing * 0.34f) + rx * 0.25f
+            val by = sim.camY - 0.18f + fy * (0.48f + swing * 0.28f) + swing * 0.12f
+            val bz = sim.camZ + fz * (0.56f + swing * 0.34f) + rz * 0.25f
+            r.drawMesh(MeshPrimitives.sphereLow, bx, by, bz, 0.20f, 0.20f, 0.20f, Color.rgb(245, 250, 255))
+            return
+        }
         if (weapon != WeaponType.FIST) {
             val recoil = (h.punchTimer / 0.16f).coerceIn(0f, 1f) * 0.09f
             val gx = sim.camX + fx * (0.64f - recoil) + rx * 0.26f
@@ -802,12 +813,14 @@ class DymerkaExtraRenderer(
                 WeaponType.PISTOL -> 0.34f
                 WeaponType.SHOTGUN -> 0.72f
                 WeaponType.RIFLE -> 0.68f
+                WeaponType.SNOWBALL -> 0.26f
                 WeaponType.FIST -> 0.3f
             }
             val bodyCol = when (weapon) {
                 WeaponType.PISTOL -> Color.rgb(44, 48, 56)
                 WeaponType.SHOTGUN -> Color.rgb(122, 76, 44)
                 WeaponType.RIFLE -> Color.rgb(52, 56, 44)
+                WeaponType.SNOWBALL -> Color.WHITE
                 WeaponType.FIST -> Color.DKGRAY
             }
             r.drawMesh(MeshPrimitives.cube, gx, gy, gz, 0.08f, 0.11f, barrelLen, bodyCol, yaw = sim.lookYaw, pitch = -sim.lookPitch, shaderMode = 2f, specular = 0.75f)
@@ -1417,6 +1430,35 @@ class DymerkaExtraRenderer(
                 AirAlertLevel.NONE -> Color.rgb(34, 229, 139)
             }
             r.drawMesh(MeshPrimitives.sphereLow, bx, 4.75f, bz + 0.8f, 0.42f, 0.42f, 0.42f, beaconColor, unlit = true)
+        }
+    }
+
+    fun drawWinterGiftsAndFireworks(snap: GameSimulation.RenderFrameSnapshot) {
+        val gifts = snap.winterGifts
+        val spin = sim.worldTime * 72f
+        for (i in 0 until gifts.size) {
+            val g = gifts[i]
+            if (!r.isVisible(g.x, g.z, 200f, 3f)) continue
+            val floorY = DymerkaWorldData.platformHeightAt(g.x, g.z)
+            val bob = sin(sim.worldTime * 3.6f + g.id * 0.9f) * 0.16f
+            val cy = floorY + 0.70f + bob
+            val yRot = spin + g.id * 35f
+
+            r.drawMesh(MeshPrimitives.openCylinder, g.x, floorY + 0.08f, g.z, 1.85f, 0.20f, 1.85f, Color.rgb(52, 232, 162), alpha = 0.54f, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, g.x, cy, g.z, 0.92f, 0.82f, 0.92f, g.boxColor, yaw = yRot, shaderMode = 2f, specular = 0.45f)
+            r.drawMesh(MeshPrimitives.cube, g.x, cy + 0.36f, g.z, 1.00f, 0.16f, 1.00f, g.boxColor, yaw = yRot)
+            r.drawMesh(MeshPrimitives.cube, g.x, cy + 0.02f, g.z, 0.20f, 0.92f, 1.04f, g.ribbonColor, yaw = yRot, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, g.x, cy + 0.02f, g.z, 1.04f, 0.92f, 0.20f, g.ribbonColor, yaw = yRot, unlit = true)
+            r.drawMesh(MeshPrimitives.sphereLow, g.x, cy + 0.54f, g.z, 0.34f, 0.24f, 0.34f, g.ribbonColor, yaw = yRot, unlit = true)
+        }
+
+        val rockets = snap.fireworkRockets
+        for (i in 0 until rockets.size) {
+            val fw = rockets[i]
+            if (!r.isVisible(fw.x, fw.z, 310f, 6f)) continue
+            r.drawMesh(MeshPrimitives.cylinder, fw.x, fw.y, fw.z, 0.22f, 0.90f, 0.22f, fw.color, unlit = true)
+            r.drawMesh(MeshPrimitives.cone, fw.x, fw.y + 0.55f, fw.z, 0.26f, 0.40f, 0.26f, Color.rgb(255, 240, 148), unlit = true)
+            r.drawMesh(MeshPrimitives.sphereLow, fw.x, fw.y - 0.55f, fw.z, 0.36f, 0.36f, 0.36f, Color.rgb(255, 198, 72), alpha = 0.85f, unlit = true)
         }
     }
 }

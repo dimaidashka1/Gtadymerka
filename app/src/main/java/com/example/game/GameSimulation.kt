@@ -179,6 +179,9 @@ class GameSimulation(
     private var airSfxTimer: Float = 0f
     private var ppoBannerCooldown: Float = 0f
     private var winterWindTimer: Float = 7f
+    private var nextFireworkId: Int = 1
+    private var fireworkCooldown: Float = 0f
+    private var autoFireworkTimer: Float = 14f
 
     // Curfew 01:00 - 05:00 state
     private var wasCurfewActive: Boolean = false
@@ -369,6 +372,8 @@ class GameSimulation(
     val rangeTargets: MutableList<RangeTarget> = mutableListOf()
     val pickups: MutableList<PickupItem> = DymerkaWorldData.createInitialPickups()
     val coins: MutableList<CoinProp> = DymerkaWorldData.createInitialCoins()
+    val winterGifts: MutableList<WinterGiftProp> = DymerkaWorldData.createInitialWinterGifts()
+    val fireworkRockets: MutableList<FireworkRocket> = mutableListOf()
     val bribeStars: MutableList<PoliceBribeStar> = createInitialBribeStars()
     val droppedLoot: MutableList<DroppedLoot> = mutableListOf()
     val bullets: MutableList<BulletTracer> = mutableListOf()
@@ -424,7 +429,7 @@ class GameSimulation(
 
     // Weapons & Shooting Range
     @Volatile var activeWeapon: WeaponType = WeaponType.FIST
-    val ownedWeapons: MutableSet<WeaponType> = mutableSetOf(WeaponType.FIST)
+    val ownedWeapons: MutableSet<WeaponType> = mutableSetOf(WeaponType.FIST, WeaponType.SNOWBALL)
     var ammo: Int = 0
     var weaponSkill: Int = 0
     private var fireCooldown: Float = 0f
@@ -639,6 +644,7 @@ class GameSimulation(
         ownedWeapons.clear()
         ownedWeapons.addAll(saved.ownedWeapons)
         ownedWeapons.add(WeaponType.FIST)
+        ownedWeapons.add(WeaponType.SNOWBALL)
         if (activeWeapon !in ownedWeapons) activeWeapon = WeaponType.FIST
         weaponSkill = saved.weaponSkill
         phoneBattery = saved.phoneBattery.coerceIn(0f, 100f)
@@ -1505,7 +1511,7 @@ class GameSimulation(
             WeaponType.PISTOL -> 36
             WeaponType.SHOTGUN -> 16
             WeaponType.RIFLE -> 60
-            WeaponType.FIST -> 0
+            WeaponType.FIST, WeaponType.SNOWBALL -> 0
         }
         score += 40
         sound.playCashRegister()
@@ -2131,6 +2137,8 @@ class GameSimulation(
             }
         }
 
+        if (fireworkCooldown > 0f) fireworkCooldown = (fireworkCooldown - dt).coerceAtLeast(0f)
+
         if (phase == GamePhase.TITLE) {
             updateTitleCamera()
             updateTrafficAI(dt)
@@ -2140,6 +2148,7 @@ class GameSimulation(
             updatePoliceAI(dt)
             separateOverlappingVehicles()
             updateBullets(dt)
+            updateFireworks(dt)
             updateParticles(dt)
             return@synchronized
         }
@@ -2285,9 +2294,13 @@ class GameSimulation(
             updateDroppedLoot(dt)
             updateBankRobbery(dt)
             updateCoins(dt)
+            updateWinterGifts(dt)
             updateBribeStars(dt)
             updateMission(dt)
             updateGasPad()
+        }
+        if (currentInterior == null) {
+            updateFireworks(dt)
         }
         updateBullets(dt)
         updateParticles(dt)
@@ -2406,6 +2419,42 @@ class GameSimulation(
             return
         }
         if (fireCooldown > 0f) return
+        if (weapon == WeaponType.SNOWBALL) {
+            fireCooldown = weapon.fireRate
+            activeHero.punchTimer = 0.22f
+            sound.playSnowballThrow()
+
+            val aimYawDeg = if (cameraMode == CameraMode.FIRST_PERSON) lookYaw else activeHero.yaw
+            val yawRad = Math.toRadians(aimYawDeg.toDouble()).toFloat()
+            val pitchRad = Math.toRadians(lookPitch.toDouble()).toFloat()
+            val cosP = cos(pitchRad)
+            val dx = sin(yawRad) * cosP
+            val dy = sin(pitchRad)
+            val dz = cos(yawRad) * cosP
+
+            val h = activeHero
+            val startX = h.x + sin(yawRad) * 0.72f
+            val startY = if (cameraMode == CameraMode.FIRST_PERSON) camY - 0.10f else h.y + 1.48f
+            val startZ = h.z + cos(yawRad) * 0.72f
+            val throwSpeed = 28f
+            bullets.add(
+                BulletTracer(
+                    x = startX,
+                    y = startY,
+                    z = startZ,
+                    vx = dx * throwSpeed,
+                    vy = dy * throwSpeed + 3.2f,
+                    vz = dz * throwSpeed,
+                    life = 2.4f,
+                    maxLife = 2.4f,
+                    fromPlayer = true,
+                    damage = 0,
+                    isSnowball = true,
+                ),
+            )
+            if (bullets.size > 40) bullets.removeAt(0)
+            return
+        }
         val inShootingRange = currentInterior?.kind == BuildingKind.WEAPON_SHOP
         if (!inShootingRange && ammo <= 0) {
             activeWeapon = WeaponType.FIST
@@ -3127,7 +3176,7 @@ class GameSimulation(
                 WeaponType.PISTOL -> 16
                 WeaponType.SHOTGUN -> 8
                 WeaponType.RIFLE -> 24
-                WeaponType.FIST -> 0
+                WeaponType.FIST, WeaponType.SNOWBALL -> 0
             }
             droppedLoot.add(
                 DroppedLoot(
@@ -5351,17 +5400,29 @@ class GameSimulation(
         while (it.hasNext()) {
             val b = it.next()
             b.life -= dt
+            if (b.isSnowball) {
+                b.vy -= 9.8f * dt
+            }
             b.x += b.vx * dt
             b.y += b.vy * dt
             b.z += b.vz * dt
             if (b.life <= 0f || b.y < 0.05f) {
+                if (b.isSnowball && b.y < 0.05f) {
+                    spawnBurst(b.x, 0.25f, b.z, Color.rgb(245, 250, 255), 8)
+                    sound.playSnowballSplash()
+                }
                 it.remove()
                 continue
             }
 
             if (currentInterior != null) {
                 if (collidesInterior(b.x, b.z, 0.08f)) {
-                    spawnBurst(b.x, b.y, b.z, Color.rgb(255, 224, 130), 3)
+                    if (b.isSnowball) {
+                        spawnBurst(b.x, b.y, b.z, Color.rgb(245, 250, 255), 7)
+                        sound.playSnowballSplash()
+                    } else {
+                        spawnBurst(b.x, b.y, b.z, Color.rgb(255, 224, 130), 3)
+                    }
                     it.remove()
                     continue
                 }
@@ -5371,12 +5432,19 @@ class GameSimulation(
                     }
                     if (hitTarget != null) {
                         hitTarget.hitTimer = 0.4f
-                        cash += 25
-                        score += 30
-                        weaponSkill = (weaponSkill + 2).coerceAtMost(100)
-                        sound.playCoin()
-                        spawnBurst(hitTarget.x, hitTarget.y, hitTarget.z, Color.rgb(255, 212, 42), 9)
-                        showBanner("МІШЕНЬ! +25 ₴ (Навичка $weaponSkill%)", 0xFF22E58BL, 1.4f)
+                        if (b.isSnowball) {
+                            score += 10
+                            sound.playSnowballSplash()
+                            spawnBurst(hitTarget.x, hitTarget.y, hitTarget.z, Color.rgb(245, 250, 255), 10)
+                            showBanner("СНІЖКОЮ В МІШЕНЬ! +10 очок", 0xFF7DD3FCL, 1.3f)
+                        } else {
+                            cash += 25
+                            score += 30
+                            weaponSkill = (weaponSkill + 2).coerceAtMost(100)
+                            sound.playCoin()
+                            spawnBurst(hitTarget.x, hitTarget.y, hitTarget.z, Color.rgb(255, 212, 42), 9)
+                            showBanner("МІШЕНЬ! +25 ₴ (Навичка $weaponSkill%)", 0xFF22E58BL, 1.4f)
+                        }
                         it.remove()
                         continue
                     }
@@ -5385,7 +5453,10 @@ class GameSimulation(
             }
 
             if (collidesOutdoorWorld(b.x, b.z, 0.1f)) {
-                if (b.isCannon) {
+                if (b.isSnowball) {
+                    spawnBurst(b.x, b.y.coerceAtLeast(0.4f), b.z, Color.rgb(245, 250, 255), 8)
+                    sound.playSnowballSplash()
+                } else if (b.isCannon) {
                     spawnBurst(b.x, b.y.coerceAtLeast(1f), b.z, Color.rgb(255, 132, 32), 18)
                     sound.playBump()
                 }
@@ -5397,23 +5468,34 @@ class GameSimulation(
                 var hitSomething = false
                 for (npc in npcs) {
                     if (npc.knockdownTimer > 0f) continue
-                    if (hypot(b.x - npc.x, b.z - npc.z) < 0.85f && b.y < 2.2f) {
-                        npc.hp -= b.damage
-                        npc.hitFlash = 0.18f
-                        spawnBurst(npc.x, 1.3f, npc.z, Color.rgb(255, 198, 62), 6)
-                        if (npc.hp <= 0) {
-                            npc.knockdownTimer = 6f
-                            npc.knockedYaw = activeHero.yaw
-                            npc.hostileTimer = 0f
-                            if (!npc.droppedCash) {
-                                npc.droppedCash = true
-                                spawnNpcDrop(npc)
-                            }
+                    if (hypot(b.x - npc.x, b.z - npc.z) < (if (b.isSnowball) 1.05f else 0.85f) && b.y < 2.3f) {
+                        if (b.isSnowball) {
+                            npc.hopY = 0.35f
+                            npc.hitFlash = 0.16f
+                            npc.panicTimer = 1.6f
+                            cash += 10
+                            score += 15
+                            sound.playSnowballSplash()
+                            spawnBurst(npc.x, 1.4f, npc.z, Color.rgb(245, 250, 255), 11)
+                            showBanner("СНІЖКОЮ ВЛУЧИВ! +10 ₴", 0xFF7DD3FCL, 1.2f)
                         } else {
-                            npc.panicTimer = 4f
-                        }
-                        if (canPoliceSeePlayer() && wantedStars == 0) {
-                            raiseWantedStar("Стрілянина по людях!")
+                            npc.hp -= b.damage
+                            npc.hitFlash = 0.18f
+                            spawnBurst(npc.x, 1.3f, npc.z, Color.rgb(255, 198, 62), 6)
+                            if (npc.hp <= 0) {
+                                npc.knockdownTimer = 6f
+                                npc.knockedYaw = activeHero.yaw
+                                npc.hostileTimer = 0f
+                                if (!npc.droppedCash) {
+                                    npc.droppedCash = true
+                                    spawnNpcDrop(npc)
+                                }
+                            } else {
+                                npc.panicTimer = 4f
+                            }
+                            if (canPoliceSeePlayer() && wantedStars == 0) {
+                                raiseWantedStar("Стрілянина по людях!")
+                            }
                         }
                         hitSomething = true
                         break
@@ -5422,36 +5504,49 @@ class GameSimulation(
                 if (!hitSomething) {
                     for (off in officers) {
                         if (off.knockdownTimer > 0f) continue
-                        if (hypot(b.x - off.x, b.z - off.z) < 0.9f && b.y < 2.2f) {
-                            off.hp -= b.damage
-                            off.hitFlash = 0.18f
-                            spawnBurst(off.x, 1.3f, off.z, Color.rgb(120, 198, 255), 8)
-                            if (off.hp <= 0) {
-                                off.knockdownTimer = 6f
-                                off.knockedYaw = activeHero.yaw
-                                cash += 120
-                                score += 120
-                                showBanner("ПОЛІЦЕЙСЬКОГО НЕЙТРАЛІЗОВАНО! +120 ₴", 0xFFFF4757L, 1.8f)
-                            }
-                            if (bumpCooldown <= 0f) {
-                                raiseWantedStar("Стрілянина в офіцера!")
-                                bumpCooldown = 2.4f
+                        if (hypot(b.x - off.x, b.z - off.z) < (if (b.isSnowball) 1.05f else 0.9f) && b.y < 2.3f) {
+                            if (b.isSnowball) {
+                                off.hitFlash = 0.16f
+                                score += 20
+                                sound.playSnowballSplash()
+                                spawnBurst(off.x, 1.45f, off.z, Color.rgb(245, 250, 255), 11)
+                                showBanner("Сніжний жарт з поліцією! (+20 очок)", 0xFF7DD3FCL, 1.3f)
+                            } else {
+                                off.hp -= b.damage
+                                off.hitFlash = 0.18f
+                                spawnBurst(off.x, 1.3f, off.z, Color.rgb(120, 198, 255), 8)
+                                if (off.hp <= 0) {
+                                    off.knockdownTimer = 6f
+                                    off.knockedYaw = activeHero.yaw
+                                    cash += 120
+                                    score += 120
+                                    showBanner("ПОЛІЦЕЙСЬКОГО НЕЙТРАЛІЗОВАНО! +120 ₴", 0xFFFF4757L, 1.8f)
+                                }
+                                if (bumpCooldown <= 0f) {
+                                    raiseWantedStar("Стрілянина в офіцера!")
+                                    bumpCooldown = 2.4f
+                                }
                             }
                             hitSomething = true
                             break
                         }
                     }
                 }
-                if (!hitSomething && b.isCannon) {
+                if (!hitSomething && (b.isCannon || b.isSnowball)) {
                     for (veh in vehicles) {
                         if (veh.id == activeHero.inVehicleId) continue
-                        if (hypot(b.x - veh.x, b.z - veh.z) < veh.type.halfLength + 1.4f) {
-                            spawnBurst(veh.x, 1.4f, veh.z, Color.rgb(255, 118, 32), 20)
-                            sound.playBump()
-                            if (veh.isChaseSpawn) {
-                                cash += 200
-                                score += 200
-                                showBanner("ТАНК: ЦІЛЬ ЗНИЩЕНО! +200 ₴", 0xFFFFB800L, 1.8f)
+                        if (hypot(b.x - veh.x, b.z - veh.z) < veh.type.halfLength + (if (b.isSnowball) 0.8f else 1.4f)) {
+                            if (b.isSnowball) {
+                                sound.playSnowballSplash()
+                                spawnBurst(b.x, b.y.coerceAtLeast(0.9f), b.z, Color.rgb(245, 250, 255), 10)
+                            } else {
+                                spawnBurst(veh.x, 1.4f, veh.z, Color.rgb(255, 118, 32), 20)
+                                sound.playBump()
+                                if (veh.isChaseSpawn) {
+                                    cash += 200
+                                    score += 200
+                                    showBanner("ТАНК: ЦІЛЬ ЗНИЩЕНО! +200 ₴", 0xFFFFB800L, 1.8f)
+                                }
                             }
                             hitSomething = true
                             break
@@ -6071,12 +6166,153 @@ class GameSimulation(
 
     private fun spawnBurst(x: Float, y: Float, z: Float, color: Int, count: Int) {
         repeat(count) {
-            if (particles.size > 85) return@repeat
+            if (particles.size > 96) return@repeat
             val a = (Math.random() * 2 * PI).toFloat()
             val s = 2.5f + Math.random().toFloat() * 3.5f
             particles.add(
                 Particle(x, y, z, cos(a) * s, 2.5f + Math.random().toFloat() * 3.5f, sin(a) * s, 0.5f, 0.5f, 0.35f, color),
             )
+        }
+    }
+
+    private fun updateWinterGifts(dt: Float) {
+        val pos = playerPosition()
+        val pickRadius = if (activeVehicle() != null) 3.8f else 2.8f
+        for (gift in winterGifts) {
+            if (gift.collected) continue
+            if (hypot(gift.x - pos.first, gift.z - pos.second) <= pickRadius) {
+                gift.collected = true
+                sound.playGiftUnwrap()
+                spawnBurst(gift.x, gift.y + 0.6f, gift.z, Color.rgb(255, 214, 54), 16)
+                spawnBurst(gift.x, gift.y + 0.9f, gift.z, Color.rgb(52, 224, 152), 12)
+                val roll = (gift.id + cash) % 4
+                val rewardMsg = when (roll) {
+                    0 -> {
+                        val bonus = 200 + ((gift.id * 35) % 151)
+                        cash += bonus
+                        score += bonus
+                        "+$bonus ₴"
+                    }
+                    1 -> {
+                        powerBankCount += 1
+                        phoneBattery = (phoneBattery + 30f).coerceAtMost(100f)
+                        lowBatteryWarned = phoneBattery <= 15f
+                        deadBatteryWarned = false
+                        score += 120
+                        "+1 Павербанк + 30% заряду"
+                    }
+                    2 -> {
+                        armor = (armor + 35f).coerceAtMost(100f)
+                        health = (health + 25f).coerceAtMost(100f)
+                        score += 120
+                        "+35 Броні + 25 HP"
+                    }
+                    else -> {
+                        shawarmaCount += 1
+                        cash += 150
+                        score += 160
+                        "+1 Шаурма + 150 ₴"
+                    }
+                }
+                val collected = winterGifts.count { it.collected }
+                val total = winterGifts.size
+                if (collected == total && total > 0) {
+                    cash += 500
+                    score += 500
+                    showBanner("ВСІ ЗИМОВІ ПОДАРУНКИ ЗІБРАНО ($collected/$total)! +500 ₴ БОНУС!", 0xFFFFD42AL, 3.6f)
+                } else {
+                    showBanner("ЗИМОВИЙ ПОДАРУНОК ($collected/$total): $rewardMsg!", 0xFF34E098L, 2.8f)
+                }
+            }
+        }
+    }
+
+    fun launchFestiveFireworks(originX: Float? = null, originZ: Float? = null) = synchronized(lock) {
+        if (fireworkCooldown > 0f && originX == null) {
+            showBanner("Салют готується... (${fireworkCooldown.toInt()} с)", 0xFFFFB800L, 1.5f)
+            return@synchronized
+        }
+        val pos = outdoorPlayerPosition()
+        val bx = originX ?: pos.first
+        val bz = originZ ?: pos.second
+        val palette = intArrayOf(
+            Color.rgb(255, 78, 98),
+            Color.rgb(54, 224, 152),
+            Color.rgb(62, 198, 255),
+            Color.rgb(255, 214, 52),
+            Color.rgb(198, 118, 255),
+        )
+        for (i in 0 until 5) {
+            val ang = (i * 1.25f) + Math.random().toFloat() * 0.45f
+            val spreadR = 4.5f + i * 1.6f
+            fireworkRockets.add(
+                FireworkRocket(
+                    id = nextFireworkId++,
+                    x = bx + cos(ang) * spreadR,
+                    y = 1.2f,
+                    z = bz + sin(ang) * spreadR,
+                    vx = (Math.random().toFloat() - 0.5f) * 4.2f,
+                    vy = 21f + Math.random().toFloat() * 7.5f,
+                    vz = (Math.random().toFloat() - 0.5f) * 4.2f,
+                    fuse = 1.05f + i * 0.16f,
+                    color = palette[i % palette.size],
+                ),
+            )
+        }
+        if (originX == null) {
+            fireworkCooldown = 8f
+            score += 40
+            showBanner("СВЯТКОВИЙ САЛЮТ У ВЕЛИКІЙ ДИМЕРЦІ!", 0xFFFFD42AL, 2.5f)
+        }
+        sound.playFireworkLaunch()
+    }
+
+    private fun spawnFireworkBurstParticles(x: Float, y: Float, z: Float, primaryColor: Int) {
+        val secondary = Color.rgb(255, 240, 148)
+        repeat(24) { idx ->
+            if (particles.size > 110) return@repeat
+            val theta = (Math.random() * 2.0 * PI).toFloat()
+            val phi = ((Math.random() - 0.35) * PI).toFloat()
+            val spd = 6.5f + Math.random().toFloat() * 8.5f
+            val vx = cos(theta) * cos(phi) * spd
+            val vy = sin(phi) * spd + 3.2f
+            val vz = sin(theta) * cos(phi) * spd
+            val col = if (idx % 3 == 0) secondary else primaryColor
+            particles.add(
+                Particle(x, y, z, vx, vy, vz, 0.95f, 0.95f, 0.55f, col),
+            )
+        }
+    }
+
+    private fun updateFireworks(dt: Float) {
+        val minutes = ((gameMinuteOfDay.toInt() % 1440) + 1440) % 1440
+        val isFestiveEvening = minutes >= 1080 || minutes < 60
+        if (phase == GamePhase.PLAYING && isFestiveEvening && airAlertLevel == AirAlertLevel.NONE) {
+            autoFireworkTimer -= dt
+            if (autoFireworkTimer <= 0f) {
+                autoFireworkTimer = 26f + Math.random().toFloat() * 14f
+                launchFestiveFireworks(DymerkaWorldData.CHRISTMAS_TREE_X, DymerkaWorldData.CHRISTMAS_TREE_Z)
+            }
+        }
+        val it = fireworkRockets.iterator()
+        while (it.hasNext()) {
+            val fw = it.next()
+            fw.fuse -= dt
+            fw.vy -= 5.2f * dt
+            fw.x += fw.vx * dt
+            fw.y += fw.vy * dt
+            fw.z += fw.vz * dt
+            if (particles.size < 95 && Math.random() < 0.45) {
+                particles.add(
+                    Particle(fw.x, fw.y - 0.3f, fw.z, 0f, -1.2f, 0f, 0.25f, 0.25f, 0.28f, Color.rgb(255, 224, 130)),
+                )
+            }
+            if (fw.fuse <= 0f || fw.vy <= 0.5f) {
+                spawnFireworkBurstParticles(fw.x, fw.y, fw.z, fw.color)
+                skyFlashIntensity = maxOf(skyFlashIntensity, 0.45f)
+                sound.playFireworkBurst()
+                it.remove()
+            }
         }
     }
 
@@ -6170,6 +6406,11 @@ class GameSimulation(
             for (c in coins) {
                 if (!c.collected) {
                     add(RadarBlip(c.x, c.z, BlipKind.COIN, Color.rgb(255, 212, 42)))
+                }
+            }
+            for (gift in winterGifts) {
+                if (!gift.collected && abs(gift.x - pos.first) < 260f && abs(gift.z - pos.second) < 260f) {
+                    add(RadarBlip(gift.x, gift.z, BlipKind.GIFT, Color.rgb(52, 232, 162)))
                 }
             }
             for (star in bribeStars) {
@@ -6347,6 +6588,9 @@ class GameSimulation(
                 else -> 4.5f
             },
             ppoInterceptCount = ppoInterceptCount,
+            collectedGiftsCount = winterGifts.count { it.collected },
+            totalGiftsCount = winterGifts.size,
+            fireworkCooldownSec = fireworkCooldown.toInt().coerceAtLeast(0),
             allHeroesHome = everyHeroHome,
             radarBlips = blips,
         )
@@ -6365,6 +6609,8 @@ class GameSimulation(
         val droppedLoot = ArrayList<DroppedLoot>(32)
         val bullets = ArrayList<BulletTracer>(32)
         val coins = ArrayList<CoinProp>(48)
+        val winterGifts = ArrayList<WinterGiftProp>(24)
+        val fireworkRockets = ArrayList<FireworkRocket>(12)
         val bribeStars = ArrayList<PoliceBribeStar>(6)
         val airThreats = ArrayList<AirThreat>(8)
         val interceptors = ArrayList<InterceptorMissile>(8)
@@ -6430,6 +6676,14 @@ class GameSimulation(
         out.coins.clear()
         for (c in coins) {
             if (!c.collected && abs(c.x - camX) <= 200f && abs(c.z - camZ) <= 200f) out.coins.add(c.copy())
+        }
+        out.winterGifts.clear()
+        for (g in winterGifts) {
+            if (!g.collected && abs(g.x - camX) <= 210f && abs(g.z - camZ) <= 210f) out.winterGifts.add(g.copy())
+        }
+        out.fireworkRockets.clear()
+        for (fw in fireworkRockets) {
+            if (abs(fw.x - camX) <= 320f && abs(fw.z - camZ) <= 320f) out.fireworkRockets.add(fw.copy())
         }
         out.bribeStars.clear()
         for (bs in bribeStars) {

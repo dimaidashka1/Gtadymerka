@@ -1203,4 +1203,57 @@ object DymerkaWorldData {
         CatEntity(5, -104f, -78f, 15f, Color.rgb(218, 118, 42), Color.rgb(248, 242, 232), homeX = -104f, homeZ = -78f, visibleTimer = 30f),
         CatEntity(6, 98f, 118f, -90f, Color.rgb(112, 116, 126), Color.rgb(240, 240, 244), homeX = 98f, homeZ = 118f, visibleTimer = 35f),
     )
+
+    fun createInitialWinterGifts(): MutableList<WinterGiftProp> {
+        val candidates = listOf(
+            // Central Square / Christmas Tree & Ice Rink
+            CHRISTMAS_TREE_X + 6.5f to CHRISTMAS_TREE_Z - 4.5f,
+            19.5f to -30.5f,
+            // Near Cafe, TechMart, Shawarma & Hero Home courtyard
+            26f to 16f,
+            45f to 15.5f,
+            28f to 70f,
+            HOME_SPAWN_X - 6f to HOME_SPAWN_Z + 4f,
+            // School yard, Station platform, Church square
+            38f to -14f,
+            -26f to 74f,
+            22f to -70f,
+            // Expanded Dymerka districts (Culture Center, Fire Station, North Cottages, East/West Avenues)
+            -218f to 132f,
+            216f to -126f,
+            -118f to -142f,
+            118f to 142f,
+            -46f to -278f,
+        )
+        val boxColors = intArrayOf(
+            Color.rgb(228, 48, 68),
+            Color.rgb(34, 146, 238),
+            Color.rgb(42, 198, 118),
+            Color.rgb(168, 72, 238),
+            Color.rgb(245, 132, 34),
+        )
+        val ribbonColors = intArrayOf(
+            Color.rgb(255, 214, 48),
+            Color.rgb(245, 248, 255),
+            Color.rgb(255, 214, 48),
+            Color.rgb(255, 214, 48),
+            Color.rgb(34, 229, 139),
+        )
+        return candidates
+            .filter { (gx, gz) ->
+                !isOnCarRoad(gx, gz, 1.15f) &&
+                    buildings.none { b -> b.isSolid && kotlin.math.abs(gx - b.x) < b.halfW + 0.9f && kotlin.math.abs(gz - b.z) < b.halfD + 0.9f }
+            }
+            .mapIndexed { idx, (gx, gz) ->
+                WinterGiftProp(
+                    id = idx + 1,
+                    x = gx,
+                    y = platformHeightAt(gx, gz) + 0.65f,
+                    z = gz,
+                    boxColor = boxColors[idx % boxColors.size],
+                    ribbonColor = ribbonColors[idx % ribbonColors.size],
+                )
+            }
+            .toMutableList()
+    }
 }

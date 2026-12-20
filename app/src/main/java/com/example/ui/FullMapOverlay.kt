@@ -402,6 +402,10 @@ fun FullMapOverlay(
                                         drawCircle(SunsetGold, radius = if (isOverview) 6.0f else 7.6f, center = pt)
                                         drawCircle(SkyBlue, radius = if (isOverview) 2.8f else 3.6f, center = pt)
                                     }
+                                    BlipKind.GIFT -> {
+                                        drawCircle(Color(0xFF34E8A2), radius = if (isOverview) 4.8f else 6.0f, center = pt)
+                                        drawCircle(SunsetGold, radius = if (isOverview) 2.2f else 2.8f, center = pt)
+                                    }
                                     BlipKind.NPC -> {}
                                 }
                             }

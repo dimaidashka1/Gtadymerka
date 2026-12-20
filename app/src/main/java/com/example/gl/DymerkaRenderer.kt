@@ -267,6 +267,7 @@ class DymerkaRenderer(
             extraRenderer.drawBribeStars(frameSnap)
             extraRenderer.drawDroppedLoot(frameSnap)
             drawCoins()
+            extraRenderer.drawWinterGiftsAndFireworks(frameSnap)
             drawMissionBeacons()
             drawNpcs()
             extraRenderer.drawCats(frameSnap)
@@ -1315,14 +1316,18 @@ class DymerkaRenderer(
         val bullets = frameSnap.bullets
         for (i in 0 until bullets.size) {
             val b = bullets[i]
-            val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
-            val sz = if (b.isCannon) 0.55f else 0.22f
-            val col = when {
-                b.isCannon -> Color.rgb(255, 132, 32)
-                b.fromPlayer -> Color.rgb(92, 236, 255)
-                else -> Color.rgb(255, 214, 62)
+            if (b.isSnowball) {
+                drawMesh(MeshPrimitives.sphereLow, b.x, b.y, b.z, 0.28f, 0.28f, 0.28f, Color.rgb(245, 250, 255), alpha = 1f)
+            } else {
+                val alpha = (b.life / b.maxLife).coerceIn(0f, 1f)
+                val sz = if (b.isCannon) 0.55f else 0.22f
+                val col = when {
+                    b.isCannon -> Color.rgb(255, 132, 32)
+                    b.fromPlayer -> Color.rgb(92, 236, 255)
+                    else -> Color.rgb(255, 214, 62)
+                }
+                drawMesh(MeshPrimitives.sphereLow, b.x, b.y, b.z, sz, sz, sz, col, alpha = alpha, unlit = true)
             }
-            drawMesh(MeshPrimitives.sphereLow, b.x, b.y, b.z, sz, sz, sz, col, alpha = alpha, unlit = true)
         }
     }
 
@@ -2020,11 +2025,15 @@ class DymerkaRenderer(
         val leftArmPitch = if (h.punchTimer > 0f && h.punchHand == 0) -90f * punchExtend else -swing
         val rightArmPitch = if (h.punchTimer > 0f && h.punchHand == 1) -90f * punchExtend else swing
         drawLocal(-0.44f, 1.16f, if (h.punchTimer > 0f && h.punchHand == 0) 0.38f * punchExtend else 0f, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = leftArmPitch)
-        val hasGun = h.id == sim.activeHeroId && sim.activeWeapon != com.example.game.WeaponType.FIST
-        val rightPitch = if (hasGun) -82f else rightArmPitch
-        val rightFwd = if (hasGun) 0.28f else if (h.punchTimer > 0f && h.punchHand == 1) 0.38f * punchExtend else 0f
+        val heldWeapon = if (h.id == sim.activeHeroId) sim.activeWeapon else com.example.game.WeaponType.FIST
+        val hasWeapon = heldWeapon != com.example.game.WeaponType.FIST
+        val isSnowball = heldWeapon == com.example.game.WeaponType.SNOWBALL
+        val rightPitch = if (hasWeapon && !isSnowball) -82f else if (isSnowball) -48f else rightArmPitch
+        val rightFwd = if (hasWeapon && !isSnowball) 0.28f else if (isSnowball) 0.22f else if (h.punchTimer > 0f && h.punchHand == 1) 0.38f * punchExtend else 0f
         drawLocal(0.44f, 1.16f, rightFwd, 0.22f, 0.68f, 0.24f, h.sleeveColor, pitch = rightPitch)
-        if (hasGun) {
+        if (isSnowball) {
+            drawLocal(0.44f, 1.12f, 0.42f, 0.22f, 0.22f, 0.22f, Color.rgb(245, 250, 255), mesh = MeshPrimitives.sphereLow)
+        } else if (hasWeapon) {
             drawLocal(0.44f, 1.24f, 0.64f, 0.10f, 0.14f, 0.48f, Color.rgb(42, 46, 52))
         }
 

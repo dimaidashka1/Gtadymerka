@@ -128,6 +128,7 @@ fun PhoneOverlay(
     onUsePowerBank: () -> Unit = {},
     onTakePhoto: (Boolean) -> Unit = {},
     onDeletePhoto: (Long) -> Unit = {},
+    onLaunchFireworks: () -> Unit = {},
     onLookDrag: (Float, Float) -> Unit = { _, _ -> },
     onClose: () -> Unit,
 ) {
@@ -350,6 +351,7 @@ fun PhoneOverlay(
                             hud = hud,
                             alertAccent = alertAccent,
                             onOpenAlerts = { activeApp = PhoneAppScreen.ALERTS_MAP },
+                            onLaunchFireworks = onLaunchFireworks,
                         )
                         PhoneAppScreen.CAMERA -> {}
                     }
@@ -882,6 +884,7 @@ private fun PhoneCityStatusView(
     hud: GameHudState,
     alertAccent: Color,
     onOpenAlerts: () -> Unit,
+    onLaunchFireworks: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
@@ -893,6 +896,7 @@ private fun PhoneCityStatusView(
                 Text("ВЕЛИКА ДИМЕРКА • ЗИМОВИЙ СТАТУС", color = SunsetGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("Місто: ${hud.currentCityName} • ${hud.districtLabel}", color = Color.White, fontSize = 12.sp)
                 Text("Баланс: ${hud.cash} ₴  •  Очки: ${hud.score}", color = RadarMint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Зимові подарунки: ${hud.collectedGiftsCount}/${hud.totalGiftsCount}", color = Color(0xFF34E8A2), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("Електростанція (схід): ОНЛАЙН • ЛЕП стабільні", color = SkyBlue, fontSize = 11.sp)
                 Text(
                     text = "Повітряний стан: ${hud.airAlertLevel.titleUk}",
@@ -918,6 +922,25 @@ private fun PhoneCityStatusView(
                     fontWeight = FontWeight.Bold,
                 )
             }
+        }
+        Button(
+            onClick = onLaunchFireworks,
+            enabled = hud.fireworkCooldownSec <= 0,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SunsetGold,
+                contentColor = DeepNight,
+                disabledContainerColor = Color(0xFF28344B),
+                disabledContentColor = TextMuted,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("launch_fireworks_button"),
+        ) {
+            Text(
+                text = if (hud.fireworkCooldownSec > 0) "САЛЮТ (${hud.fireworkCooldownSec}с)" else "ЗАПУСТИТИ САЛЮТ!",
+                fontWeight = FontWeight.Bold,
+            )
         }
         Button(
             onClick = onOpenAlerts,

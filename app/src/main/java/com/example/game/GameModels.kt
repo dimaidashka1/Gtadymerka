@@ -83,6 +83,7 @@ enum class WeaponType(
     val range: Float,
 ) {
     FIST("Кулаки", 0, 1, 0.28f, 0f, 0, 3.9f),
+    SNOWBALL("Сніжка", 0, 0, 0.30f, 0.02f, 1, 34f),
     PISTOL("Пістолет ПМ", 250, 2, 0.34f, 0.03f, 1, 56f),
     SHOTGUN("Дробовик", 650, 2, 0.72f, 0.14f, 4, 34f),
     RIFLE("Автомат АК", 1100, 2, 0.14f, 0.05f, 1, 72f),
@@ -306,6 +307,29 @@ data class BulletTracer(
     val fromPlayer: Boolean = false,
     val damage: Int = 1,
     val isCannon: Boolean = false,
+    val isSnowball: Boolean = false,
+)
+
+data class WinterGiftProp(
+    val id: Int,
+    val x: Float,
+    val y: Float = 0.65f,
+    val z: Float,
+    val boxColor: Int,
+    val ribbonColor: Int,
+    var collected: Boolean = false,
+)
+
+data class FireworkRocket(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var fuse: Float,
+    val color: Int,
 )
 
 data class CatEntity(
@@ -596,6 +620,7 @@ enum class BlipKind {
     MILITARY_BASE,
     CAT,
     BRIBE_STAR,
+    GIFT,
 }
 
 data class MultiplayerMemberSnapshot(
@@ -789,5 +814,8 @@ data class GameHudState(
     val curfewGraceSec: Int = 0,
     val curfewSpeedScale: Float = 1f,
     val ppoInterceptCount: Int = 0,
+    val collectedGiftsCount: Int = 0,
+    val totalGiftsCount: Int = 0,
+    val fireworkCooldownSec: Int = 0,
     val radarBlips: List<RadarBlip> = emptyList(),
 )
