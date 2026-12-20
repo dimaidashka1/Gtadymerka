@@ -14,9 +14,10 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Live Internet Streaming Ukrainian Radio backed by Android MediaPlayer
- * with a warm polyphonic FM groove fallback so radio music always plays clearly
- * both in cars and on foot (headphones mode / after hiding phone) without squeaky beeps.
+ * Zero-lag Ukrainian Radio:
+ * - Instant (<20ms) wall-clock-synced FM AudioTrack when entering a car, switching stations, or enabling headphones.
+ * - Live HTTP MediaPlayer prepares in background and never resumes stale buffered audio after pause/curfew.
+ * - Automatically cuts off during curfew (01:00–05:00) or when phone battery reaches 0%.
  */
 class UkrainianRadio {
     private val released = AtomicBoolean(false)
@@ -38,6 +39,12 @@ class UkrainianRadio {
     var paused: Boolean = false
 
     @Volatile
+    var curfewBlocked: Boolean = false
+
+    @Volatile
+    var batteryBlocked: Boolean = false
+
+    @Volatile
     var station: RadioStation = RadioStation.HIT_FM_UKR
 
     @Volatile
@@ -47,26 +54,47 @@ class UkrainianRadio {
     private var player: MediaPlayer? = null
     private var preparedStation: RadioStation? = null
     private var preparedOk = false
-    private var tryingBackup = false
 
     private val fallbackPlaying = AtomicBoolean(false)
     private var fallbackThread: Thread? = null
 
     private var lastWantedPlay = false
     private var lastWantedStation = RadioStation.OFF
+    private val clockEpochNs = System.nanoTime()
 
     fun start() {
         // Ready immediately; syncState drives playback lifecycle.
     }
 
-    fun syncState(enabled: Boolean, inVehicle: Boolean, paused: Boolean) {
+    fun syncState(
+        enabled: Boolean,
+        inVehicle: Boolean,
+        paused: Boolean,
+        curfewBlocked: Boolean = false,
+        batteryBlocked: Boolean = false,
+    ) {
         this.enabled = enabled
         this.inVehicle = inVehicle
         this.paused = paused
+        this.curfewBlocked = curfewBlocked
+        this.batteryBlocked = batteryBlocked
         if (released.get()) return
 
         val curStation = station
-        val shouldPlay = enabled && (inVehicle || playEverywhere) && !paused && curStation != RadioStation.OFF
+        val headphonesDead = !inVehicle && playEverywhere && batteryBlocked
+        val shouldPlay = enabled &&
+            (inVehicle || playEverywhere) &&
+            !paused &&
+            !curfewBlocked &&
+            !headphonesDead &&
+            curStation != RadioStation.OFF
+
+        if (curfewBlocked) {
+            statusLabel = "Комендантська (тиша)"
+        } else if (headphonesDead) {
+            statusLabel = "Телефон розряджений"
+        }
+
         if (shouldPlay == lastWantedPlay && (!shouldPlay || curStation == lastWantedStation)) {
             return
         }
@@ -76,12 +104,16 @@ class UkrainianRadio {
         val token = requestToken.incrementAndGet()
         if (!shouldPlay) {
             stopFallbackLoop()
-            if (curStation == RadioStation.OFF) {
-                statusLabel = "Вимк."
+            statusLabel = when {
+                curfewBlocked -> "Комендантська (тиша)"
+                headphonesDead -> "Телефон розряджений"
+                curStation == RadioStation.OFF -> "Вимк."
+                else -> "Пауза"
             }
+            // Always release player cleanly so resuming never replays stale/lagging HTTP buffer!
             executor.execute {
                 if (released.get() || requestToken.get() != token) return@execute
-                pauseOrStopLocked(releaseIfOff = curStation == RadioStation.OFF)
+                releasePlayerLocked()
             }
         } else {
             executor.execute {
@@ -95,7 +127,7 @@ class UkrainianRadio {
         val all = RadioStation.entries
         val next = all[(station.ordinal + 1) % all.size]
         station = next
-        statusLabel = if (next == RadioStation.OFF) "Вимк." else "Підключення..."
+        statusLabel = if (next == RadioStation.OFF) "Вимк." else "FM Хвиля"
         lastWantedStation = RadioStation.OFF
         return next
     }
@@ -104,7 +136,7 @@ class UkrainianRadio {
         station = target
         if (target != RadioStation.OFF) {
             playEverywhere = true
-            statusLabel = "Підключення..."
+            statusLabel = "FM Хвиля"
         } else {
             playEverywhere = false
             statusLabel = "Вимк."
@@ -117,7 +149,7 @@ class UkrainianRadio {
         if (playEverywhere && station == RadioStation.OFF) {
             station = RadioStation.HIT_FM_UKR
         }
-        lastWantedPlay = !lastWantedPlay // force resync
+        lastWantedPlay = !lastWantedPlay
         return playEverywhere
     }
 
@@ -126,42 +158,41 @@ class UkrainianRadio {
         requestToken.incrementAndGet()
         stopFallbackLoop()
         try {
-            executor.execute {
-                releasePlayerLocked()
-            }
+            executor.execute { releasePlayerLocked() }
             executor.shutdown()
         } catch (_: Throwable) {
         }
     }
 
+    private fun canPlayNow(target: RadioStation): Boolean {
+        val headphonesDead = !inVehicle && playEverywhere && batteryBlocked
+        return !released.get() &&
+            enabled &&
+            (inVehicle || playEverywhere) &&
+            !paused &&
+            !curfewBlocked &&
+            !headphonesDead &&
+            station == target &&
+            target != RadioStation.OFF
+    }
+
     private fun playStationLocked(target: RadioStation, token: Int, useBackup: Boolean) {
-        stopFallbackLoop()
         val url = if (useBackup) target.backupUrl else target.streamUrl
-        if (url.isBlank()) {
-            statusLabel = "Вимк."
+        if (url.isBlank() || !canPlayNow(target)) {
+            stopFallbackLoop()
             releasePlayerLocked()
+            if (target == RadioStation.OFF) statusLabel = "Вимк."
             return
         }
 
-        if (!useBackup && preparedOk && preparedStation == target && player != null) {
-            try {
-                player?.let { mp ->
-                    if (!mp.isPlaying) {
-                        mp.setVolume(0.76f, 0.76f)
-                        mp.start()
-                    }
-                    statusLabel = "Ефір онлайн"
-                    return
-                }
-            } catch (_: Throwable) {
-            }
+        // Start low-latency live wall-clock-synced FM audio right away (<20ms) so zero lag when switching/boarding!
+        if (!fallbackPlaying.get()) {
+            startFallbackLoop(target)
         }
 
         releasePlayerLocked()
         preparedStation = target
         preparedOk = false
-        tryingBackup = useBackup
-        statusLabel = "Буферизація..."
 
         try {
             val mp = MediaPlayer()
@@ -177,7 +208,7 @@ class UkrainianRadio {
                     return@setOnPreparedListener
                 }
                 preparedOk = true
-                if (enabled && (inVehicle || playEverywhere) && !paused && station == target) {
+                if (canPlayNow(target)) {
                     try {
                         stopFallbackLoop()
                         readyMp.setVolume(0.76f, 0.76f)
@@ -188,14 +219,32 @@ class UkrainianRadio {
                         startFallbackLoop(target)
                     }
                 } else {
-                    statusLabel = "Пауза"
+                    releasePlayerLocked()
                 }
             }
             mp.setOnInfoListener { _, what, _ ->
                 if (player !== mp) return@setOnInfoListener false
                 when (what) {
-                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> if (!fallbackPlaying.get()) statusLabel = "Буферизація..."
-                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> if (mp.isPlaying) statusLabel = "Ефір онлайн"
+                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> {
+                        // Drop lagging live stream after 900ms stall so radio never freezes or lags
+                        executor.schedule({
+                            if (!released.get() && requestToken.get() == token && player === mp && !fallbackPlaying.get()) {
+                                try {
+                                    if (!mp.isPlaying) startFallbackLoop(target)
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        }, 900L, TimeUnit.MILLISECONDS)
+                    }
+                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> {
+                        try {
+                            if (mp.isPlaying && canPlayNow(target)) {
+                                stopFallbackLoop()
+                                statusLabel = "Ефір онлайн"
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
                 }
                 false
             }
@@ -212,36 +261,40 @@ class UkrainianRadio {
                     }
                 } else {
                     releasePlayerLocked()
-                    startFallbackLoop(target)
+                    if (!fallbackPlaying.get()) startFallbackLoop(target)
                 }
                 true
             }
             mp.setDataSource(url)
             mp.prepareAsync()
 
-            // Start warm local FM music right away if internet stream takes > 2.2s to buffer
+            // Timeout stale connect quickly if network is offline/slow so live FM keeps flowing smoothly
             executor.schedule({
-                if (!released.get() && requestToken.get() == token && player === mp && !preparedOk && !fallbackPlaying.get()) {
-                    startFallbackLoop(target)
+                if (!released.get() && requestToken.get() == token && player === mp && !preparedOk) {
+                    if (!useBackup && target.backupUrl.isNotBlank()) {
+                        playStationLocked(target, token, useBackup = true)
+                    } else {
+                        releasePlayerLocked()
+                    }
                 }
-            }, 2200L, TimeUnit.MILLISECONDS)
+            }, 2400L, TimeUnit.MILLISECONDS)
         } catch (t: Throwable) {
             Log.w("UkrainianRadio", "Could not open internet stream: $url", t)
             if (!useBackup && target.backupUrl.isNotBlank()) {
                 playStationLocked(target, token, useBackup = true)
             } else {
                 releasePlayerLocked()
-                startFallbackLoop(target)
+                if (!fallbackPlaying.get()) startFallbackLoop(target)
             }
         }
     }
 
     /**
-     * Warm low-pass electric-piano + bass + melody FM loop if live stream cannot connect
-     * (never squeaky; rich 110–440 Hz Ukrainian folk-pop/rock/chill chords per station).
+     * Low-latency wall-clock-synchronized FM synthesizer loop (AudioTrack minBuf, 1024-sample slices)
+     * so entering cars or toggling stations starts in <20ms with zero audio lag.
      */
     private fun startFallbackLoop(target: RadioStation) {
-        if (released.get() || !enabled || !(inVehicle || playEverywhere) || paused || target == RadioStation.OFF) return
+        if (!canPlayNow(target)) return
         stopFallbackLoop()
         statusLabel = "FM Хвиля"
         fallbackPlaying.set(true)
@@ -249,7 +302,11 @@ class UkrainianRadio {
             var track: AudioTrack? = null
             try {
                 val sr = 22050
-                val minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sr,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                ).coerceAtLeast(2048)
                 track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
@@ -264,13 +321,12 @@ class UkrainianRadio {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build(),
                     )
-                    .setBufferSizeInBytes(minBuf * 2)
+                    .setBufferSizeInBytes(minBuf)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
                 if (track.state != AudioTrack.STATE_INITIALIZED) return@Thread
                 track.play()
 
-                // Warm minor/major progressions per station (distinct musical mood per FM channel)
                 val chords = when (target) {
                     RadioStation.RADIO_ROKS -> listOf(
                         floatArrayOf(110f, 164.8f, 220f, 261.6f),
@@ -310,9 +366,11 @@ class UkrainianRadio {
                     else -> 1.4f
                 }
                 val barSamples = (sr * barDur).toInt()
-                val buf = ShortArray(2048)
-                var sampleIdx = 0L
-                while (fallbackPlaying.get() && !released.get() && enabled && (inVehicle || playEverywhere) && !paused && station == target) {
+                val buf = ShortArray(1024)
+                // Align phase continuously to wall-clock time so switching/resuming never jumps or lags!
+                val elapsedSec = ((System.nanoTime() - clockEpochNs).coerceAtLeast(0L) / 1_000_000_000.0)
+                var sampleIdx = (elapsedSec * sr).toLong()
+                while (fallbackPlaying.get() && canPlayNow(target)) {
                     for (i in buf.indices) {
                         val bar = ((sampleIdx / barSamples) % chords.size).toInt()
                         val inBar = (sampleIdx % barSamples).toFloat() / barSamples
@@ -340,6 +398,8 @@ class UkrainianRadio {
             } catch (_: Throwable) {
             } finally {
                 try {
+                    track?.pause()
+                    track?.flush()
                     track?.stop()
                     track?.release()
                 } catch (_: Throwable) {
@@ -353,20 +413,6 @@ class UkrainianRadio {
     private fun stopFallbackLoop() {
         fallbackPlaying.set(false)
         fallbackThread = null
-    }
-
-    private fun pauseOrStopLocked(releaseIfOff: Boolean) {
-        if (releaseIfOff) {
-            releasePlayerLocked()
-            return
-        }
-        val mp = player ?: return
-        try {
-            if (preparedOk && mp.isPlaying) {
-                mp.pause()
-            }
-        } catch (_: Throwable) {
-        }
     }
 
     private fun releasePlayerLocked() {

@@ -24,6 +24,12 @@ class GameSaveStore(context: Context) {
         val unlockedVehicles: Set<VehicleType>,
         val ownedWeapons: Set<WeaponType> = setOf(WeaponType.FIST),
         val weaponSkill: Int = 0,
+        val phoneBattery: Float = 100f,
+        val powerBankCount: Int = 1,
+        val fastChargerOwned: Boolean = false,
+        val batterySaverOwned: Boolean = false,
+        val hdCameraLensOwned: Boolean = false,
+        val wirelessEarbudsOwned: Boolean = false,
         val timestamp: Long = System.currentTimeMillis(),
     )
 
@@ -76,6 +82,12 @@ class GameSaveStore(context: Context) {
             .putString("vehicles_$s", vehNames)
             .putString("weapons_$s", weapNames)
             .putInt("weapon_skill_$s", data.weaponSkill.coerceIn(0, 100))
+            .putFloat("phone_bat_$s", data.phoneBattery.coerceIn(0f, 100f))
+            .putInt("power_bank_$s", data.powerBankCount.coerceIn(0, 99))
+            .putBoolean("fast_chg_$s", data.fastChargerOwned)
+            .putBoolean("bat_saver_$s", data.batterySaverOwned)
+            .putBoolean("hd_lens_$s", data.hdCameraLensOwned)
+            .putBoolean("earbuds_$s", data.wirelessEarbudsOwned)
             .putLong("time_$s", System.currentTimeMillis())
             .apply()
         true
@@ -125,6 +137,12 @@ class GameSaveStore(context: Context) {
             unlockedVehicles = vehSet,
             ownedWeapons = weapSet,
             weaponSkill = prefs.getInt("weapon_skill_$s", 0).coerceIn(0, 100),
+            phoneBattery = prefs.getFloat("phone_bat_$s", 100f).coerceIn(0f, 100f),
+            powerBankCount = prefs.getInt("power_bank_$s", 1).coerceIn(0, 99),
+            fastChargerOwned = prefs.getBoolean("fast_chg_$s", false),
+            batterySaverOwned = prefs.getBoolean("bat_saver_$s", false),
+            hdCameraLensOwned = prefs.getBoolean("hd_lens_$s", false),
+            wirelessEarbudsOwned = prefs.getBoolean("earbuds_$s", false),
             timestamp = prefs.getLong("time_$s", System.currentTimeMillis()),
         )
     } catch (t: Throwable) {

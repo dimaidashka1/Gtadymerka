@@ -107,26 +107,28 @@ object DymerkaWorldData {
     )
 
     // 18 distinct well-separated locations for up to 6 random Police Bribe Stars (never clustered together)
-    val bribeStarSpots: List<Pair<Float, Float>> = listOf(
-        -19.5f to -19.5f,
-        36f to -36f,
-        -60f to -28f,
-        58f to 36f,
-        -38f to 42f,
-        74f to -28f,
-        -96f to -48f,
-        104f to 42f,
-        -134f to -64f,
-        142f to -44f,
-        -220f to 16f,
-        220f to -16f,
-        18f to -210f,
-        -18f to 210f,
-        340f to 28f,
-        -340f to -28f,
-        -4790f to 52f,
-        -8390f to 44f,
-    )
+    val bribeStarSpots: List<Pair<Float, Float>> by lazy {
+        listOf(
+            -19.5f to -19.5f,
+            36f to -36f,
+            -60f to -28f,
+            58f to 36f,
+            -38f to 42f,
+            74f to -28f,
+            -96f to -48f,
+            104f to 42f,
+            -134f to -64f,
+            142f to -44f,
+            -220f to 16f,
+            220f to -16f,
+            18f to -210f,
+            -18f to 210f,
+            340f to 28f,
+            -340f to -28f,
+            -4790f to 52f,
+            -8390f to 44f,
+        ).filter { !isOnCarRoad(it.first, it.second, 0.9f) }
+    }
 
     // Golden Ukrainian wheat fields surrounding the village across the 12 km² zone
     val wheatFields: List<WheatField> = listOf(
@@ -235,6 +237,7 @@ object DymerkaWorldData {
         add(Building("police_station", "Поліцейський відділок", BuildingKind.POLICE_STATION, POLICE_X, POLICE_Z, 10.5f, 6.8f, 8.2f, Color.rgb(214, 224, 242), Color.rgb(24, 62, 142)))
         add(Building("hospital", "Лікарня", BuildingKind.HOSPITAL, HOSPITAL_X, HOSPITAL_Z, 11.5f, 8.0f, 10.2f, Color.rgb(246, 248, 250), Color.rgb(214, 48, 56)))
         add(Building("hero_home", "Дім героїв", BuildingKind.HOME, HOME_X, HOME_Z, 8.0f, 6.0f, 6.4f, Color.rgb(252, 236, 212), Color.rgb(218, 92, 54), true))
+        add(Building("tech_shop", "ТехноМаркет • Зарядки", BuildingKind.TECH_SHOP, -54f, -42f, 6.8f, 5.2f, 5.5f, Color.rgb(228, 238, 252), Color.rgb(24, 108, 224)))
 
         // East residential high-rises
         add(Building("apt_1", "Квартал на Броварській", BuildingKind.APARTMENT, 96f, 22f, 8.5f, 11f, 15.5f, Color.rgb(212, 204, 188), Color.rgb(92, 98, 108)))
@@ -391,6 +394,51 @@ object DymerkaWorldData {
         add(Building("kyiv_hospital", "Лікарня Києва", BuildingKind.HOSPITAL, -8296f, -26f, 11.5f, 8.0f, 10.5f, Color.rgb(246, 248, 250), Color.rgb(214, 48, 56)))
         add(Building("kyiv_police", "Поліція Києва", BuildingKind.POLICE_STATION, -8358f, 48f, 9.5f, 5.5f, 7.6f, Color.rgb(214, 224, 242), Color.rgb(24, 62, 142)))
         add(Building("kyiv_bank", "НБУ • Банк Києва", BuildingKind.BANK, -8442f, 48f, 10.5f, 6.5f, 9.6f, Color.rgb(232, 236, 242), Color.rgb(24, 134, 72)))
+        add(Building("kyiv_tech", "ТехноМаркет • Київ", BuildingKind.TECH_SHOP, -8314f, -48f, 6.8f, 5.2f, 5.6f, Color.rgb(228, 238, 252), Color.rgb(24, 108, 224)))
+    }
+
+    val zebraCrossings: List<ZebraCrossing> = listOf(
+        // Main Brovarska avenue crosswalks (walk North-South across z=0 road)
+        ZebraCrossing(-14.5f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(14.5f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(-46f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(34f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(-80f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(80f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        // Soborna avenue crosswalks (walk East-West across x=0 road)
+        ZebraCrossing(0f, -14.5f, 9.0f, 2.8f, acrossZRoad = false),
+        ZebraCrossing(0f, 14.5f, 9.0f, 2.8f, acrossZRoad = false),
+        ZebraCrossing(0f, -44f, 9.0f, 2.8f, acrossZRoad = false),
+        ZebraCrossing(0f, 48f, 9.0f, 2.8f, acrossZRoad = false),
+        // Inner horizontal streets (z = -56 and z = 64)
+        ZebraCrossing(-14f, -56f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(14f, -56f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(-46f, -56f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(34f, -56f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(-14f, 64f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(14f, 64f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(-46f, 64f, 2.6f, 6.2f, acrossZRoad = true),
+        ZebraCrossing(26f, 64f, 2.6f, 6.2f, acrossZRoad = true),
+        // Inner vertical streets (x = -68 and x = 68)
+        ZebraCrossing(-68f, -14f, 6.2f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(-68f, 14f, 6.2f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(-68f, -40f, 6.2f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(68f, -14f, 6.2f, 2.6f, acrossZRoad = false),
+        ZebraCrossing(68f, 14f, 6.2f, 2.6f, acrossZRoad = false),
+        // Kyiv city center crosswalks
+        ZebraCrossing(-8385f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(-8415f, 0f, 2.8f, 9.0f, acrossZRoad = true),
+        ZebraCrossing(-8400f, 64f, 2.8f, 7.4f, acrossZRoad = true),
+    )
+
+    fun isOnZebraCrossing(x: Float, z: Float, margin: Float = 0.55f): Boolean {
+        for (i in 0 until zebraCrossings.size) {
+            val zc = zebraCrossings[i]
+            if (kotlin.math.abs(x - zc.x) <= zc.halfW + margin &&
+                kotlin.math.abs(z - zc.z) <= zc.halfD + margin
+            ) return true
+        }
+        return false
     }
 
     /**
@@ -515,6 +563,7 @@ object DymerkaWorldData {
             BuildingKind.PHARMACY,
             BuildingKind.NOVA_POSHTA,
             BuildingKind.BANK,
+            BuildingKind.TECH_SHOP,
             BuildingKind.STATION -> true
             else -> false
         }
@@ -590,6 +639,7 @@ object DymerkaWorldData {
         WorldLandmark("Sensei (Одяг)", -24f, -74f, Color.rgb(255, 198, 45)),
         WorldLandmark("Магазин зброї • Тир", -88f, -76f, Color.rgb(255, 112, 62)),
         WorldLandmark("Нова Пошта №1", -54f, -22f, Color.rgb(220, 32, 42)),
+        WorldLandmark("ТехноМаркет • Зарядки", -54f, -42f, Color.rgb(24, 132, 255)),
         WorldLandmark("Селищна рада", -26f, -40f, Color.rgb(255, 214, 52)),
         WorldLandmark("Димерський Ліцей", 36f, -25f, Color.rgb(236, 178, 72)),
         WorldLandmark("Свято-Покровський храм", 24f, -88f, Color.rgb(255, 214, 72)),
@@ -626,10 +676,10 @@ object DymerkaWorldData {
     )
 
     val missionStarts: List<MissionStartMarker> = listOf(
-        MissionStartMarker(MissionType.DELIVERY, 20f, 12f, "Торт для Каріни", 600),
+        MissionStartMarker(MissionType.DELIVERY, 20f, 12.5f, "Торт для Каріни", 600),
         MissionStartMarker(MissionType.TOUR, -24f, 16f, "Справа в банку", 1100),
-        MissionStartMarker(MissionType.TRAIN_JOB, -24f, 70f, "Рейс електрички", 850),
-        MissionStartMarker(MissionType.RACE, -14f, 0f, "Гран-прі 20×20 км", 950),
+        MissionStartMarker(MissionType.TRAIN_JOB, -24f, 74.5f, "Рейс електрички", 850),
+        MissionStartMarker(MissionType.RACE, -15.5f, -12.5f, "Гран-прі 20×20 км", 950),
         MissionStartMarker(MissionType.LAKE_RESCUE, 44f, -48f, "Патруль у парку", 750),
     )
 
@@ -702,7 +752,9 @@ object DymerkaWorldData {
         BuildingKind.WEAPON_SHOP -> ShopKind.WEAPONS
         BuildingKind.KOPIEYKA, BuildingKind.FORA, BuildingKind.CAFE -> ShopKind.KOPIEYKA
         BuildingKind.SHAWARMA -> ShopKind.SHAWARMA
-        BuildingKind.AVRORA, BuildingKind.PHARMACY -> ShopKind.AVRORA
+        BuildingKind.AVRORA -> ShopKind.AVRORA
+        BuildingKind.PHARMACY -> ShopKind.AVRORA
+        BuildingKind.TECH_SHOP -> ShopKind.TECH
         else -> null
     }
 
@@ -717,6 +769,7 @@ object DymerkaWorldData {
             BuildingKind.HOME,
             BuildingKind.SENSEI,
             BuildingKind.WEAPON_SHOP,
+            BuildingKind.TECH_SHOP,
             BuildingKind.CHURCH,
             BuildingKind.MILITARY_HANGAR,
             BuildingKind.MILITARY_TOWER -> true
@@ -881,13 +934,17 @@ object DymerkaWorldData {
             spots.add(Triple(11.2f, z.toFloat(), false))
             spots.add(Triple(-11.2f, z.toFloat(), false))
         }
-        // Near Central Square right in front of spawn so player can interact quickly
-        spots.add(Triple(-6f, 8.5f, true))
-        spots.add(Triple(8f, 9.5f, true))
-        spots.add(Triple(0f, 18f, true))
-        // Around the Lake park & Station platform
-        spots.add(Triple(LAKE_X - LAKE_HALF_W - 6f, LAKE_Z, false))
-        spots.add(Triple(LAKE_X - 10f, LAKE_Z + LAKE_HALF_D + 6f, true))
+        // Near Central Square sidewalks & buildings (strictly clear of vehicle lanes!)
+        spots.add(Triple(-22f, 12.6f, true))
+        spots.add(Triple(22f, 12.6f, true))
+        spots.add(Triple(-22f, -12.6f, true))
+        spots.add(Triple(22f, -12.6f, true))
+        spots.add(Triple(-54f, -33.5f, true)) // Near Tech Store
+        spots.add(Triple(-22f, 74f, true))
+        spots.add(Triple(22f, 74f, true))
+        // Around the East Park & Station platform
+        spots.add(Triple(RINK_X - 14f, RINK_Z + 6f, false))
+        spots.add(Triple(RINK_X - 8f, RINK_Z + 12f, true))
         spots.add(Triple(-22f, 88f, true))
         spots.add(Triple(-12f, 88f, true))
         // Outer village stops & intercity station pedestrians
@@ -897,20 +954,21 @@ object DymerkaWorldData {
         spots.add(Triple(-352f, -14f, true))
         // Brovary, Boryspil & Kyiv pedestrians!
         spots.add(Triple(-4800f, 89f, true))
-        spots.add(Triple(-4785f, 70f, true))
+        spots.add(Triple(-4785f, 72f, true))
         spots.add(Triple(6400f, 89f, true))
-        spots.add(Triple(6415f, 68f, true))
+        spots.add(Triple(6415f, 72f, true))
         spots.add(Triple(-8400f, 89f, true))
         spots.add(Triple(-8385f, 89f, true))
-        spots.add(Triple(-8410f, 14f, true))
-        spots.add(Triple(-8390f, -14f, true))
+        spots.add(Triple(-8418f, 14f, true))
+        spots.add(Triple(-8382f, -14f, true))
         spots.add(Triple(-8425f, 52f, true))
         spots.add(Triple(-8375f, 52f, true))
 
-        spots.forEachIndexed { idx, (px, pz, axisX) ->
+        var npcIdSeq = 1
+        spots.filter { !isOnCarRoad(it.first, it.second, 0.9f) }.forEachIndexed { idx, (px, pz, axisX) ->
             add(
                 NpcPedestrian(
-                    id = idx + 1,
+                    id = npcIdSeq++,
                     x = px, z = pz,
                     yaw = if (axisX) 90f else 0f,
                     speed = 1.6f + (idx % 4) * 0.35f,
@@ -921,26 +979,56 @@ object DymerkaWorldData {
                     skinColor = skins[idx % skins.size],
                     homeX = px, homeZ = pz,
                     axisX = axisX,
-                    patrolDist = 14f + (idx % 5) * 6f,
+                    patrolDist = 11f + (idx % 3) * 4f,
                     dir = if (idx % 2 == 0) 1f else -1f,
+                    zebraOnly = false,
+                ),
+            )
+        }
+        // Dedicated crosswalk pedestrians who cross roads strictly along the zebra stripes!
+        val zebraWalkers = listOf(
+            zebraCrossings[0], zebraCrossings[1], zebraCrossings[2], zebraCrossings[3],
+            zebraCrossings[6], zebraCrossings[7], zebraCrossings[10], zebraCrossings[14],
+            zebraCrossings[23],
+        )
+        zebraWalkers.forEachIndexed { idx, zc ->
+            val walkAxisX = !zc.acrossZRoad
+            val span = if (zc.acrossZRoad) zc.halfD + 2.6f else zc.halfW + 2.6f
+            add(
+                NpcPedestrian(
+                    id = npcIdSeq++,
+                    x = zc.x, z = zc.z,
+                    yaw = if (walkAxisX) 90f else 0f,
+                    speed = 1.85f + (idx % 3) * 0.25f,
+                    walkPhase = idx * 0.9f,
+                    shirtColor = shirts[(idx + 2) % shirts.size],
+                    pantsColor = pants[(idx + 1) % pants.size],
+                    hairColor = hairs[(idx + 2) % hairs.size],
+                    skinColor = skins[idx % skins.size],
+                    homeX = zc.x, homeZ = zc.z,
+                    axisX = walkAxisX,
+                    patrolDist = span,
+                    dir = if (idx % 2 == 0) 1f else -1f,
+                    zebraOnly = true,
                 ),
             )
         }
     }.toMutableList()
 
     fun createInitialCoins(): MutableList<CoinProp> = buildList {
+        // Every coin placed strictly along sidewalks, plazas, yards & platforms — zero objects on car roads!
         val pts = mutableListOf(
-            0f to 16f, 16f to 0f, -16f to 0f, 0f to -16f,
-            -38f to 0f, 44f to 0f, 66f to 0f, -68f to 22f,
-            -68f to -28f, -24f to -56f, 24f to -56f, 0f to -40f,
-            0f to 36f, -30f to 64f, 26f to 64f, 68f to 32f,
-            40f to -34f, -46f to 18f, 46f to 11f, -46f to -11f,
-            140f to 0f, 220f to 0f, -140f to 0f, -220f to 0f,
-            0f to 160f, 0f to -160f, 260f to 120f, -260f to -120f,
-            560f to 0f, -560f to 0f, 0f to -560f, 0f to 560f,
-            1100f to 0f, -1100f to 0f, 0f to -1100f, 0f to 1100f,
+            13.5f to 16f, 16f to 13.5f, -16f to 13.5f, 13.5f to -16f,
+            -38f to -13f, 44f to -13f, 62f to -13f, -56f to 22f,
+            -56f to -28f, -24f to -47f, 24f to -47f, 13f to -40f,
+            13f to 36f, -30f to 73f, 26f to 73f, 58f to 32f,
+            40f to -34f, -46f to 18f, 46f to 13f, -46f to -13f,
+            140f to 13.5f, 220f to -13.5f, -140f to 13.5f, -220f to -13.5f,
+            13.5f to 160f, -13.5f to -160f, 248f to 120f, -248f to -120f,
+            546f to 13.5f, -546f to -13.5f, 13.5f to -546f, -13.5f to 546f,
+            1086f to 13.5f, -1086f to -13.5f, 13.5f to -1086f, -13.5f to 1086f,
         )
-        pts.forEachIndexed { idx, (cx, cz) ->
+        pts.filter { !isOnCarRoad(it.first, it.second, 0.9f) }.forEachIndexed { idx, (cx, cz) ->
             add(CoinProp(id = idx + 1, x = cx, y = 1.25f, z = cz))
         }
     }.toMutableList()
@@ -949,25 +1037,25 @@ object DymerkaWorldData {
         // Health kits (Аптечки)
         PickupItem(1, PickupKind.HEALTH, HOSPITAL_SPAWN_X - 4f, 1.15f, HOSPITAL_SPAWN_Z),
         PickupItem(2, PickupKind.HEALTH, 18f, 1.15f, 30.5f), // Near Pharmacy
-        PickupItem(3, PickupKind.HEALTH, -8f, 1.15f, 19.5f), // Central Square
+        PickupItem(3, PickupKind.HEALTH, -13.5f, 1.15f, 19.5f), // Central Square
         PickupItem(4, PickupKind.HEALTH, -30f, 1.15f, -12.5f), // FORA
         PickupItem(5, PickupKind.HEALTH, 36f, 1.15f, -12.5f), // School
-        PickupItem(6, PickupKind.HEALTH, -46f, 1.15f, 12.5f), // Gas station
-        PickupItem(7, PickupKind.HEALTH, -24f, 1.15f, 72f), // Station
-        PickupItem(8, PickupKind.HEALTH, 48f, 1.15f, 12.5f), // Avrora
-        PickupItem(9, PickupKind.HEALTH, 260f, 1.15f, -12f),
-        PickupItem(10, PickupKind.HEALTH, -260f, 1.15f, 12f),
+        PickupItem(6, PickupKind.HEALTH, -46f, 1.15f, 13.5f), // Gas station
+        PickupItem(7, PickupKind.HEALTH, -24f, 1.15f, 73f), // Station
+        PickupItem(8, PickupKind.HEALTH, 48f, 1.15f, 13.5f), // Avrora
+        PickupItem(9, PickupKind.HEALTH, 246f, 1.15f, -13f),
+        PickupItem(10, PickupKind.HEALTH, -246f, 1.15f, 13f),
         // Body Armor (Бронежилети)
         PickupItem(101, PickupKind.ARMOR, POLICE_SPAWN_X + 5f, 1.15f, POLICE_SPAWN_Z),
         PickupItem(102, PickupKind.ARMOR, BANK_ROB_X - 7f, 1.15f, BANK_ROB_Z + 1f),
-        PickupItem(103, PickupKind.ARMOR, 9.5f, 1.15f, 19.5f), // Central Square (easy to find!)
+        PickupItem(103, PickupKind.ARMOR, 13.5f, 1.15f, 19.5f), // Central Square
         PickupItem(104, PickupKind.ARMOR, -54f, 1.15f, -12.5f), // Nova Poshta
         PickupItem(105, PickupKind.ARMOR, 24f, 1.15f, -72f), // Church square
-        PickupItem(106, PickupKind.ARMOR, -138f, 1.15f, 12f), // Industrial zone
-        PickupItem(107, PickupKind.ARMOR, 108f, 1.15f, 12f), // East apartments
+        PickupItem(106, PickupKind.ARMOR, -138f, 1.15f, 13f), // Industrial zone
+        PickupItem(107, PickupKind.ARMOR, 108f, 1.15f, 13f), // East apartments
         PickupItem(108, PickupKind.ARMOR, HOSPITAL_SPAWN_X + 5f, 1.15f, HOSPITAL_SPAWN_Z),
         PickupItem(109, PickupKind.ARMOR, -88f, 1.15f, -66f), // Near Weapon Shop
-    )
+    ).filter { !isOnCarRoad(it.x, it.z, 0.9f) }.toMutableList()
 
     fun createInitialOfficers(): MutableList<PoliceOfficer> = mutableListOf(
         // Officers guarding Police Station

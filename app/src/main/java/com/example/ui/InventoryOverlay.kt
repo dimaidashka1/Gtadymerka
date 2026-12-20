@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Fastfood
@@ -126,6 +127,7 @@ fun InventoryOverlay(
                 ) {
                     StatChip(label = "Здоров'я", value = "${hud.health}%", color = RadarMint, modifier = Modifier.weight(1f))
                     StatChip(label = "Броня", value = "${hud.armor}%", color = SkyBlue, modifier = Modifier.weight(1f))
+                    StatChip(label = "Батарея", value = "${hud.phoneBattery}%", color = if (hud.phoneBattery <= 20) SunsetGold else RadarMint, modifier = Modifier.weight(1f))
                     StatChip(label = "Патрони", value = "${hud.ammo}", color = SunsetGold, modifier = Modifier.weight(1f))
                     StatChip(label = "Очки", value = "${hud.score}", color = Color(0xFFFF8F3C), modifier = Modifier.weight(1f))
                 }
@@ -173,6 +175,22 @@ fun InventoryOverlay(
                             enabled = canUseConsumables && hud.snackCount > 0,
                             onUse = { onUseItem("snack") },
                             tag = "use_snack_button",
+                        )
+                    }
+                    item {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("ЕЛЕКТРОНІКА ТА ЗАРЯДКА", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    item {
+                        ConsumableRow(
+                            icon = Icons.Filled.BatteryChargingFull,
+                            title = "Павербанк 10000 мАг",
+                            subtitle = "+55% заряду телефону • зараз ${hud.phoneBattery}%",
+                            count = hud.powerBankCount,
+                            accent = SkyBlue,
+                            enabled = canUseConsumables && hud.powerBankCount > 0 && hud.phoneBattery < 100,
+                            onUse = { onUseItem("powerbank") },
+                            tag = "use_powerbank_button",
                         )
                     }
 

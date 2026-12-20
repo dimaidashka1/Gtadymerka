@@ -70,6 +70,7 @@ enum class BuildingKind {
     SAVE_POINT,
     MILITARY_HANGAR,
     MILITARY_TOWER,
+    TECH_SHOP,
 }
 
 enum class WeaponType(
@@ -93,6 +94,7 @@ enum class ShopKind(val titleUk: String, val subtitleUk: String) {
     KOPIEYKA("КОПІЄЧКА", "Свіжа їжа, напої та перекус"),
     AVRORA("АВРОРА", "Броня, аптечки та корисні дрібниці"),
     SHAWARMA("ШАУРМА У АСЛБЕКА", "Гаряча шаурма • Зимовий чай • Аслбек"),
+    TECH("ТЕХНОМАРКЕТ • ЗАРЯДКИ", "Павербанки, швидкі зарядки 65W, оптика та гарнітура"),
 }
 
 enum class EmergencyService(val titleUk: String, val numberUk: String) {
@@ -215,6 +217,7 @@ data class NpcPedestrian(
     var punchCooldown: Float = 0f,
     var isAngryOwner: Boolean = false,
     val isFemale: Boolean = (id % 2 == 0),
+    val zebraOnly: Boolean = false,
 )
 
 data class DroppedLoot(
@@ -388,6 +391,7 @@ data class HeroState(
     var aiDriveTimer: Float = 0f,
     var aiWaypointIdx: Int = id,
     var activityLabel: String = "Гуляє містом",
+    var atHome: Boolean = false,
 )
 
 data class VehicleState(
@@ -450,6 +454,21 @@ data class RoadRect(
     val halfD: Float,
     val horizontal: Boolean,
     val isSidewalk: Boolean = false,
+)
+
+data class ZebraCrossing(
+    val x: Float,
+    val z: Float,
+    val halfW: Float,
+    val halfD: Float,
+    val acrossZRoad: Boolean,
+)
+
+data class TechPhoto(
+    val id: Long,
+    val timestampLabel: String,
+    val locationLabel: String,
+    val filePath: String,
 )
 
 data class TreeProp(val x: Float, val z: Float, val scale: Float, val isPine: Boolean)
@@ -662,6 +681,15 @@ data class GameHudState(
     val shawarmaCount: Int = 1,
     val winterTeaCount: Int = 1,
     val snackCount: Int = 1,
+    val powerBankCount: Int = 1,
+    val phoneBattery: Int = 100,
+    val isPhoneCharging: Boolean = false,
+    val phoneDead: Boolean = false,
+    val fastChargerOwned: Boolean = false,
+    val batterySaverOwned: Boolean = false,
+    val hdCameraLensOwned: Boolean = false,
+    val wirelessEarbudsOwned: Boolean = false,
+    val allHeroesHome: Boolean = false,
     val endState: EndState = EndState.NONE,
     val endTimerSec: Int = 0,
     val wantedStars: Int = 0,

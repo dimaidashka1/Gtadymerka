@@ -71,6 +71,7 @@ class GameSimulation(
                     BuildingKind.WEAPON_SHOP -> Color.rgb(255, 112, 62)
                     BuildingKind.KOPIEYKA -> Color.rgb(218, 42, 46)
                     BuildingKind.AVRORA -> Color.rgb(255, 220, 42)
+                    BuildingKind.TECH_SHOP -> Color.rgb(24, 148, 255)
                     BuildingKind.SCHOOL -> Color.rgb(236, 178, 72)
                     else -> Color.rgb(72, 206, 132)
                 }
@@ -135,6 +136,15 @@ class GameSimulation(
     var shawarmaCount: Int = 1
     var winterTeaCount: Int = 1
     var snackCount: Int = 1
+    var powerBankCount: Int = 1
+    @Volatile var phoneBattery: Float = 100f
+    var fastChargerOwned: Boolean = false
+    var batterySaverOwned: Boolean = false
+    var hdCameraLensOwned: Boolean = false
+    var wirelessEarbudsOwned: Boolean = false
+    private var chargeSfxCooldown: Float = 0f
+    private var lowBatteryWarned: Boolean = false
+    private var deadBatteryWarned: Boolean = false
 
     data class MultiplayerPlayerModel(
         val id: Int,
@@ -585,6 +595,12 @@ class GameSimulation(
                 unlockedVehicles = unlockedVehicles.toSet(),
                 ownedWeapons = ownedWeapons.toSet(),
                 weaponSkill = weaponSkill,
+                phoneBattery = phoneBattery,
+                powerBankCount = powerBankCount,
+                fastChargerOwned = fastChargerOwned,
+                batterySaverOwned = batterySaverOwned,
+                hdCameraLensOwned = hdCameraLensOwned,
+                wirelessEarbudsOwned = wirelessEarbudsOwned,
             ),
         )
         if (ok) {
@@ -619,6 +635,14 @@ class GameSimulation(
         ownedWeapons.add(WeaponType.FIST)
         if (activeWeapon !in ownedWeapons) activeWeapon = WeaponType.FIST
         weaponSkill = saved.weaponSkill
+        phoneBattery = saved.phoneBattery.coerceIn(0f, 100f)
+        powerBankCount = saved.powerBankCount.coerceIn(0, 99)
+        fastChargerOwned = saved.fastChargerOwned
+        batterySaverOwned = saved.batterySaverOwned
+        hdCameraLensOwned = saved.hdCameraLensOwned
+        wirelessEarbudsOwned = saved.wirelessEarbudsOwned
+        lowBatteryWarned = phoneBattery <= 15f
+        deadBatteryWarned = phoneBattery <= 0.1f
 
         currentInterior = null
         inApartmentLobby = false
@@ -819,14 +843,23 @@ class GameSimulation(
     }
 
     private fun syncRadioState() {
+        val playingNow = phase == GamePhase.PLAYING && endState == EndState.NONE
+        val curfewNow = isCurfewWindow()
+        val inVeh = activeVehicle() != null
         radio.syncState(
             enabled = sound.enabled,
-            inVehicle = (activeVehicle() != null || radio.playEverywhere) && phase == GamePhase.PLAYING && endState == EndState.NONE,
-            paused = phase != GamePhase.PLAYING || endState != EndState.NONE,
+            inVehicle = inVeh && playingNow,
+            paused = !playingNow,
+            curfewBlocked = curfewNow,
+            batteryBlocked = phoneBattery <= 0.1f,
         )
     }
 
     fun nextRadioStation() = synchronized(lock) {
+        if (isCurfewWindow()) {
+            showBanner("01:00–05:00 • Комендантська година: радіо мовчить", 0xFFFFB800L, 2.0f)
+            return@synchronized
+        }
         val next = radio.nextStation()
         sound.playRadioClick()
         syncRadioState()
@@ -838,6 +871,14 @@ class GameSimulation(
     }
 
     fun selectRadioStation(station: RadioStation) = synchronized(lock) {
+        if (isCurfewWindow() && station != RadioStation.OFF) {
+            showBanner("01:00–05:00 • Комендантська година: радіо не працює", 0xFFFFB800L, 2.2f)
+            return@synchronized
+        }
+        if (phoneBattery <= 0.1f && activeVehicle() == null && station != RadioStation.OFF) {
+            showBanner("Телефон розряджений (0%)! Заряди вдома або павербанком", 0xFFFF4757L, 2.4f)
+            return@synchronized
+        }
         radio.selectStation(station)
         sound.playRadioClick()
         syncRadioState()
@@ -849,6 +890,14 @@ class GameSimulation(
     }
 
     fun toggleRadioEverywhere() = synchronized(lock) {
+        if (isCurfewWindow()) {
+            showBanner("01:00–05:00 • Комендантська година: радіо не працює", 0xFFFFB800L, 2.0f)
+            return@synchronized
+        }
+        if (phoneBattery <= 0.1f) {
+            showBanner("Телефон розряджений! Заряди вдома або павербанком", 0xFFFF4757L, 2.2f)
+            return@synchronized
+        }
         val enabled = radio.togglePlayEverywhere()
         sound.playRadioClick()
         syncRadioState()
@@ -1522,6 +1571,90 @@ class GameSimulation(
         showBanner("Аслбек: $title! +$healAdd HP${if (armorAdd > 0) " +$armorAdd броні" else ""} (+1 в інвентар)", 0xFFFF9F2EL, 2.4f)
     }
 
+    fun buyTechItem(itemId: String, price: Int) = synchronized(lock) {
+        when (itemId) {
+            "fast_charger" -> if (fastChargerOwned) {
+                showBanner("Швидка зарядка 65W вже встановлена вдома!", 0xFF22E58BL, 1.8f)
+                return@synchronized
+            }
+            "battery_saver" -> if (batterySaverOwned) {
+                showBanner("Еко-оптимізація батареї вже активна!", 0xFF22E58BL, 1.8f)
+                return@synchronized
+            }
+            "hd_lens" -> if (hdCameraLensOwned) {
+                showBanner("HD-об'єктив камери вже встановлено!", 0xFF22E58BL, 1.8f)
+                return@synchronized
+            }
+            "earbuds" -> if (wirelessEarbudsOwned) {
+                showBanner("Бездротові навушники вже є!", 0xFF22E58BL, 1.8f)
+                return@synchronized
+            }
+            "instant_charge" -> if (phoneBattery >= 99.5f) {
+                showBanner("Батарея вже 100%!", 0xFF22E58BL, 1.6f)
+                return@synchronized
+            }
+        }
+        if (cash < price) {
+            showBanner("Потрібно $price ₴!", 0xFFFF4757L, 1.8f)
+            return@synchronized
+        }
+        cash -= price
+        score += 20
+        sound.playCashRegister()
+        when (itemId) {
+            "powerbank_1" -> {
+                powerBankCount = (powerBankCount + 1).coerceAtMost(99)
+                showBanner("ТехноМаркет: Павербанк 10000 мАг (+1 в інвентар)!", 0xFF29A8FFL, 2.2f)
+            }
+            "powerbank_pro" -> {
+                powerBankCount = (powerBankCount + 2).coerceAtMost(99)
+                phoneBattery = (phoneBattery + 30f).coerceAtMost(100f)
+                lowBatteryWarned = phoneBattery <= 15f
+                deadBatteryWarned = false
+                sound.playChargeDing()
+                showBanner("ТехноМаркет: Павербанк PRO (+2 шт. + 30% заряду)!", 0xFF22E58BL, 2.4f)
+            }
+            "fast_charger" -> {
+                fastChargerOwned = true
+                sound.playUpgrade()
+                showBanner("Швидка зарядка 65W тепер працює вдома!", 0xFF22E58BL, 2.4f)
+            }
+            "battery_saver" -> {
+                batterySaverOwned = true
+                sound.playUpgrade()
+                showBanner("Батарея телефону розряджається у 2 рази повільніше!", 0xFF22E58BL, 2.4f)
+            }
+            "hd_lens" -> {
+                hdCameraLensOwned = true
+                sound.playUpgrade()
+                showBanner("HD Об'єктив встановлено: доступний 2x зум у камері!", 0xFF29A8FFL, 2.4f)
+            }
+            "earbuds" -> {
+                wirelessEarbudsOwned = true
+                sound.playUpgrade()
+                showBanner("Навушники: економія батареї під час прослуховування радіо!", 0xFF29A8FFL, 2.4f)
+            }
+            "instant_charge" -> {
+                phoneBattery = 100f
+                lowBatteryWarned = false
+                deadBatteryWarned = false
+                sound.playChargeDing()
+                showBanner("Телефон заряджено до 100% на вітрині!", 0xFF22E58BL, 2.0f)
+            }
+        }
+    }
+
+    fun usePowerBank() = synchronized(lock) {
+        useInventoryItem("powerbank")
+    }
+
+    fun recordPhotoTaken() = synchronized(lock) {
+        sound.playCameraShutter()
+        val drain = if (batterySaverOwned) 0.7f else 1.3f
+        phoneBattery = (phoneBattery - drain).coerceAtLeast(0f)
+        score += 15
+    }
+
     fun useInventoryItem(kind: String) = synchronized(lock) {
         when (kind) {
             "shawarma" -> if (shawarmaCount > 0) {
@@ -1542,6 +1675,17 @@ class GameSimulation(
                 health = (health + 25f).coerceAtMost(100f)
                 sound.playPickup()
                 showBanner("Перекусив! +25 HP", 0xFF22E58BL, 2.0f)
+            }
+            "powerbank" -> if (powerBankCount > 0 && phoneBattery < 99.5f) {
+                powerBankCount--
+                phoneBattery = (phoneBattery + 55f).coerceAtMost(100f)
+                lowBatteryWarned = phoneBattery <= 15f
+                deadBatteryWarned = false
+                sound.playChargeDing()
+                syncRadioState()
+                showBanner("Павербанк зарядив телефон (${phoneBattery.toInt()}%)!", 0xFF29A8FFL, 2.2f)
+            } else if (powerBankCount <= 0) {
+                showBanner("Немає павербанків! Купи в ТехноМаркеті", 0xFFFF4757L, 2.2f)
             }
         }
     }
@@ -1584,6 +1728,7 @@ class GameSimulation(
                 interiorRoomHalfW = 8.8f
                 interiorRoomHalfD = 8.2f
                 health = 100f
+                sound.playChargeDing()
                 if (curfewWantedActive && wantedStars > 0) {
                     wantedStars = 0
                     peakWantedReached = 0
@@ -1595,11 +1740,11 @@ class GameSimulation(
                     for (v in vehicles) v.officersDeployed = false
                 }
                 val bannerMsg = if (isCurfewWindow()) {
-                    "Дім героїв: Безпечно під час комендантської!"
+                    "Дім героїв: Безпечно! Телефон на зарядці (${phoneBattery.toInt()}%)"
                 } else {
-                    "Дім героїв: Здоров'я 100%! Затишно і безпечно"
+                    "Дім героїв: Здоров'я 100% • Телефон заряджається!"
                 }
-                showBanner(bannerMsg, 0xFF22E58BL, 2.6f)
+                showBanner(bannerMsg, 0xFF22E58BL, 2.8f)
             }
             BuildingKind.BANK -> {
                 interiorRoomHalfW = 11.5f
@@ -1652,6 +1797,8 @@ class GameSimulation(
             sound.playSizzle()
             voice.speak("Салам, брат! Заходь погрітися! Найкраща шаурма у всій Великій Димерці!", VoiceRole.ASLBEK)
             showBanner("Шаурмічна у Аслбека • Натисни МАГАЗИН щоб замовити!", 0xFFFF9F2EL, 3.0f)
+        } else if (near.kind == BuildingKind.TECH_SHOP) {
+            showBanner("ТехноМаркет • Павербанки, зарядки 65W та оптика! Натисни МАГАЗИН!", 0xFF29A8FFL, 3.0f)
         } else if (DymerkaWorldData.shopKindForBuilding(near.kind) != null) {
             showBanner("${near.label} • Натисни МАГАЗИН щоб зробити покупки!", 0xFF22E58BL, 2.4f)
         } else if (near.kind != BuildingKind.HOME) {
@@ -1903,6 +2050,7 @@ class GameSimulation(
             BuildingKind.FORA -> Color.rgb(34, 152, 82)
             BuildingKind.CHURCH -> Color.rgb(52, 42, 72)
             BuildingKind.PHARMACY -> Color.rgb(246, 248, 252)
+            BuildingKind.TECH_SHOP -> Color.rgb(24, 128, 232)
             else -> Color.rgb(62, 108, 178)
         }
         interiorNpcs.add(
@@ -1984,6 +2132,7 @@ class GameSimulation(
             if (bannerTimer <= 0f) bannerText = null
         }
         updateCurfew(dt)
+        updatePhoneBattery(dt)
         updateAirAlerts(dt)
         updateAirThreats(dt)
         if (subtitleTimer > 0f) {
@@ -2299,17 +2448,21 @@ class GameSimulation(
             return
         }
 
-        val target = npcs
-            .filter { it.knockdownTimer <= 0f }
-            .map { it to hypot(it.x - h.x, it.z - h.z) }
-            .filter { (npc, dist) ->
-                if (dist > 3.9f) return@filter false
-                if (dist < 1.9f) return@filter true
-                val dot = ((npc.x - h.x) / dist) * fx + ((npc.z - h.z) / dist) * fz
-                dot > 0.25f
+        var target: NpcPedestrian? = null
+        var bestNpcDist = Float.MAX_VALUE
+        for (npc in npcs) {
+            if (npc.knockdownTimer > 0f) continue
+            val dx = npc.x - h.x
+            val dz = npc.z - h.z
+            if (abs(dx) > 3.9f || abs(dz) > 3.9f) continue
+            val dist = hypot(dx, dz)
+            if (dist > 3.9f) continue
+            val valid = if (dist < 1.9f) true else ((dx / dist) * fx + (dz / dist) * fz) > 0.25f
+            if (valid && dist < bestNpcDist) {
+                bestNpcDist = dist
+                target = npc
             }
-            .minByOrNull { it.second }
-            ?.first
+        }
 
         if (target != null) {
             val dx = target.x - h.x
@@ -2363,17 +2516,21 @@ class GameSimulation(
         }
 
         // Also allow punching Police Officers!
-        val offTarget = officers
-            .filter { it.knockdownTimer <= 0f }
-            .map { it to hypot(it.x - h.x, it.z - h.z) }
-            .filter { (off, dist) ->
-                if (dist > 3.9f) return@filter false
-                if (dist < 1.9f) return@filter true
-                val dot = ((off.x - h.x) / dist) * fx + ((off.z - h.z) / dist) * fz
-                dot > 0.2f
+        var offTarget: PoliceOfficer? = null
+        var bestOffDist = Float.MAX_VALUE
+        for (off in officers) {
+            if (off.knockdownTimer > 0f) continue
+            val dx = off.x - h.x
+            val dz = off.z - h.z
+            if (abs(dx) > 3.9f || abs(dz) > 3.9f) continue
+            val dist = hypot(dx, dz)
+            if (dist > 3.9f) continue
+            val valid = if (dist < 1.9f) true else ((dx / dist) * fx + (dz / dist) * fz) > 0.2f
+            if (valid && dist < bestOffDist) {
+                bestOffDist = dist
+                offTarget = off
             }
-            .minByOrNull { it.second }
-            ?.first
+        }
 
         if (offTarget != null) {
             val dx = offTarget.x - h.x
@@ -3010,6 +3167,47 @@ class GameSimulation(
         return totalMin in 60 until 300
     }
 
+    private fun updatePhoneBattery(dt: Float) {
+        if (chargeSfxCooldown > 0f) chargeSfxCooldown = (chargeSfxCooldown - dt).coerceAtLeast(0f)
+        val atHome = currentInterior?.kind == BuildingKind.HOME
+        if (atHome) {
+            if (phoneBattery < 100f) {
+                val rate = if (fastChargerOwned) 38f else 20f
+                val prev = phoneBattery
+                phoneBattery = (phoneBattery + rate * dt).coerceAtMost(100f)
+                lowBatteryWarned = false
+                deadBatteryWarned = false
+                if (prev < 100f && phoneBattery >= 100f) {
+                    sound.playChargeDing()
+                    showBanner("Телефон повністю заряджено (100%)!", 0xFF22E58BL, 2.0f)
+                }
+            }
+            return
+        }
+
+        // Drain while out in town (radio in headphones / open phone drains slightly faster)
+        var drainPerSec = 0.22f
+        if (showPhone) drainPerSec += 0.45f
+        val radioOnHeadphones = radio.enabled && radio.playEverywhere && activeVehicle() == null &&
+            radio.station != RadioStation.OFF && !isCurfewWindow()
+        if (radioOnHeadphones) {
+            drainPerSec += if (wirelessEarbudsOwned) 0.16f else 0.34f
+        }
+        if (batterySaverOwned) drainPerSec *= 0.52f
+
+        phoneBattery = (phoneBattery - drainPerSec * dt).coerceAtLeast(0f)
+        if (phoneBattery <= 15f && phoneBattery > 0.1f && !lowBatteryWarned) {
+            lowBatteryWarned = true
+            sound.playPhoneBeep(540f)
+            showBanner("Низький заряд телефону (${phoneBattery.toInt()}%)! Заряди вдома або павербанком!", 0xFFFFB800L, 3.0f)
+        } else if (phoneBattery <= 0.1f && !deadBatteryWarned) {
+            deadBatteryWarned = true
+            sound.playPhoneBeep(320f)
+            syncRadioState()
+            showBanner("Телефон сів (0%)! Купи павербанк у ТехноМаркеті або заряди вдома!", 0xFFFF4757L, 3.4f)
+        }
+    }
+
     private fun updateCurfew(dt: Float) {
         val curfewNow = isCurfewWindow()
         if (curfewNow) {
@@ -3018,10 +3216,10 @@ class GameSimulation(
                 curfewGraceTimer = 18f
                 curfewWantedCooldown = 0f
                 sound.playCurfewAlarm()
-                showBanner("КОМЕНДАНТСЬКА ГОДИНА (01:00–05:00)! Йди додому!", 0xFFFFB800L, 4.5f)
+                showBanner("КОМЕНДАНТСЬКА ГОДИНА (01:00–05:00)! Всі герої йдуть додому, вулиці порожні!", 0xFFFFB800L, 4.8f)
                 if (sound.enabled) {
                     voice.speak(
-                        "Увага! Комендантська година з першої до п'ятої. Терміново повертайтеся додому!",
+                        "Увага! Комендантська година з першої до п'ятої. Усім повертатися додому, радіо тимчасово мовчить!",
                         VoiceRole.DISPATCH,
                     )
                 }
@@ -3060,11 +3258,14 @@ class GameSimulation(
         } else if (wasCurfewActive) {
             wasCurfewActive = false
             curfewGraceTimer = 0f
+            for (h in heroes) {
+                h.atHome = false
+            }
             if (curfewWantedActive) {
                 curfewWantedActive = false
                 if (wantedStars in 1..2) clearWantedStars()
             }
-            showBanner("05:00 • Кінець комендантської години!", 0xFF22E58BL, 3.2f)
+            showBanner("05:00 • Кінець комендантської години! Місто прокидається!", 0xFF22E58BL, 3.2f)
         }
     }
 
@@ -3289,8 +3490,107 @@ class GameSimulation(
     private fun updateAutonomousHeroes(dt: Float) {
         val waypoints = DymerkaWorldData.trafficLoopWaypoints
         val remoteIds = remoteControlledHeroIds
+        val curfewNow = isCurfewWindow()
         for (h in heroes) {
             if (h.id == activeHeroId || h.id in remoteIds) continue
+
+            // During curfew (01:00–05:00) all non-active heroes rush home and stay indoors!
+            if (curfewNow) {
+                val homeDoorX = DymerkaWorldData.HOME_SPAWN_X
+                val homeDoorZ = DymerkaWorldData.HOME_SPAWN_Z
+                if (h.atHome) {
+                    h.x = homeDoorX
+                    h.z = homeDoorZ
+                    h.speed = 0f
+                    h.activityLabel = "Вдома (комендантська)"
+                    continue
+                }
+                val vid = h.inVehicleId
+                if (vid != null) {
+                    val veh = vehicles.find { it.id == vid }
+                    if (veh == null || veh.id == activeHero.inVehicleId) {
+                        h.inVehicleId = null
+                    } else {
+                        val dx = homeDoorX - veh.x
+                        val dz = homeDoorZ - veh.z
+                        val distHome = hypot(dx, dz)
+                        if (distHome < 12.5f) {
+                            veh.speed = 0f
+                            veh.steerAngle = 0f
+                            h.inVehicleId = null
+                            h.x = veh.x
+                            h.z = veh.z
+                            h.y = 0f
+                        } else {
+                            val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                            veh.yaw = lerpAngle(veh.yaw, targetYaw, (dt * 4.5f).coerceAtMost(1f))
+                            val rad = Math.toRadians(veh.yaw.toDouble()).toFloat()
+                            val spd = 15.5f
+                            val nx = veh.x + sin(rad) * spd * dt
+                            val nz = veh.z + cos(rad) * spd * dt
+                            val colR = veh.type.halfWidth + 0.45f
+                            if (!collidesOutdoorWorld(nx, nz, colR)) {
+                                veh.x = nx
+                                veh.z = nz
+                            } else {
+                                val altRad = Math.toRadians((veh.yaw + 45f).toDouble()).toFloat()
+                                if (!collidesOutdoorWorld(veh.x + sin(altRad) * spd * dt, veh.z + cos(altRad) * spd * dt, colR)) {
+                                    veh.yaw += 45f
+                                    veh.x += sin(altRad) * spd * dt
+                                    veh.z += cos(altRad) * spd * dt
+                                } else {
+                                    veh.inVehicleIdResetFallback(h)
+                                }
+                            }
+                            veh.wheelSpin += spd * dt * 135f
+                            veh.speed = spd
+                            h.x = veh.x; h.y = veh.y; h.z = veh.z; h.yaw = veh.yaw; h.speed = spd
+                            h.activityLabel = "Їде додому (комендантська)"
+                            continue
+                        }
+                    }
+                }
+                val dx = homeDoorX - h.x
+                val dz = homeDoorZ - h.z
+                val dist = hypot(dx, dz)
+                if (dist <= 4.5f) {
+                    h.atHome = true
+                    h.x = homeDoorX
+                    h.z = homeDoorZ
+                    h.speed = 0f
+                    h.activityLabel = "Вдома (комендантська)"
+                } else {
+                    h.activityLabel = "Поспішає додому!"
+                    val spd = 6.2f
+                    val baseAngle = atan2(dx.toDouble(), dz.toDouble())
+                    val probeOffsets = floatArrayOf(0f, 0.58f, -0.58f, 1.12f, -1.12f)
+                    var moved = false
+                    for (off in probeOffsets) {
+                        val ang = baseAngle + off
+                        val nx = h.x + sin(ang).toFloat() * spd * dt
+                        val nz = h.z + cos(ang).toFloat() * spd * dt
+                        if (!collidesOutdoorWorld(nx, nz, 0.54f)) {
+                            h.x = nx
+                            h.z = nz
+                            h.yaw = lerpAngle(h.yaw, Math.toDegrees(ang).toFloat(), dt * 9f)
+                            h.speed = spd
+                            h.walkPhase += dt * 11f
+                            moved = true
+                            break
+                        }
+                    }
+                    if (!moved && dist > 90f) {
+                        h.atHome = true
+                        h.x = homeDoorX
+                        h.z = homeDoorZ
+                        h.speed = 0f
+                    }
+                }
+                continue
+            } else if (h.atHome) {
+                h.atHome = false
+                pickHeroHangout(h)
+            }
 
             val vid = h.inVehicleId
             if (vid != null) {
@@ -3544,6 +3844,14 @@ class GameSimulation(
                 }
             }
         }
+    }
+
+    private fun VehicleState.inVehicleIdResetFallback(h: HeroState) {
+        speed = 0f
+        h.inVehicleId = null
+        h.x = x
+        h.z = z
+        h.y = 0f
     }
 
     private fun updateDrivenVehicle(v: VehicleState, dt: Float) {
@@ -3950,7 +4258,7 @@ class GameSimulation(
                 continue
             }
 
-            if (currentInterior != null) continue
+            if (currentInterior != null || isCurfewWindow()) continue
 
             if (cat.visibleTimer <= 0f) {
                 cat.visibleTimer += dt
@@ -4247,9 +4555,21 @@ class GameSimulation(
             if (!star.active) {
                 star.respawnTimer -= dt
                 if (star.respawnTimer <= 0f && spots.isNotEmpty()) {
-                    val usedIndices = bribeStars.filter { it.active }.map { it.spotIndex }.toSet()
-                    val available = spots.indices.filter { it !in usedIndices }
-                    val nextIdx = if (available.isNotEmpty()) available[(Math.random() * available.size).toInt()] else (star.spotIndex + 1) % spots.size
+                    var nextIdx = (star.spotIndex + 1 + (Math.random() * 5).toInt()) % spots.size
+                    for (attempt in 0 until 8) {
+                        val candidate = (Math.random() * spots.size).toInt().coerceIn(0, spots.lastIndex)
+                        var inUse = false
+                        for (other in bribeStars) {
+                            if (other.active && other.spotIndex == candidate) {
+                                inUse = true
+                                break
+                            }
+                        }
+                        if (!inUse) {
+                            nextIdx = candidate
+                            break
+                        }
+                    }
                     val pt = spots[nextIdx]
                     star.spotIndex = nextIdx
                     star.x = pt.first
@@ -4283,6 +4603,7 @@ class GameSimulation(
     }
 
     private fun updateNpcs(dt: Float) {
+        if (isCurfewWindow()) return
         val pos = playerPosition()
         val driving = activeVehicle()
         val speedAbs = abs(driving?.speed ?: 0f)
@@ -4335,21 +4656,42 @@ class GameSimulation(
                 val len = distP.coerceAtLeast(0.1f)
                 val sx = (dxP / len) * 6.2f
                 val sz = (dzP / len) * 6.2f
-                if (!collidesWorld(npc.x + sx * dt, npc.z, 0.4f)) npc.x += sx * dt
-                if (!collidesWorld(npc.x, npc.z + sz * dt, 0.4f)) npc.z += sz * dt
+                val nx = npc.x + sx * dt
+                val nz = npc.z + sz * dt
+                val canStepX = !collidesWorld(nx, npc.z, 0.4f) &&
+                    (!DymerkaWorldData.isOnCarRoad(nx, npc.z, 0.2f) || DymerkaWorldData.isOnZebraCrossing(nx, npc.z))
+                val canStepZ = !collidesWorld(npc.x, nz, 0.4f) &&
+                    (!DymerkaWorldData.isOnCarRoad(npc.x, nz, 0.2f) || DymerkaWorldData.isOnZebraCrossing(npc.x, nz))
+                if (canStepX) npc.x = nx
+                if (canStepZ) npc.z = nz
                 npc.yaw = Math.toDegrees(atan2(sx.toDouble(), sz.toDouble())).toFloat()
                 npc.walkPhase += dt * 15f
                 npc.hopY = abs(sin(npc.walkPhase)) * 0.2f
             } else {
+                // Pedestrians NEVER wander onto car asphalt unless crossing at a Zebra Crosswalk!
                 val move = npc.speed * npc.dir * dt
                 if (npc.axisX) {
-                    npc.x += move
+                    val nx = npc.x + move
+                    val roadBlocked = !npc.zebraOnly &&
+                        DymerkaWorldData.isOnCarRoad(nx, npc.z, 0.35f) &&
+                        !DymerkaWorldData.isOnZebraCrossing(nx, npc.z)
+                    if (abs(nx - npc.homeX) <= npc.patrolDist && !roadBlocked && !collidesOutdoorWorld(nx, npc.z, 0.35f)) {
+                        npc.x = nx
+                    } else {
+                        npc.dir *= -1f
+                    }
                     npc.yaw = if (npc.dir > 0f) 90f else -90f
-                    if (abs(npc.x - npc.homeX) > npc.patrolDist) npc.dir *= -1f
                 } else {
-                    npc.z += move
+                    val nz = npc.z + move
+                    val roadBlocked = !npc.zebraOnly &&
+                        DymerkaWorldData.isOnCarRoad(npc.x, nz, 0.35f) &&
+                        !DymerkaWorldData.isOnZebraCrossing(npc.x, nz)
+                    if (abs(nz - npc.homeZ) <= npc.patrolDist && !roadBlocked && !collidesOutdoorWorld(npc.x, nz, 0.35f)) {
+                        npc.z = nz
+                    } else {
+                        npc.dir *= -1f
+                    }
                     npc.yaw = if (npc.dir > 0f) 0f else 180f
-                    if (abs(npc.z - npc.homeZ) > npc.patrolDist) npc.dir *= -1f
                 }
                 npc.walkPhase += dt * 6.5f
                 npc.hopY = 0f
@@ -4379,11 +4721,16 @@ class GameSimulation(
         val routes = DymerkaWorldData.trafficRoutes
         val busStops = DymerkaWorldData.busStops
         val activeCarjackVid = carjackState?.vehicleId
+        val curfewNow = isCurfewWindow()
         for (v in vehicles) {
             if (v.id != activeCarjackVid && v.driverDoorAngle > 0f && !(v.type == VehicleType.MINIBUS && v.busStopWaitTimer > 0f)) {
                 v.driverDoorAngle = (v.driverDoorAngle - dt * 115f).coerceAtLeast(0f)
             }
             if (!v.isTrafficAi || v.id == activeHero.inVehicleId) continue
+            if (curfewNow) {
+                v.speed = 0f
+                continue
+            }
 
             // Public buses stop cleanly at bus stops along their route, open doors, then continue
             if (v.type == VehicleType.MINIBUS) {
@@ -5628,17 +5975,18 @@ class GameSimulation(
         val nearExit = currentInterior != null && activeHero.z >= interiorRoomHalfD - 4.2f
         val shopKindHere = currentInterior?.let { DymerkaWorldData.shopKindForBuilding(it.kind) }
 
+        val curfewNow = isCurfewWindow()
         val blips = buildList(staticRadarBlips.size + 48) {
             addAll(staticRadarBlips)
             add(RadarBlip(trainX - 20f, DymerkaWorldData.RAIL_Z, BlipKind.TRAIN, Color.rgb(180, 224, 255)))
             for (cat in cats) {
                 val owner = companionOwnerFor(cat)
                 if (owner != null) {
-                    if (owner.inVehicleId == null && !owner.attachedToTrain) {
+                    if (owner.inVehicleId == null && !owner.attachedToTrain && (!curfewNow || !owner.atHome)) {
                         val catCol = if (cat.ownerHeroId == 0) Color.rgb(255, 146, 42) else Color.rgb(212, 220, 236)
                         add(RadarBlip(cat.x, cat.z, BlipKind.CAT, catCol))
                     }
-                } else if (cat.visibleTimer > 0f && abs(cat.x - pos.first) < 95f && abs(cat.z - pos.second) < 95f) {
+                } else if (!curfewNow && cat.visibleTimer > 0f && abs(cat.x - pos.first) < 95f && abs(cat.z - pos.second) < 95f) {
                     add(RadarBlip(cat.x, cat.z, BlipKind.CAT, Color.rgb(255, 178, 72)))
                 }
             }
@@ -5661,9 +6009,11 @@ class GameSimulation(
                 }
                 add(RadarBlip(buddy.x, buddy.z, BlipKind.BUDDY, col))
             }
-            for (npc in npcs) {
-                if (abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
-                    add(RadarBlip(npc.x, npc.z, BlipKind.NPC, Color.rgb(188, 200, 220)))
+            if (!curfewNow) {
+                for (npc in npcs) {
+                    if (abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
+                        add(RadarBlip(npc.x, npc.z, BlipKind.NPC, Color.rgb(188, 200, 220)))
+                    }
                 }
             }
             for (off in officers) {
@@ -5676,7 +6026,7 @@ class GameSimulation(
                 val isEnforcer = veh.type == VehicleType.POLICE || veh.type == VehicleType.SWAT || veh.type == VehicleType.APC
                 if (isEnforcer) {
                     add(RadarBlip(veh.x, veh.z, BlipKind.POLICE, Color.rgb(255, 71, 87)))
-                } else {
+                } else if (!curfewNow || !veh.isTrafficAi) {
                     add(RadarBlip(veh.x, veh.z, BlipKind.VEHICLE, Color.rgb(220, 228, 240)))
                 }
             }
@@ -5698,12 +6048,34 @@ class GameSimulation(
         }
 
         val camFwdYaw = Math.toDegrees(atan2((camLookX - camX).toDouble(), (camLookZ - camZ).toDouble())).toFloat()
-        val npcInPunchRange = currentInterior == null && v == null && !activeHero.attachedToTrain && (
-            npcs.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f } ||
-                officers.any { it.knockdownTimer <= 0f && hypot(it.x - activeHero.x, it.z - activeHero.z) <= 3.8f }
-            )
+        var npcInPunchRange = false
+        if (currentInterior == null && v == null && !activeHero.attachedToTrain) {
+            if (!curfewNow) {
+                for (npc in npcs) {
+                    if (npc.knockdownTimer <= 0f && abs(npc.x - activeHero.x) <= 3.8f && abs(npc.z - activeHero.z) <= 3.8f &&
+                        hypot(npc.x - activeHero.x, npc.z - activeHero.z) <= 3.8f
+                    ) {
+                        npcInPunchRange = true
+                        break
+                    }
+                }
+            }
+            if (!npcInPunchRange) {
+                for (off in officers) {
+                    if (off.knockdownTimer <= 0f && abs(off.x - activeHero.x) <= 3.8f && abs(off.z - activeHero.z) <= 3.8f &&
+                        hypot(off.x - activeHero.x, off.z - activeHero.z) <= 3.8f
+                    ) {
+                        npcInPunchRange = true
+                        break
+                    }
+                }
+            }
+        }
         val distToBank = hypot(pos.first - DymerkaWorldData.BANK_ROB_X, pos.second - DymerkaWorldData.BANK_ROB_Z)
         val distToSave = hypot(pos.first - DymerkaWorldData.SAVE_X, pos.second - DymerkaWorldData.SAVE_Z)
+        val everyHeroHome = heroes.all { h ->
+            if (h.id == activeHeroId) currentInterior?.kind == BuildingKind.HOME else h.atHome
+        }
 
         val mpMembers = multiplayerPlayers.map {
             MultiplayerMemberSnapshot(it.id, it.nickname, it.assignedHeroId, it.isHost, it.uid)
@@ -5736,6 +6108,14 @@ class GameSimulation(
             shawarmaCount = shawarmaCount,
             winterTeaCount = winterTeaCount,
             snackCount = snackCount,
+            powerBankCount = powerBankCount,
+            phoneBattery = phoneBattery.toInt().coerceIn(0, 100),
+            isPhoneCharging = currentInterior?.kind == BuildingKind.HOME && phoneBattery < 100f,
+            phoneDead = phoneBattery <= 0.1f,
+            fastChargerOwned = fastChargerOwned,
+            batterySaverOwned = batterySaverOwned,
+            hdCameraLensOwned = hdCameraLensOwned,
+            wirelessEarbudsOwned = wirelessEarbudsOwned,
             endState = endState,
             endTimerSec = endTimer.toInt().coerceAtLeast(0),
             wantedStars = wantedStars,
@@ -5821,9 +6201,10 @@ class GameSimulation(
             airAlertLevel = airAlertLevel,
             airAlertSecondsLeft = airAlertTimer.toInt().coerceAtLeast(0),
             airAlertSinceLabel = airAlertSinceLabel,
-            isCurfew = isCurfewWindow(),
+            isCurfew = curfewNow,
             curfewSafeAtHome = currentInterior?.kind == BuildingKind.HOME,
             curfewGraceSec = curfewGraceTimer.toInt().coerceAtLeast(0),
+            allHeroesHome = everyHeroHome,
             radarBlips = blips,
         )
     }
@@ -5847,20 +6228,25 @@ class GameSimulation(
     }
 
     fun fillRenderSnapshot(out: RenderFrameSnapshot, camX: Float, camZ: Float) = synchronized(lock) {
+        val curfewNow = isCurfewWindow()
         out.particles.clear()
         for (p in particles) {
             if (abs(p.x - camX) <= 180f && abs(p.z - camZ) <= 180f) out.particles.add(p.copy())
         }
         out.vehicles.clear()
         for (v in vehicles) {
+            // During curfew (01:00–05:00), hide civilian traffic cars so only police cruisers patrol empty streets!
+            if (curfewNow && v.isTrafficAi && v.id != activeHero.inVehicleId) continue
             if (abs(v.x - camX) <= 235f && abs(v.z - camZ) <= 235f) out.vehicles.add(v.copy())
         }
         out.heroes.clear()
         for (h in heroes) out.heroes.add(h.copy())
 
         out.npcs.clear()
-        for (n in npcs) {
-            if (abs(n.x - camX) <= 165f && abs(n.z - camZ) <= 165f) out.npcs.add(n.copy())
+        if (!curfewNow) {
+            for (n in npcs) {
+                if (abs(n.x - camX) <= 165f && abs(n.z - camZ) <= 165f) out.npcs.add(n.copy())
+            }
         }
         out.officers.clear()
         for (o in officers) {
@@ -5871,9 +6257,10 @@ class GameSimulation(
             val owner = companionOwnerFor(cat)
             val show = if (owner != null) {
                 owner.inVehicleId == null && !owner.attachedToTrain &&
-                    (currentInterior == null || owner.id == activeHeroId)
+                    (!owner.atHome || currentInterior?.kind == BuildingKind.HOME) &&
+                    (currentInterior == null || owner.id == activeHeroId || currentInterior?.kind == BuildingKind.HOME)
             } else {
-                currentInterior == null && cat.visibleTimer > 0f
+                !curfewNow && currentInterior == null && cat.visibleTimer > 0f
             }
             if (show && (currentInterior != null || (abs(cat.x - camX) <= 145f && abs(cat.z - camZ) <= 145f))) {
                 out.cats.add(cat.copy())

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fastfood
@@ -92,6 +93,14 @@ private data class AvroraProduct(
     val price: Int,
 )
 
+private data class TechProduct(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val price: Int,
+    val owned: Boolean = false,
+)
+
 @Composable
 fun ShopOverlay(
     hud: GameHudState,
@@ -104,6 +113,7 @@ fun ShopOverlay(
     onBuyKopieykaItem: (String, Int, Int) -> Unit,
     onBuyAvroraItem: (String, Int, Int, Int) -> Unit,
     onBuyShawarmaItem: (String, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    onBuyTechItem: (String, Int) -> Unit = { _, _ -> },
 ) {
     var selectedHeroId by remember(hud.activeHeroId) { mutableIntStateOf(hud.activeHeroId) }
 
@@ -113,6 +123,7 @@ fun ShopOverlay(
         ShopKind.KOPIEYKA -> Color(0xFFFF5252)
         ShopKind.AVRORA -> Color(0xFFFFD524)
         ShopKind.SHAWARMA -> Color(0xFFFF8C24)
+        ShopKind.TECH -> SkyBlue
     }
 
     Box(
@@ -154,6 +165,7 @@ fun ShopOverlay(
                             ShopKind.KOPIEYKA -> Icons.Filled.Fastfood
                             ShopKind.AVRORA -> Icons.Filled.ShoppingBag
                             ShopKind.SHAWARMA -> Icons.Filled.Fastfood
+                            ShopKind.TECH -> Icons.Filled.BatteryChargingFull
                         }
                         Box(
                             modifier = Modifier
@@ -650,6 +662,87 @@ fun ShopOverlay(
                                         ) {
                                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
                                                 Text("${item.price} ₴", color = DeepNight, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ShopKind.TECH -> {
+                        Surface(
+                            color = Color(0xFF102038),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Заряд телефону: ${hud.phoneBattery}%",
+                                    color = if (hud.phoneBattery <= 20) ActionCrimson else RadarMint,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    text = "Павербанків: ${hud.powerBankCount} шт.",
+                                    color = SkyBlue,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                            }
+                        }
+                        val items = listOf(
+                            TechProduct("powerbank_1", "Павербанк 10000 мАг", "Додає +1 павербанк у рюкзак (+55% заряду кожен)", 120),
+                            TechProduct("powerbank_pro", "Павербанк PRO 20000 мАг", "+2 павербанки + миттєво +30% заряду зараз", 220),
+                            TechProduct("fast_charger", "Швидка зарядка 65W додому", "Заряджає телефон у Домі героїв у 3 рази швидше", 350, owned = hud.fastChargerOwned),
+                            TechProduct("battery_saver", "Оптимізатор батареї EcoPro", "Телефон розряджається у 2 рази повільніше", 280, owned = hud.batterySaverOwned),
+                            TechProduct("hd_lens", "HD-об'єктив для камери", "Відкриває 2x зум у додатку Камера", 420, owned = hud.hdCameraLensOwned),
+                            TechProduct("earbuds", "Бездротові навушники Pro", "Економія заряду при прослуховуванні радіо поза авто", 240, owned = hud.wirelessEarbudsOwned),
+                            TechProduct("instant_charge", "Експрес-зарядка на вітрині", "Миттєво заряджає телефон до 100%", 60),
+                        )
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        ) {
+                            items(items) { item ->
+                                Surface(
+                                    color = Color(0xFF142138),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, if (item.owned) RadarMint.copy(alpha = 0.65f) else SkyBlue.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onBuyTechItem(item.id, item.price) }
+                                        .testTag("tech_item_${item.id}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Filled.BatteryChargingFull, contentDescription = null, tint = if (item.owned) RadarMint else SkyBlue)
+                                            Column {
+                                                Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                                Text(item.subtitle, color = SkyBlue.copy(alpha = 0.9f), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        Surface(
+                                            color = if (item.owned) RadarMint else SkyBlue,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                                Text(
+                                                    text = if (item.owned) "ВЖЕ Є" else "${item.price} ₴",
+                                                    color = DeepNight,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                )
                                             }
                                         }
                                     }

@@ -911,6 +911,7 @@ class DymerkaExtraRenderer(
                 floorCol = Color.rgb(92, 98, 90); wallCol = Color.rgb(116, 126, 108)
             }
             BuildingKind.HOSPITAL, BuildingKind.PHARMACY -> { floorCol = Color.rgb(234, 244, 242); wallCol = Color.rgb(246, 250, 250) }
+            BuildingKind.TECH_SHOP -> { floorCol = Color.rgb(218, 228, 244); wallCol = Color.rgb(236, 244, 254) }
             else -> { floorCol = Color.rgb(198, 202, 210); wallCol = Color.rgb(232, 236, 242) }
         }
 
@@ -1013,6 +1014,17 @@ class DymerkaExtraRenderer(
                 r.drawMesh(MeshPrimitives.cube, 4.6f, 0.72f, -hd + 1.9f, 2.2f, 0.25f, 2.9f, Color.rgb(42, 152, 208))
                 r.drawMesh(MeshPrimitives.cube, 4.6f, 0.92f, -hd + 0.85f, 1.6f, 0.20f, 0.65f, Color.WHITE)
                 r.drawMesh(MeshPrimitives.cube, 0f, 2.3f, -hd + 0.10f, 3.2f, 1.6f, 0.12f, Color.rgb(128, 198, 248), unlit = true)
+                if (b.kind == BuildingKind.HOME) {
+                    // Phone charging dock desk with live charging indicator LED
+                    r.drawMesh(MeshPrimitives.cube, 2.2f, 0.45f, -hd + 1.25f, 1.2f, 0.90f, 0.95f, Color.rgb(78, 86, 102))
+                    r.drawMesh(MeshPrimitives.cube, 2.2f, 0.95f, -hd + 1.25f, 0.62f, 0.08f, 0.46f, Color.rgb(24, 30, 42))
+                    val ledCol = when {
+                        sim.phoneBattery >= 99.5f -> Color.rgb(34, 229, 139)
+                        sim.fastChargerOwned -> Color.rgb(52, 214, 255)
+                        else -> Color.rgb(255, 198, 42)
+                    }
+                    r.drawMesh(MeshPrimitives.cube, 2.2f, 1.03f, -hd + 1.25f, 0.36f, 0.06f, 0.22f, ledCol, unlit = true)
+                }
             }
             BuildingKind.BANK -> {
                 r.drawMesh(MeshPrimitives.flatQuad, 0f, 0.02f, 0f, 6.2f, 1f, 7.6f, Color.rgb(162, 174, 192))
@@ -1090,6 +1102,23 @@ class DymerkaExtraRenderer(
                     // Warm hanging pendant lamp
                     r.drawMesh(MeshPrimitives.cylinder, cx, 3.8f, 1.4f, 0.06f, 1.8f, 0.06f, Color.rgb(34, 36, 40))
                     r.drawMesh(MeshPrimitives.cone, cx, 2.9f, 1.4f, 0.88f, 0.38f, 0.88f, Color.rgb(255, 204, 102), unlit = true)
+                }
+            }
+            BuildingKind.TECH_SHOP -> {
+                r.drawMesh(MeshPrimitives.cube, 0f, 2.15f, -hd + 0.08f, hw * 1.85f, 3.9f, 0.12f, Color.rgb(16, 36, 74))
+                r.drawMesh(MeshPrimitives.frontFaceQuad, 0f, 3.2f, -hd + 0.16f, 6.4f, 1.5f, 1f, Color.WHITE, textureId = textures.signTech, unlit = true)
+                // Sleek glass & neon-blue Tech Store counter
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.56f, -3.2f, 7.6f, 1.12f, 1.2f, Color.rgb(22, 32, 52))
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.14f, -2.56f, 7.5f, 0.12f, 0.08f, Color.rgb(42, 196, 255), unlit = true)
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.15f, -3.2f, 7.8f, 0.10f, 1.3f, Color.rgb(184, 224, 255))
+                // Left & right gadget showcase tables (smartphones, power banks, fast chargers)
+                for (side in -1..1 step 2) {
+                    val sx = side * 4.8f
+                    r.drawMesh(MeshPrimitives.cube, sx, 0.55f, 0.2f, 1.8f, 1.1f, 5.4f, Color.rgb(28, 42, 68))
+                    r.drawMesh(MeshPrimitives.cube, sx, 1.14f, 0.2f, 1.9f, 0.08f, 5.5f, Color.rgb(48, 192, 255), unlit = true)
+                    for (slot in -1..1) {
+                        r.drawMesh(MeshPrimitives.cube, sx, 1.34f, 0.2f + slot * 1.5f, 0.42f, 0.34f, 0.68f, if (slot == 0) Color.rgb(34, 229, 139) else Color.rgb(255, 206, 48), unlit = true)
+                    }
                 }
             }
             else -> {

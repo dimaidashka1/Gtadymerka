@@ -340,6 +340,23 @@ class SoundEngine {
 
     fun playPhoneDial() = playToneSeq(listOf(440f to 0.12f, 440f to 0.12f), 0.18f)
 
+    fun playCameraShutter() = submit {
+        val dur = 0.085f
+        val count = (dur * sampleRate).toInt()
+        val pcm = ShortArray(count)
+        for (i in 0 until count) {
+            val t = i.toFloat() / sampleRate
+            val click1 = if (i < count / 3) (rng.nextFloat() * 2f - 1f) * exp(-t * 85f) * 0.45f else 0f
+            val click2 = if (i > count / 2) (rng.nextFloat() * 2f - 1f) * exp(-(t - dur * 0.5f) * 95f) * 0.35f else 0f
+            val mech = sin(2.0 * PI * 1450.0 * t) * exp(-t * 60f) * 0.18
+            val s = (click1 + click2 + mech) * 0.35
+            pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        writePcm(pcm)
+    }
+
+    fun playChargeDing() = playToneSeq(listOf(783.99f to 0.07f, 1046.5f to 0.12f, 1318.5f to 0.16f), 0.22f)
+
     fun playCashRegister() = playToneSeq(listOf(987f to 0.06f, 1318f to 0.12f, 1568f to 0.14f), 0.22f)
 
     fun playTankCannon() = submit {

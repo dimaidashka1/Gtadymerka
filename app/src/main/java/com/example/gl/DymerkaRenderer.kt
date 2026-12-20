@@ -225,6 +225,7 @@ class DymerkaRenderer(
             drawSkyDome()
             extraRenderer.drawAuroraBorealis()
             drawGroundAndRoads()
+            drawZebraCrossings()
             drawWheatFields()
             drawFootballPitch()
             drawLakeAndPier()
@@ -450,6 +451,48 @@ class DymerkaRenderer(
         }
         if (isVisible(0f, 0f, 240f, 30f)) {
             drawMesh(MeshPrimitives.flatQuad, 0f, 0.064f, 0f, 17f, 1f, 17f, Color.rgb(54, 58, 68), specular = 0.18f)
+        }
+    }
+
+    private fun drawZebraCrossings() {
+        val crossings = DymerkaWorldData.zebraCrossings
+        val stripeCol = Color.rgb(246, 250, 255)
+        val beaconCol = Color.rgb(255, 206, 36)
+        for (i in 0 until crossings.size) {
+            val z = crossings[i]
+            val radius = maxOf(z.halfW, z.halfD) + 6f
+            if (!isVisible(z.x, z.z, 210f, radius)) continue
+            if (z.acrossZRoad) {
+                var sx = -z.halfW + 0.9f
+                val limit = z.halfW - 0.6f
+                while (sx <= limit) {
+                    drawMesh(
+                        MeshPrimitives.flatQuad,
+                        z.x + sx, 0.068f, z.z,
+                        0.82f, 1f, z.halfD * 1.76f,
+                        stripeCol,
+                        specular = 0.12f,
+                    )
+                    sx += 1.75f
+                }
+                drawMesh(MeshPrimitives.cube, z.x, 0.072f, z.z - z.halfD - 0.25f, 0.9f, 0.04f, 0.32f, beaconCol, unlit = true)
+                drawMesh(MeshPrimitives.cube, z.x, 0.072f, z.z + z.halfD + 0.25f, 0.9f, 0.04f, 0.32f, beaconCol, unlit = true)
+            } else {
+                var sz = -z.halfD + 0.9f
+                val limit = z.halfD - 0.6f
+                while (sz <= limit) {
+                    drawMesh(
+                        MeshPrimitives.flatQuad,
+                        z.x, 0.068f, z.z + sz,
+                        z.halfW * 1.76f, 1f, 0.82f,
+                        stripeCol,
+                        specular = 0.12f,
+                    )
+                    sz += 1.75f
+                }
+                drawMesh(MeshPrimitives.cube, z.x - z.halfW - 0.25f, 0.072f, z.z, 0.32f, 0.04f, 0.9f, beaconCol, unlit = true)
+                drawMesh(MeshPrimitives.cube, z.x + z.halfW + 0.25f, 0.072f, z.z, 0.32f, 0.04f, 0.9f, beaconCol, unlit = true)
+            }
         }
     }
 
@@ -834,6 +877,13 @@ class DymerkaRenderer(
             BuildingKind.WEAPON_SHOP -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.45f, b.z, w + 0.8f, 0.9f, d + 0.8f, b.roofColor)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 1.0f, b.z + b.halfD + 0.18f, 12f, 3.2f, 1f, Color.WHITE, textureId = textures.signWeaponShop, unlit = true)
+            }
+            BuildingKind.TECH_SHOP -> {
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.45f, b.z, w + 0.8f, 0.9f, d + 0.8f, b.roofColor)
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 0.92f, b.z, w + 0.86f, 0.18f, d + 0.86f, Color.rgb(52, 210, 255), unlit = true)
+                drawMesh(MeshPrimitives.cube, b.x - 3.6f, 1.85f, b.z + b.halfD + 0.08f, 3.8f, 2.2f, 0.10f, Color.rgb(122, 216, 255), unlit = true)
+                drawMesh(MeshPrimitives.cube, b.x + 3.6f, 1.85f, b.z + b.halfD + 0.08f, 3.8f, 2.2f, 0.10f, Color.rgb(122, 216, 255), unlit = true)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.95f, b.z + b.halfD + 0.20f, 11.6f, 3.1f, 1f, Color.WHITE, textureId = textures.signTech, unlit = true)
             }
             BuildingKind.KOPIEYKA -> {
                 drawMesh(MeshPrimitives.cube, b.x, b.height + 0.4f, b.z, w + 0.7f, 0.8f, d + 0.7f, b.roofColor)
@@ -1878,30 +1928,62 @@ class DymerkaRenderer(
 
     private fun drawHeroes() {
         val hideActive = sim.cameraMode == CameraMode.FIRST_PERSON && sim.phase == GamePhase.PLAYING
+        val interior = sim.currentInterior
         val heroes = frameSnap.heroes
         for (i in 0 until heroes.size) {
             val h = heroes[i]
             if (h.inVehicleId != null) continue
             if (hideActive && h.id == sim.activeHeroId) continue
-            if (sim.currentInterior == null && !isVisible(h.x, h.z, 170f, 10f)) continue
-            drawHero(h)
+            if (interior != null) {
+                if (h.id == sim.activeHeroId) {
+                    drawHero(h, h.x, h.y, h.z, h.yaw)
+                } else if (interior.kind == BuildingKind.HOME && h.atHome) {
+                    val hx = when (h.id) {
+                        0 -> -2.1f
+                        1 -> 2.1f
+                        else -> -0.3f
+                    }
+                    val hz = when (h.id) {
+                        0 -> -1.8f
+                        1 -> -2.1f
+                        else -> -4.1f
+                    }
+                    val hYaw = when (h.id) {
+                        0 -> 62f
+                        1 -> -55f
+                        else -> 18f
+                    }
+                    drawHero(h, hx, 0f, hz, hYaw)
+                }
+                continue
+            }
+            if (h.id != sim.activeHeroId && h.atHome) continue
+            if (!isVisible(h.x, h.z, 170f, 10f)) continue
+            drawHero(h, h.x, h.y, h.z, h.yaw)
         }
     }
 
-    private fun drawHero(h: HeroState) {
+    private fun drawHero(
+        h: HeroState,
+        posX: Float = h.x,
+        posY: Float = h.y,
+        posZ: Float = h.z,
+        drawYaw: Float = h.yaw,
+    ) {
         val faceTex = when (h.id) {
             0 -> textures.hero1Face
             1 -> textures.hero2Face
             else -> textures.hero3Face
         }
-        val swing = if (h.speed > 0.4f) sin(h.walkPhase) * 32f else 0f
+        val isSittingInside = sim.currentInterior?.kind == BuildingKind.HOME && h.id != sim.activeHeroId && h.atHome
+        val swing = if (!isSittingInside && h.speed > 0.4f) sin(h.walkPhase) * 32f else 0f
 
-        drawMesh(MeshPrimitives.flatQuad, h.x, 0.086f, h.z, 1.15f, 1f, 1.15f, Color.BLACK, alpha = 0.32f, unlit = true)
+        drawMesh(MeshPrimitives.flatQuad, posX, 0.086f, posZ, 1.15f, 1f, 1.15f, Color.BLACK, alpha = 0.32f, unlit = true)
 
-        val rad = h.yaw * DEG_TO_RAD
+        val rad = drawYaw * DEG_TO_RAD
         val sinY = sin(rad); val cosY = cos(rad)
         fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, pitch: Float = 0f, tex: Int = 0, unlit: Boolean = false) {
-            drawMesh(mesh, h.x + lx * cosY + lz * sinY, h.y + ly, h.z - lx * sinY + lz * cosY, sx, sy, sz, col, yaw = h.yaw, pitch = pitch, textureId = tex, unlit = unlit)
+            drawMesh(mesh, posX + lx * cosY + lz * sinY, posY + ly, posZ - lx * sinY + lz * cosY, sx, sy, sz, col, yaw = drawYaw, pitch = pitch, textureId = tex, unlit = unlit)
         }
 
         drawLocal(-0.18f, 0.46f, 0f, 0.24f, 0.72f, 0.26f, h.pantsColor, pitch = swing)

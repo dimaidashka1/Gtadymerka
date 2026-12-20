@@ -54,6 +54,7 @@ class TextureFactory(private val context: Context) {
     var signHospital = 0
     var signHome = 0
     var signSave = 0
+    var signTech = 0
     var wallWindows = 0
     var wallSchool = 0
     var wallHouse = 0
@@ -99,6 +100,7 @@ class TextureFactory(private val context: Context) {
         signHospital = uploadAndRecycle(makeSign("ЛІКАРНЯ", "ШВИДКА ДОПОМОГА 103", Color.rgb(246, 248, 252), Color.rgb(214, 34, 44), Color.rgb(214, 34, 44)), repeat = false)
         signHome = uploadAndRecycle(makeSign("ДІМ ГЕРОЇВ", "БАЗА • ЗБЕРЕЖЕННЯ", Color.rgb(24, 118, 72), Color.WHITE, Color.rgb(255, 214, 48)), repeat = false)
         signSave = uploadAndRecycle(makeSign("ЗБЕРЕГТИ", "ТОЧКА ЗБЕРЕЖЕННЯ", Color.rgb(34, 88, 168), Color.WHITE, Color.rgb(34, 229, 139)), repeat = false)
+        signTech = uploadAndRecycle(makeSign("ТЕХНОМАРКЕТ", "ЗАРЯДКИ • ПАВЕРБАНКИ", Color.rgb(16, 34, 68), Color.rgb(102, 232, 255), Color.rgb(34, 229, 139)), repeat = false)
         wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(52, 86, 128)), repeat = true)
         wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(48, 84, 124)), repeat = false)
         wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(66, 108, 146)), repeat = false)

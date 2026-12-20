@@ -1,8 +1,14 @@
 package com.example
 
+import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.PixelCopy
+import java.io.File
+import java.io.FileOutputStream
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -16,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,6 +40,7 @@ import com.example.game.LanMultiplayerManager
 import com.example.game.MultiplayerMemberSnapshot
 import com.example.game.NewYearMusicEngine
 import com.example.game.SoundEngine
+import com.example.game.TechPhoto
 import com.example.gl.DymerkaRenderer
 import com.example.ui.CompanyIntroOverlay
 import com.example.ui.FullMapOverlay
@@ -46,9 +54,11 @@ import com.example.ui.ShopOverlay
 import com.example.ui.TitleScreenOverlay
 import com.example.ui.TrainDestinationOverlay
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var soundEngine: SoundEngine
@@ -162,6 +172,120 @@ private fun DymerkaGameRoot(
     var showInventory by remember { mutableStateOf(false) }
     var showLoadingScreen by remember { mutableStateOf(false) }
     var pendingLoadSlot by remember { mutableStateOf<Int?>(null) }
+
+    val context = LocalContext.current
+    val ioScope = rememberCoroutineScope()
+    var glSurfaceRef by remember { mutableStateOf<GLSurfaceView?>(null) }
+    val photos = remember { mutableStateListOf<TechPhoto>() }
+    val photoDir = remember(context) { File(context.filesDir, "dymerka_photos").apply { mkdirs() } }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    LaunchedEffect(photoDir) {
+        val loaded = withContext(Dispatchers.IO) {
+            val files = photoDir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }
+                ?.sortedByDescending { it.name }
+                ?.take(18)
+                ?: emptyList()
+            files.mapNotNull { jpg ->
+                val id = jpg.name.removePrefix("photo_").removeSuffix(".jpg").toLongOrNull() ?: return@mapNotNull null
+                val metaFile = File(photoDir, "photo_${id}.meta")
+                val metaLines = if (metaFile.exists()) metaFile.readLines() else emptyList()
+                TechPhoto(
+                    id = id,
+                    timestampLabel = metaLines.getOrNull(0) ?: "13:00",
+                    locationLabel = metaLines.getOrNull(1) ?: "Велика Димерка",
+                    filePath = jpg.absolutePath,
+                )
+            }
+        }
+        photos.clear()
+        photos.addAll(loaded)
+    }
+
+    fun capturePhoto(zoom2x: Boolean) {
+        val snapNow = sim.buildHudSnapshot()
+        if (snapNow.phoneDead) return
+        sim.recordPhotoTaken()
+        hud = sim.buildHudSnapshot()
+        val view = glSurfaceRef ?: return
+        val vw = view.width
+        val vh = view.height
+        if (vw <= 0 || vh <= 0) return
+        val photoId = System.currentTimeMillis()
+        val stamp = snapNow.timeFormatted
+        val locLabel = "${snapNow.currentCityName} • ${snapNow.nearestLandmark}"
+        val rawBmp = try {
+            Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888)
+        } catch (_: Throwable) {
+            return
+        }
+        try {
+            PixelCopy.request(
+                view,
+                rawBmp,
+                { result ->
+                    if (result != PixelCopy.SUCCESS) {
+                        rawBmp.recycle()
+                        return@request
+                    }
+                    ioScope.launch(Dispatchers.IO) {
+                        var cropped: Bitmap? = null
+                        var scaled: Bitmap? = null
+                        try {
+                            val src = if (zoom2x && vw >= 16 && vh >= 16) {
+                                Bitmap.createBitmap(rawBmp, vw / 4, vh / 4, vw / 2, vh / 2).also { cropped = it }
+                            } else {
+                                rawBmp
+                            }
+                            val targetW = 640
+                            val targetH = ((targetW.toFloat() * src.height / src.width.coerceAtLeast(1)).toInt()).coerceIn(180, 480)
+                            val outBmp = Bitmap.createScaledBitmap(src, targetW, targetH, true).also { scaled = it }
+                            val jpgFile = File(photoDir, "photo_${photoId}.jpg")
+                            FileOutputStream(jpgFile).use { fos ->
+                                outBmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                            }
+                            File(photoDir, "photo_${photoId}.meta").writeText("$stamp\n$locLabel")
+                            val savedList = photoDir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }
+                                ?.sortedByDescending { it.name }
+                                ?: emptyList()
+                            if (savedList.size > 18) {
+                                savedList.drop(18).forEach { old ->
+                                    val oldId = old.name.removePrefix("photo_").removeSuffix(".jpg")
+                                    old.delete()
+                                    File(photoDir, "photo_${oldId}.meta").delete()
+                                }
+                            }
+                            val newItem = TechPhoto(photoId, stamp, locLabel, jpgFile.absolutePath)
+                            withContext(Dispatchers.Main) {
+                                photos.add(0, newItem)
+                                while (photos.size > 18) {
+                                    photos.removeAt(photos.lastIndex)
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            Log.w("MainActivity", "capturePhoto save failed", t)
+                        } finally {
+                            if (scaled != null && scaled !== rawBmp && scaled !== cropped) scaled?.recycle()
+                            if (cropped != null && cropped !== rawBmp) cropped?.recycle()
+                            if (!rawBmp.isRecycled) rawBmp.recycle()
+                        }
+                    }
+                },
+                mainHandler,
+            )
+        } catch (t: Throwable) {
+            Log.w("MainActivity", "PixelCopy failed", t)
+            if (!rawBmp.isRecycled) rawBmp.recycle()
+        }
+    }
+
+    fun deletePhoto(photoId: Long) {
+        photos.removeAll { it.id == photoId }
+        ioScope.launch(Dispatchers.IO) {
+            File(photoDir, "photo_${photoId}.jpg").delete()
+            File(photoDir, "photo_${photoId}.meta").delete()
+        }
+    }
 
     LaunchedEffect(hud.phase, hud.soundEnabled, showIntro, showLoadingScreen) {
         newYearMusic.syncMenuState(
@@ -303,6 +427,7 @@ private fun DymerkaGameRoot(
                         ),
                     )
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    glSurfaceRef = this
                     onGlViewCreated(this)
                 }
             },
@@ -543,6 +668,7 @@ private fun DymerkaGameRoot(
         if (hud.showPhone) {
             PhoneOverlay(
                 hud = hud,
+                photos = photos,
                 onDialBeep = { soundEngine.playPhoneBeep() },
                 onDialEmergency = { number, service ->
                     sim.dialEmergency(number, service)
@@ -567,6 +693,20 @@ private fun DymerkaGameRoot(
                 onToggleRadioEverywhere = {
                     sim.toggleRadioEverywhere()
                     hud = sim.buildHudSnapshot()
+                },
+                onUsePowerBank = {
+                    sim.usePowerBank()
+                    hud = sim.buildHudSnapshot()
+                },
+                onTakePhoto = { zoom2x ->
+                    capturePhoto(zoom2x)
+                },
+                onDeletePhoto = { id ->
+                    deletePhoto(id)
+                },
+                onLookDrag = { dx, dy ->
+                    sim.input.cameraYawDelta += dx
+                    sim.input.cameraPitchDelta += dy
                 },
                 onClose = {
                     sim.setPhoneVisible(false)
@@ -609,6 +749,10 @@ private fun DymerkaGameRoot(
                 },
                 onBuyShawarmaItem = { title, armor, heal, price ->
                     sim.buyShawarmaItem(title, armor, heal, price)
+                    hud = sim.buildHudSnapshot()
+                },
+                onBuyTechItem = { itemId, price ->
+                    sim.buyTechItem(itemId, price)
                     hud = sim.buildHudSnapshot()
                 },
             )

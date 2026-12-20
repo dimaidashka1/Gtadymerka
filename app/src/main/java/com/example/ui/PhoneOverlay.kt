@@ -1,21 +1,26 @@
 package com.example.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,14 +30,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
@@ -40,21 +49,26 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.LocalPolice
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,10 +76,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,24 +93,31 @@ import com.example.game.AirAlertLevel
 import com.example.game.EmergencyService
 import com.example.game.GameHudState
 import com.example.game.RadioStation
+import com.example.game.TechPhoto
 import com.example.ui.theme.ActionCrimson
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SunsetGold
 import com.example.ui.theme.TextMuted
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private enum class PhoneAppScreen {
     HOME,
     ALERTS_MAP,
     DIALER,
     RADIO,
+    CAMERA,
+    BATTERY,
     CITY_STATUS,
 }
 
 @Composable
 fun PhoneOverlay(
     hud: GameHudState,
+    photos: List<TechPhoto> = emptyList(),
     onDialBeep: () -> Unit,
     onDialEmergency: (String, EmergencyService) -> Unit,
     onOpenMap: () -> Unit = {},
@@ -100,6 +125,10 @@ fun PhoneOverlay(
     onNextRadio: () -> Unit = {},
     onSelectRadio: (RadioStation) -> Unit = {},
     onToggleRadioEverywhere: () -> Unit = {},
+    onUsePowerBank: () -> Unit = {},
+    onTakePhoto: (Boolean) -> Unit = {},
+    onDeletePhoto: (Long) -> Unit = {},
+    onLookDrag: (Float, Float) -> Unit = { _, _ -> },
     onClose: () -> Unit,
 ) {
     var activeApp by remember { mutableStateOf(PhoneAppScreen.HOME) }
@@ -120,6 +149,27 @@ fun PhoneOverlay(
         AirAlertLevel.RED_MISSILE -> ActionCrimson
     }
 
+    val batteryAccent = when {
+        hud.isPhoneCharging -> RadarMint
+        hud.phoneDead -> ActionCrimson
+        hud.phoneBattery <= 20 -> SunsetGold
+        else -> RadarMint
+    }
+
+    if (activeApp == PhoneAppScreen.CAMERA && !hud.phoneDead) {
+        PhoneCameraViewfinderOverlay(
+            hud = hud,
+            photos = photos,
+            batteryAccent = batteryAccent,
+            onBackHome = { activeApp = PhoneAppScreen.HOME; onDialBeep() },
+            onTakePhoto = onTakePhoto,
+            onDeletePhoto = onDeletePhoto,
+            onLookDrag = onLookDrag,
+            onClose = onClose,
+        )
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -133,7 +183,11 @@ fun PhoneOverlay(
             shape = RoundedCornerShape(28.dp),
             border = BorderStroke(
                 2.5.dp,
-                if (hud.airAlertLevel == AirAlertLevel.NONE) SkyBlue.copy(alpha = 0.8f) else alertAccent,
+                when {
+                    hud.phoneDead -> ActionCrimson
+                    hud.airAlertLevel == AirAlertLevel.NONE -> SkyBlue.copy(alpha = 0.8f)
+                    else -> alertAccent
+                },
             ),
             modifier = Modifier
                 .widthIn(max = 650.dp)
@@ -153,7 +207,7 @@ fun PhoneOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (activeApp != PhoneAppScreen.HOME) {
+                        if (activeApp != PhoneAppScreen.HOME && !hud.phoneDead) {
                             IconButton(
                                 onClick = { activeApp = PhoneAppScreen.HOME; onDialBeep() },
                                 modifier = Modifier
@@ -173,7 +227,9 @@ fun PhoneOverlay(
                             color = alertAccent.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, alertAccent.copy(alpha = 0.7f)),
-                            modifier = Modifier.clickable { activeApp = PhoneAppScreen.ALERTS_MAP },
+                            modifier = Modifier.clickable {
+                                if (!hud.phoneDead) activeApp = PhoneAppScreen.ALERTS_MAP
+                            },
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -200,7 +256,33 @@ fun PhoneOverlay(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Filled.Wifi, contentDescription = "Мережа", tint = SkyBlue, modifier = Modifier.size(16.dp))
-                        Icon(Icons.Filled.BatteryFull, contentDescription = "Батарея", tint = RadarMint, modifier = Modifier.size(18.dp))
+                        Surface(
+                            color = batteryAccent.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, batteryAccent.copy(alpha = 0.75f)),
+                            modifier = Modifier
+                                .clickable { if (!hud.phoneDead) activeApp = PhoneAppScreen.BATTERY }
+                                .testTag("phone_status_battery"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (hud.isPhoneCharging) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryFull,
+                                    contentDescription = "Батарея",
+                                    tint = batteryAccent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (hud.isPhoneCharging) "⚡${hud.phoneBattery}%" else "${hud.phoneBattery}%",
+                                    color = batteryAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = onClose,
                             modifier = Modifier
@@ -214,45 +296,63 @@ fun PhoneOverlay(
                     }
                 }
 
-                when (activeApp) {
-                    PhoneAppScreen.HOME -> PhoneHomeAppsView(
+                if (hud.phoneDead) {
+                    PhoneDeadBatteryView(
                         hud = hud,
-                        alertAccent = alertAccent,
-                        pulse = pulse,
-                        onOpenAlerts = { activeApp = PhoneAppScreen.ALERTS_MAP; onDialBeep() },
-                        onOpenDialer = { activeApp = PhoneAppScreen.DIALER; onDialBeep() },
-                        onOpenMap = { onClose(); onOpenMap() },
-                        onOpenGarage = { onClose(); onOpenGarage() },
-                        onOpenRadio = { activeApp = PhoneAppScreen.RADIO; onDialBeep() },
-                        onOpenStatus = { activeApp = PhoneAppScreen.CITY_STATUS; onDialBeep() },
+                        onUsePowerBank = onUsePowerBank,
+                        onClose = onClose,
                     )
-                    PhoneAppScreen.ALERTS_MAP -> PhoneAlertsMapView(
-                        hud = hud,
-                        alertAccent = alertAccent,
-                        pulse = pulse,
-                    )
-                    PhoneAppScreen.DIALER -> PhoneDialerView(
-                        hud = hud,
-                        dialed = dialed,
-                        localHint = localHint,
-                        onDialedChange = { dialed = it; localHint = null },
-                        onClearHint = { localHint = null },
-                        onDialBeep = onDialBeep,
-                        onDialEmergency = onDialEmergency,
-                    )
-                    PhoneAppScreen.RADIO -> PhoneRadioAppView(
-                        hud = hud,
-                        pulse = pulse,
-                        onDialBeep = onDialBeep,
-                        onSelectRadio = onSelectRadio,
-                        onNextRadio = onNextRadio,
-                        onToggleRadioEverywhere = onToggleRadioEverywhere,
-                    )
-                    PhoneAppScreen.CITY_STATUS -> PhoneCityStatusView(
-                        hud = hud,
-                        alertAccent = alertAccent,
-                        onOpenAlerts = { activeApp = PhoneAppScreen.ALERTS_MAP },
-                    )
+                } else {
+                    when (activeApp) {
+                        PhoneAppScreen.HOME -> PhoneHomeAppsView(
+                            hud = hud,
+                            photoCount = photos.size,
+                            alertAccent = alertAccent,
+                            batteryAccent = batteryAccent,
+                            pulse = pulse,
+                            onOpenAlerts = { activeApp = PhoneAppScreen.ALERTS_MAP; onDialBeep() },
+                            onOpenCamera = { activeApp = PhoneAppScreen.CAMERA; onDialBeep() },
+                            onOpenDialer = { activeApp = PhoneAppScreen.DIALER; onDialBeep() },
+                            onOpenMap = { onClose(); onOpenMap() },
+                            onOpenGarage = { onClose(); onOpenGarage() },
+                            onOpenRadio = { activeApp = PhoneAppScreen.RADIO; onDialBeep() },
+                            onOpenBattery = { activeApp = PhoneAppScreen.BATTERY; onDialBeep() },
+                            onOpenStatus = { activeApp = PhoneAppScreen.CITY_STATUS; onDialBeep() },
+                        )
+                        PhoneAppScreen.ALERTS_MAP -> PhoneAlertsMapView(
+                            hud = hud,
+                            alertAccent = alertAccent,
+                            pulse = pulse,
+                        )
+                        PhoneAppScreen.DIALER -> PhoneDialerView(
+                            hud = hud,
+                            dialed = dialed,
+                            localHint = localHint,
+                            onDialedChange = { dialed = it; localHint = null },
+                            onClearHint = { localHint = null },
+                            onDialBeep = onDialBeep,
+                            onDialEmergency = onDialEmergency,
+                        )
+                        PhoneAppScreen.RADIO -> PhoneRadioAppView(
+                            hud = hud,
+                            pulse = pulse,
+                            onDialBeep = onDialBeep,
+                            onSelectRadio = onSelectRadio,
+                            onNextRadio = onNextRadio,
+                            onToggleRadioEverywhere = onToggleRadioEverywhere,
+                        )
+                        PhoneAppScreen.BATTERY -> PhoneBatteryAppView(
+                            hud = hud,
+                            batteryAccent = batteryAccent,
+                            onUsePowerBank = onUsePowerBank,
+                        )
+                        PhoneAppScreen.CITY_STATUS -> PhoneCityStatusView(
+                            hud = hud,
+                            alertAccent = alertAccent,
+                            onOpenAlerts = { activeApp = PhoneAppScreen.ALERTS_MAP },
+                        )
+                        PhoneAppScreen.CAMERA -> {}
+                    }
                 }
 
                 // Bottom home indicator pill
@@ -283,16 +383,20 @@ fun PhoneOverlay(
 @Composable
 private fun PhoneHomeAppsView(
     hud: GameHudState,
+    photoCount: Int,
     alertAccent: Color,
+    batteryAccent: Color,
     pulse: Float,
     onOpenAlerts: () -> Unit,
+    onOpenCamera: () -> Unit,
     onOpenDialer: () -> Unit,
     onOpenMap: () -> Unit,
     onOpenGarage: () -> Unit,
     onOpenRadio: () -> Unit,
+    onOpenBattery: () -> Unit,
     onOpenStatus: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Featured top alert widget on the phone home screen
         Surface(
             color = alertAccent.copy(alpha = 0.14f),
@@ -304,7 +408,7 @@ private fun PhoneHomeAppsView(
                 .testTag("phone_alert_widget"),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -315,19 +419,19 @@ private fun PhoneHomeAppsView(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(alertAccent.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Warning, contentDescription = null, tint = alertAccent, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Filled.Warning, contentDescription = null, tint = alertAccent, modifier = Modifier.size(20.dp))
                     }
                     Column {
                         Text(
                             text = hud.airAlertLevel.titleUk,
                             color = alertAccent,
                             fontWeight = FontWeight.Black,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                         )
                         Text(
                             text = "${hud.airAlertLevel.detailUk} • Київщина",
@@ -340,21 +444,24 @@ private fun PhoneHomeAppsView(
             }
         }
 
-        // 2x3 App Icon Grid
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 4x2 Compact Landscape App Icon Grid
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppTile("Карта тривог", "Шахеди / Ракети", Icons.Filled.Warning, alertAccent, "app_alerts_map", Modifier.weight(1f), onOpenAlerts)
-            AppTile("Екстрений 112", "101 / 102 / 103", Icons.Filled.Call, RadarMint, "app_dialer", Modifier.weight(1f), onOpenDialer)
-            AppTile("Карта міста", "20×20 км", Icons.Filled.Map, SkyBlue, "app_city_map", Modifier.weight(1f), onOpenMap)
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppTile("Гараж", "Авто та тюнінг", Icons.Filled.DirectionsCar, SunsetGold, "app_garage", Modifier.weight(1f), onOpenGarage)
-            val radioPlayingNow = hud.radioStation != RadioStation.OFF && hud.soundEnabled && (hud.inVehicle || hud.radioEverywhere)
+            AppTile("Камера • Фото", "$photoCount фото", Icons.Filled.PhotoCamera, Color(0xFF34D399), "app_camera", Modifier.weight(1f), onOpenCamera)
+            val radioPlayingNow = !hud.isCurfew && !hud.phoneDead && hud.radioStation != RadioStation.OFF && hud.soundEnabled && (hud.inVehicle || hud.radioEverywhere)
             val radioSub = when {
+                hud.isCurfew -> "Коменд. тиша"
                 hud.radioStation == RadioStation.OFF -> "Вимкнено"
-                radioPlayingNow -> "▶ ${hud.radioFreq} • ${hud.radioTitle}"
-                else -> "${hud.radioFreq} • Обрати"
+                radioPlayingNow -> "▶ ${hud.radioFreq}"
+                else -> "${hud.radioFreq} FM"
             }
             AppTile("Радіо FM", radioSub, Icons.Filled.Radio, Color(0xFFC084FC), "app_radio", Modifier.weight(1f), onOpenRadio)
+            AppTile("Екстрений 112", "101 / 102 / 103", Icons.Filled.Call, RadarMint, "app_dialer", Modifier.weight(1f), onOpenDialer)
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppTile("Карта міста", "20×20 км", Icons.Filled.Map, SkyBlue, "app_city_map", Modifier.weight(1f), onOpenMap)
+            AppTile("Гараж", "Авто та тюнінг", Icons.Filled.DirectionsCar, SunsetGold, "app_garage", Modifier.weight(1f), onOpenGarage)
+            AppTile("Зарядка", "${hud.phoneBattery}% • ×${hud.powerBankCount}", Icons.Filled.BatteryChargingFull, batteryAccent, "app_battery", Modifier.weight(1f), onOpenBattery)
             AppTile("Стан міста", "Світло • Баланс", Icons.Filled.Info, Color(0xFF38BDF8), "app_status", Modifier.weight(1f), onOpenStatus)
         }
     }
@@ -375,26 +482,26 @@ private fun AppTile(
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f)),
         modifier = modifier
-            .height(84.dp)
+            .height(78.dp)
             .clickable(onClick = onClick)
             .testTag(tag),
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
                     .background(accent.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(18.dp))
             }
-            Spacer(modifier = Modifier.height(5.dp))
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center)
             Text(subtitle, color = TextMuted, fontSize = 9.sp, maxLines = 1, textAlign = TextAlign.Center)
         }
     }
@@ -561,8 +668,24 @@ private fun PhoneRadioAppView(
     onToggleRadioEverywhere: () -> Unit,
 ) {
     val radioPurple = Color(0xFFC084FC)
-    val isPlaying = hud.radioStation != RadioStation.OFF && hud.soundEnabled && (hud.inVehicle || hud.radioEverywhere)
+    val isPlaying = !hud.isCurfew && !hud.phoneDead && hud.radioStation != RadioStation.OFF && hud.soundEnabled && (hud.inVehicle || hud.radioEverywhere)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hud.isCurfew) {
+            Surface(
+                color = ActionCrimson.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, ActionCrimson),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Комендантська година (01:00–05:00): FM-радіостанції вимкнені до 05:00!",
+                    color = Color(0xFFFFB4BE),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
         // Now Playing banner with live animated FM equalizer
         Surface(
             color = Color(0xFF171E35),
@@ -592,7 +715,7 @@ private fun PhoneRadioAppView(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (hud.radioStation == RadioStation.OFF) "РАДІО ВИМКНЕНО" else hud.radioTitle,
+                                text = if (hud.isCurfew) "ЕФІР ВИМКНЕНО" else if (hud.radioStation == RadioStation.OFF) "РАДІО ВИМКНЕНО" else hud.radioTitle,
                                 color = Color.White,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 14.sp,
@@ -611,11 +734,12 @@ private fun PhoneRadioAppView(
                         }
                         Text(
                             text = when {
+                                hud.isCurfew -> "Радіо запрацює о 05:00 ранку"
                                 !hud.soundEnabled -> "Звук вимкнено в грі"
-                                isPlaying -> "${hud.radioStatus} • Грає навіть без телефона"
+                                isPlaying -> "${hud.radioStatus} • Синхронізовано наживо"
                                 else -> "Оберіть хвилю — гратиме і після закриття телефона"
                             },
-                            color = if (isPlaying) RadarMint else TextMuted,
+                            color = if (hud.isCurfew) ActionCrimson else if (isPlaying) RadarMint else TextMuted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -1013,6 +1137,537 @@ private fun EmergencyServiceCard(
             }
             Spacer(modifier = Modifier.width(6.dp))
             Icon(Icons.Filled.Call, contentDescription = "Виклик", tint = accent, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun PhoneDeadBatteryView(
+    hud: GameHudState,
+    onUsePowerBank: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 18.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            Icons.Filled.BatteryChargingFull,
+            contentDescription = "Телефон розряджений",
+            tint = ActionCrimson,
+            modifier = Modifier.size(44.dp),
+        )
+        Text(
+            text = "ТЕЛЕФОН РОЗРЯДИВСЯ (0%)",
+            color = ActionCrimson,
+            fontWeight = FontWeight.Black,
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "Зайди у «Дім героїв» для безкоштовної зарядки або підключи павербанк (${hud.powerBankCount} шт. в рюкзаку).",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = onUsePowerBank,
+                enabled = hud.powerBankCount > 0,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SkyBlue,
+                    contentColor = DeepNight,
+                    disabledContainerColor = Color(0xFF1F2B42),
+                    disabledContentColor = TextMuted,
+                ),
+                modifier = Modifier
+                    .weight(1.3f)
+                    .height(48.dp)
+                    .testTag("phone_dead_powerbank_button"),
+            ) {
+                Text(
+                    text = if (hud.powerBankCount > 0) "ПАВЕРБАНК (+55%)" else "НЕМАЄ ПАВЕРБАНКА",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                )
+            }
+            OutlinedButton(
+                onClick = onClose,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                modifier = Modifier
+                    .weight(0.7f)
+                    .height(48.dp),
+            ) {
+                Text("ЗАКРИТИ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneBatteryAppView(
+    hud: GameHudState,
+    batteryAccent: Color,
+    onUsePowerBank: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            color = Color(0xFF141D32),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.2.dp, batteryAccent.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "БАТАРЕЯ СМАРТФОНА",
+                        color = batteryAccent,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        text = if (hud.isPhoneCharging) "⚡ ЗАРЯДЖАЄТЬСЯ ${hud.phoneBattery}%" else "${hud.phoneBattery}%",
+                        color = batteryAccent,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { (hud.phoneBattery / 100f).coerceIn(0f, 1f) },
+                    color = batteryAccent,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(5.dp)),
+                )
+                Text(
+                    text = if (hud.isPhoneCharging) {
+                        "Телефон стоїть на зарядці у Домі героїв (${if (hud.fastChargerOwned) "Швидка 65W" else "Стандартна"})."
+                    } else {
+                        "Порада: заряджай вдома або купуй павербанки та 65W зарядку в магазині «ТехноМаркет»."
+                    },
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 11.sp,
+                )
+            }
+        }
+        Surface(
+            color = Color(0xFF141D32),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("МОДУЛІ ТА ГАДЖЕТИ", color = SunsetGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "• Павербанки в рюкзаку: ${hud.powerBankCount} шт.\n" +
+                        "• Домашня 65W зарядка: ${if (hud.fastChargerOwned) "Встановлено ✓" else "Немає (ТехноМаркет)"}\n" +
+                        "• Еко-оптимізатор батареї: ${if (hud.batterySaverOwned) "Активний ✓" else "Немає (ТехноМаркет)"}\n" +
+                        "• HD-об'єктив 2x для камери: ${if (hud.hdCameraLensOwned) "Встановлено ✓" else "Немає (ТехноМаркет)"}",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                )
+            }
+        }
+        Button(
+            onClick = onUsePowerBank,
+            enabled = hud.powerBankCount > 0 && hud.phoneBattery < 100,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SkyBlue,
+                contentColor = DeepNight,
+                disabledContainerColor = Color(0xFF1F2B42),
+                disabledContentColor = TextMuted,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("phone_use_powerbank_button"),
+        ) {
+            Text(
+                text = when {
+                    hud.phoneBattery >= 100 -> "ЗАРЯД ПОВНИЙ (100%)"
+                    hud.powerBankCount > 0 -> "ПІДКЛЮЧИТИ ПАВЕРБАНК (+55%) • ×${hud.powerBankCount}"
+                    else -> "НЕМАЄ ПАВЕРБАНКІВ (КУПИ У ТЕХНОМАРКЕТІ)"
+                },
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhoneCameraViewfinderOverlay(
+    hud: GameHudState,
+    photos: List<TechPhoto>,
+    batteryAccent: Color,
+    onBackHome: () -> Unit,
+    onTakePhoto: (Boolean) -> Unit,
+    onDeletePhoto: (Long) -> Unit,
+    onLookDrag: (Float, Float) -> Unit,
+    onClose: () -> Unit,
+) {
+    var zoom2x by remember { mutableStateOf(false) }
+    var flashTick by remember { mutableStateOf(false) }
+    var previewPhoto by remember { mutableStateOf<TechPhoto?>(null) }
+
+    val flashAlpha by animateFloatAsState(
+        targetValue = if (flashTick) 0.78f else 0f,
+        animationSpec = tween(durationMillis = if (flashTick) 60 else 220),
+        label = "shutter_flash",
+    )
+    LaunchedEffect(flashTick) {
+        if (flashTick) {
+            delay(85L)
+            flashTick = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(12.dp)
+            .testTag("phone_camera_viewfinder"),
+    ) {
+        // Viewfinder frame + touch-drag to aim live 3D camera
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(24.dp))
+                .border(2.dp, SkyBlue.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onLookDrag(dragAmount.x * 0.72f, dragAmount.y * 0.45f)
+                    }
+                },
+        ) {
+            // Subtle rule-of-thirds & framing corner brackets over transparent 3D GL world
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val pad = if (zoom2x) 0.25f else 0.08f
+                val left = w * pad
+                val right = w * (1f - pad)
+                val top = h * pad
+                val bottom = h * (1f - pad)
+                val corner = 34f
+                val lineCol = if (zoom2x) SunsetGold.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.72f)
+                val stroke = 3.5f
+
+                // Corner brackets
+                drawLine(lineCol, Offset(left, top), Offset(left + corner, top), stroke)
+                drawLine(lineCol, Offset(left, top), Offset(left, top + corner), stroke)
+                drawLine(lineCol, Offset(right, top), Offset(right - corner, top), stroke)
+                drawLine(lineCol, Offset(right, top), Offset(right, top + corner), stroke)
+                drawLine(lineCol, Offset(left, bottom), Offset(left + corner, bottom), stroke)
+                drawLine(lineCol, Offset(left, bottom), Offset(left, bottom - corner), stroke)
+                drawLine(lineCol, Offset(right, bottom), Offset(right - corner, bottom), stroke)
+                drawLine(lineCol, Offset(right, bottom), Offset(right, bottom - corner), stroke)
+
+                // Center focus reticle
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                drawCircle(lineCol.copy(alpha = 0.55f), radius = 18f, center = Offset(cx, cy), style = Stroke(width = 2f))
+                drawCircle(SunsetGold, radius = 3f, center = Offset(cx, cy))
+            }
+
+            if (flashAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = flashAlpha)),
+                )
+            }
+
+            // Top viewfinder controls
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Color(0x8808101E))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(
+                        onClick = onBackHome,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xAA162034))
+                            .testTag("camera_back_home_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = Color.White)
+                    }
+                    Column {
+                        Text(
+                            text = "КАМЕРА • ${hud.currentCityName}",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = "${hud.nearestLandmark} • ${hud.timeFormatted}",
+                            color = SkyBlue,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        color = if (zoom2x) SunsetGold else Color(0xAA162034),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (hud.hdCameraLensOwned) SunsetGold else TextMuted),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable {
+                                if (hud.hdCameraLensOwned) zoom2x = !zoom2x
+                            }
+                            .testTag("camera_zoom_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.ZoomIn,
+                                contentDescription = "Зум 2x",
+                                tint = if (zoom2x) DeepNight else SunsetGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = when {
+                                    zoom2x -> "2x HD"
+                                    hud.hdCameraLensOwned -> "1x / 2x"
+                                    else -> "1x (2x Техно)"
+                                },
+                                color = if (zoom2x) DeepNight else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0xAA162034),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = "${hud.phoneBattery}%",
+                            color = batteryAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xAA162034))
+                            .testTag("camera_close_button"),
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Закрити камеру", tint = Color.White)
+                    }
+                }
+            }
+
+            // Bottom shutter & thumbnail gallery dock
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color(0x9908101E))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (photos.isEmpty()) {
+                    Text(
+                        text = "Потягни екран щоб навести • Зроби перше зимове фото!",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        items(photos, key = { it.id }) { photo ->
+                            Surface(
+                                color = Color(0xFF141D32),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.2.dp, SkyBlue.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .size(width = 76.dp, height = 48.dp)
+                                    .clickable { previewPhoto = photo }
+                                    .testTag("camera_thumb_${photo.id}"),
+                            ) {
+                                DecodedPhotoImage(
+                                    filePath = photo.filePath,
+                                    thumbnail = true,
+                                    contentDescription = "Фото ${photo.locationLabel}",
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                // Big tactile camera shutter button
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .border(3.dp, Color.White, CircleShape)
+                        .background(Color(0x33FFFFFF))
+                        .clickable {
+                            flashTick = true
+                            onTakePhoto(zoom2x)
+                        }
+                        .testTag("camera_shutter_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.White),
+                    )
+                }
+            }
+
+            // Full-screen photo preview overlay inside Camera app
+            previewPhoto?.let { activePhoto ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xE6050912))
+                        .padding(16.dp)
+                        .testTag("photo_preview_overlay"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        color = Color(0xFF0E1728),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, SkyBlue),
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.92f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(activePhoto.locationLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("Знято о ${activePhoto.timestampLabel}", color = SunsetGold, fontSize = 11.sp)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    IconButton(
+                                        onClick = {
+                                            onDeletePhoto(activePhoto.id)
+                                            previewPhoto = null
+                                        },
+                                        modifier = Modifier.size(48.dp).testTag("delete_photo_button"),
+                                    ) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "Видалити фото", tint = ActionCrimson)
+                                    }
+                                    IconButton(
+                                        onClick = { previewPhoto = null },
+                                        modifier = Modifier.size(48.dp).testTag("close_photo_preview_button"),
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Закрити перегляд", tint = Color.White)
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black),
+                            ) {
+                                DecodedPhotoImage(
+                                    filePath = activePhoto.filePath,
+                                    thumbnail = false,
+                                    contentDescription = activePhoto.locationLabel,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DecodedPhotoImage(
+    filePath: String,
+    thumbnail: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val bmp by produceState<ImageBitmap?>(initialValue = null, key1 = filePath, key2 = thumbnail) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = if (thumbnail) 2 else 1
+                }
+                BitmapFactory.decodeFile(filePath, opts)?.asImageBitmap()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+    val img = bmp
+    if (img != null) {
+        Image(
+            bitmap = img,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+        )
+    } else {
+        Box(
+            modifier = modifier.background(Color(0xFF1A2438)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = SkyBlue.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
         }
     }
 }

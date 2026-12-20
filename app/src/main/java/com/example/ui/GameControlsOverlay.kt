@@ -284,7 +284,7 @@ fun GameControlsOverlay(
                             }
                             if (hud.isCurfew) {
                                 val curfewText = when {
-                                    hud.curfewSafeAtHome -> "01:00–05:00 • ВДОМА (БЕЗПЕЧНО)"
+                                    hud.curfewSafeAtHome -> if (hud.allHeroesHome) "01:00–05:00 • ВСІ 3 ГЕРОЇ ВДОМА" else "01:00–05:00 • ВДОМА (БЕЗПЕЧНО)"
                                     hud.curfewGraceSec > 0 -> "КОМЕНДАНТСЬКА • ДОДОМУ (${hud.curfewGraceSec}с)"
                                     else -> "ПОРУШЕННЯ КОМЕНДАНТСЬКОЇ!"
                                 }
@@ -617,11 +617,31 @@ fun GameControlsOverlay(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         )
                     }
-                    IconButton(onClick = onOpenPhone, modifier = Modifier.testTag("phone_button")) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("phone_button")
+                            .height(48.dp)
+                            .clickable(onClick = onOpenPhone)
+                            .padding(horizontal = 8.dp),
+                    ) {
+                        val phoneTint = when {
+                            hud.isPhoneCharging -> RadarMint
+                            hud.phoneDead -> ActionCrimson
+                            hud.phoneBattery <= 20 -> SunsetGold
+                            hud.showPhone -> RadarMint
+                            else -> SkyBlue
+                        }
                         Icon(
                             Icons.Filled.PhoneAndroid,
-                            contentDescription = "Телефон 911/112",
-                            tint = if (hud.showPhone) RadarMint else SkyBlue,
+                            contentDescription = "Телефон ${hud.phoneBattery}%",
+                            tint = phoneTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (hud.isPhoneCharging) "⚡${hud.phoneBattery}%" else "${hud.phoneBattery}%",
+                            color = phoneTint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                     IconButton(onClick = onOpenMap, modifier = Modifier.testTag("map_button")) {
