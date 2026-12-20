@@ -57,10 +57,13 @@ data class RoomMemberDoc(
 )
 
 class MultiplayerRepository(context: Context) {
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.getString(R.string.firestore_database_id),
-    )
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val databaseId: String = context.getString(R.string.firestore_database_id)
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(databaseId)
+    }
+    private val auth: FirebaseAuth by lazy {
+        FirebaseAuth.getInstance()
+    }
 
     private fun requireUid(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("Спочатку увійдіть через Google.")
