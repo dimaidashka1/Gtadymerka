@@ -27,10 +27,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
@@ -83,6 +87,9 @@ fun TitleScreenOverlay(
     onRenameHero: (Int, String) -> Unit,
     onPlay: () -> Unit,
     onLoadSlot: (Int) -> Unit,
+    onSetLocalNickname: (String) -> Unit = {},
+    onOpenInventory: () -> Unit = {},
+    onToggleSound: () -> Unit = {},
     onCheckNickname: (String) -> Boolean,
     onCreateRoom: (String) -> String,
     onJoinRoom: (String, String) -> Boolean,
@@ -100,6 +107,8 @@ fun TitleScreenOverlay(
     var draftName by remember { mutableStateOf("") }
     var showOnlineDialog by remember { mutableStateOf(false) }
     var showSavesDialog by remember { mutableStateOf(false) }
+    var showLocalNickDialog by remember { mutableStateOf(false) }
+    var localNickDraft by remember(hud.playerNickname) { mutableStateOf(hud.playerNickname) }
     var nickInput by remember { mutableStateOf(hud.playerNickname) }
     var joinCodeInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -131,73 +140,143 @@ fun TitleScreenOverlay(
                     .padding(end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    color = SkyBlue,
-                    shape = RoundedCornerShape(6.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "50×50 КМ • 3 ГЕРОЇ • МУЛЬТИПЛЕЄР • 6★",
-                        color = DeepNight,
-                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp, fontSize = 11.sp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                    )
+                    Surface(
+                        color = SkyBlue,
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(
+                            text = "ЗИМОВИЙ СЕЗОН • 50×50 КМ • 3 ГЕРОЇ",
+                            color = DeepNight,
+                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.1.sp, fontSize = 10.sp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                    Surface(
+                        color = Color(0xCC111A2E),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (hud.soundEnabled) SunsetGold.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .clickable(onClick = onToggleSound)
+                            .testTag("title_music_toggle"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (hud.soundEnabled) Icons.Filled.MusicNote else Icons.Filled.MusicOff,
+                                contentDescription = "Новорічна музика",
+                                tint = if (hud.soundEnabled) SunsetGold else TextMuted,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = if (hud.soundEnabled) "МУЗИКА" else "ТИША",
+                                color = if (hud.soundEnabled) SunsetGold else TextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = "ВЕЛИКА ДИМЕРКА",
                     color = SunsetGold,
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp, lineHeight = 40.sp),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 38.sp, lineHeight = 38.sp),
                 )
-                Text(
-                    text = "КИЇВ • БРОВАРИ • БОРИСПІЛЬ • УКРЗАЛІЗНИЦЯ • 10 СЛОТІВ",
-                    color = Color.White.copy(alpha = 0.9f),
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                // Direct nickname pill (no Google registration needed!)
+                Surface(
+                    color = Color(0xD9101C32),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, RadarMint.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .clickable {
+                            localNickDraft = hud.playerNickname
+                            showLocalNickDialog = true
+                        }
+                        .testTag("local_nickname_chip"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.Person, contentDescription = null, tint = RadarMint, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Ім'я без входу: ${hud.playerNickname}",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Icon(Icons.Filled.Edit, contentDescription = "Змінити ім'я", tint = SunsetGold, modifier = Modifier.size(15.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = onPlay,
                         colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .width(136.dp)
-                            .height(54.dp)
+                            .width(132.dp)
+                            .height(52.dp)
                             .testTag("play_button"),
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "ГРАТИ",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 16.sp),
                         )
                     }
                     OutlinedButton(
-                        onClick = { showOnlineDialog = true; errorMessage = null },
-                        border = BorderStroke(1.8.dp, SkyBlue),
+                        onClick = onOpenInventory,
+                        border = BorderStroke(1.8.dp, Color(0xFFFF9F2E)),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .height(54.dp)
-                            .testTag("online_lobby_button"),
+                            .height(52.dp)
+                            .testTag("title_inventory_button"),
                     ) {
+                        Icon(Icons.Filled.Backpack, contentDescription = null, tint = Color(0xFFFF9F2E), modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "КІМНАТА",
-                            color = SkyBlue,
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            text = "ІНВЕНТАР",
+                            color = Color(0xFFFF9F2E),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                         )
                     }
                     OutlinedButton(
                         onClick = { showSavesDialog = true },
-                        border = BorderStroke(1.8.dp, RadarMint),
+                        border = BorderStroke(1.6.dp, RadarMint),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .height(54.dp)
+                            .height(52.dp)
                             .testTag("title_saves_button"),
                     ) {
                         Text(
-                            text = "СЛОТИ (10)",
+                            text = "СЛОТИ",
                             color = RadarMint,
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                         )
                     }
+                }
+                OutlinedButton(
+                    onClick = { showOnlineDialog = true; errorMessage = null },
+                    border = BorderStroke(1.4.dp, SkyBlue.copy(alpha = 0.85f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("online_lobby_button"),
+                ) {
+                    Text(
+                        text = "ОНЛАЙН-КІМНАТА (до 3 гравців)",
+                        color = SkyBlue,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                    )
                 }
             }
 
@@ -290,6 +369,44 @@ fun TitleScreenOverlay(
             },
             dismissButton = {
                 TextButton(onClick = { editingHeroId = null }) {
+                    Text("СКАСУВАТИ", color = TextMuted)
+                }
+            },
+        )
+    }
+
+    if (showLocalNickDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocalNickDialog = false },
+            containerColor = AsphaltDark,
+            title = { Text("Твоє ім'я (без Google)", color = SunsetGold) },
+            text = {
+                OutlinedTextField(
+                    value = localNickDraft,
+                    onValueChange = { localNickDraft = it.take(16) },
+                    singleLine = true,
+                    placeholder = { Text("Наприклад: Player1") },
+                    label = { Text("Нікнейм гравця") },
+                    modifier = Modifier.fillMaxWidth().testTag("local_nickname_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetLocalNickname(localNickDraft)
+                        nickInput = localNickDraft.trim().ifEmpty { "Player1" }
+                        showLocalNickDialog = false
+                    },
+                    modifier = Modifier.height(48.dp).testTag("local_nickname_save_button"),
+                ) {
+                    Text("ЗБЕРЕГТИ", color = RadarMint)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showLocalNickDialog = false },
+                    modifier = Modifier.height(48.dp),
+                ) {
                     Text("СКАСУВАТИ", color = TextMuted)
                 }
             },
@@ -622,6 +739,7 @@ fun PauseMenuOverlay(
     onResume: () -> Unit,
     onOpenGarage: () -> Unit,
     onOpenMap: () -> Unit,
+    onOpenInventory: () -> Unit = {},
     onSaveSlot: (Int) -> Unit,
     onLoadSlot: (Int) -> Unit,
     onTriggerWanted: () -> Unit,
@@ -714,6 +832,15 @@ fun PauseMenuOverlay(
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         )
                     }
+                }
+                OutlinedButton(
+                    onClick = onOpenInventory,
+                    border = BorderStroke(1.5.dp, Color(0xFFFF9F2E)),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_inventory_button"),
+                ) {
+                    Icon(Icons.Filled.Backpack, contentDescription = null, tint = Color(0xFFFF9F2E), modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("ІНВЕНТАР (${hud.playerNickname})", color = Color(0xFFFF9F2E), style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(
                     onClick = onReturnToTitle,

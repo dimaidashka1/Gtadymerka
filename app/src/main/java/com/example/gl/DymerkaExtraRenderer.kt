@@ -175,11 +175,11 @@ class DymerkaExtraRenderer(
         val poleCol = Color.rgb(112, 118, 126)
         val insCol = Color.rgb(198, 166, 128)
         val zLine = -11.8f
-        val startX = (((sim.camX - 210f) / 36f).toInt() * 36)
-        val endX = startX + 432
+        val startX = (((sim.camX - 180f) / 36f).toInt() * 36)
+        val endX = startX + 360
         for (px in startX..endX step 36) {
             val fx = px.toFloat()
-            if (abs(fx) < 16f || abs(fx - 36f) < 14f) continue
+            if (abs(fx) < 18f || abs(fx - 36f) < 14f || DymerkaWorldData.isOnCarRoad(fx, zLine, 1.5f)) continue
             // Vertical concrete utility pole + steel cross-arm + 2 ceramic insulators
             r.drawMesh(MeshPrimitives.cylinder, fx, 4.1f, zLine, 0.26f, 8.2f, 0.26f, poleCol)
             r.drawMesh(MeshPrimitives.cube, fx, 7.75f, zLine, 0.16f, 0.16f, 2.8f, Color.rgb(52, 58, 66))
@@ -205,20 +205,138 @@ class DymerkaExtraRenderer(
         val cz = sim.camZ
         val baseY = sim.camY - 4f
         val snowCol = Color.rgb(248, 252, 255)
-        for (i in 0 until 64) {
+        for (i in 0 until 48) {
             val h1 = (i * 73 % 100) / 100f - 0.5f
             val h2 = (i * 41 % 100) / 100f - 0.5f
             val fallSpeed = 1.6f + (i % 5) * 0.45f
-            val ySpan = 16f
+            val ySpan = 15f
             val rawY = (i * 1.9f - t * fallSpeed) % ySpan
             val y = baseY + (if (rawY < 0f) rawY + ySpan else rawY)
             val driftX = sin(t * 0.8f + i * 0.7f) * 1.4f
             val driftZ = cos(t * 0.65f + i * 0.9f) * 1.4f
-            val fx = cx + h1 * 34f + driftX
-            val fz = cz + h2 * 34f + driftZ
+            val fx = cx + h1 * 32f + driftX
+            val fz = cz + h2 * 32f + driftZ
             val sz = 0.09f + (i % 3) * 0.035f
             r.drawMesh(MeshPrimitives.cube, fx, y, fz, sz, sz, sz, snowCol, yaw = t * 40f + i * 15f, unlit = true)
         }
+    }
+
+    /**
+     * Original winter attraction: glowing Ice Skating Rink, festive wooden Christmas Market stalls,
+     * overhead warm festoon garlands, and giant/mini snowmen.
+     */
+    fun drawAuroraBorealis() {
+        val tod = sim.timeOfDay
+        if (tod == com.example.game.TimeOfDay.DAY) return
+        val alphaBase = if (tod == com.example.game.TimeOfDay.NIGHT) 0.28f else 0.12f
+        val t = sim.worldTime * 0.45f
+        val cx = sim.camX
+        val cz = sim.camZ - 165f
+        val colors = intArrayOf(
+            Color.rgb(42, 248, 178),
+            Color.rgb(58, 198, 255),
+            Color.rgb(168, 92, 255),
+            Color.rgb(66, 255, 206),
+        )
+        for (i in 0 until 4) {
+            val waveX = sin(t + i * 1.15f) * 28f
+            val waveY = 72f + i * 6.5f + cos(t * 0.8f + i) * 4f
+            val yaw = -14f + i * 9f + sin(t * 0.5f + i) * 4f
+            r.drawMesh(
+                MeshPrimitives.flatQuad,
+                cx + waveX + (i - 1.5f) * 32f,
+                waveY,
+                cz + i * 8f,
+                145f,
+                1f,
+                28f,
+                colors[i],
+                yaw = yaw,
+                pitch = 78f,
+                alpha = alphaBase,
+                unlit = true,
+            )
+        }
+    }
+
+    fun drawWinterFairAndIceRink() {
+        val rx = DymerkaWorldData.RINK_X
+        val rz = DymerkaWorldData.RINK_Z
+        if (r.isVisible(rx, rz, 200f, 22f)) {
+            val rinkW = 19f
+            val rinkD = 14f
+            // Shimmering glossy ice slab + frosty border
+            r.drawMesh(MeshPrimitives.cube, rx, 0.06f, rz, rinkW + 1.2f, 0.14f, rinkD + 1.2f, Color.rgb(236, 245, 255))
+            r.drawMesh(MeshPrimitives.cube, rx, 0.10f, rz, rinkW, 0.12f, rinkD, Color.rgb(168, 224, 255), shaderMode = 2f, specular = 0.96f)
+            // Wooden rink barriers with snow trim
+            val railCol = Color.rgb(112, 72, 42)
+            val snowTrim = Color.rgb(244, 249, 255)
+            r.drawMesh(MeshPrimitives.cube, rx, 0.55f, rz - rinkD * 0.5f, rinkW, 0.9f, 0.35f, railCol)
+            r.drawMesh(MeshPrimitives.cube, rx, 0.55f, rz + rinkD * 0.5f, rinkW, 0.9f, 0.35f, railCol)
+            r.drawMesh(MeshPrimitives.cube, rx - rinkW * 0.5f, 0.55f, rz, 0.35f, 0.9f, rinkD, railCol)
+            r.drawMesh(MeshPrimitives.cube, rx + rinkW * 0.5f, 0.55f, rz, 0.35f, 0.9f, rinkD, railCol)
+            r.drawMesh(MeshPrimitives.cube, rx, 1.03f, rz - rinkD * 0.5f, rinkW + 0.1f, 0.12f, 0.42f, snowTrim)
+            r.drawMesh(MeshPrimitives.cube, rx, 1.03f, rz + rinkD * 0.5f, rinkW + 0.1f, 0.12f, 0.42f, snowTrim)
+
+            // 4 corner holiday light poles with warm glowing festoon orbs
+            val poleCol = Color.rgb(66, 74, 86)
+            val warmGlow = Color.rgb(255, 214, 96)
+            for (sx in -1..1 step 2) {
+                for (sz in -1..1 step 2) {
+                    val px = rx + sx * (rinkW * 0.5f + 0.3f)
+                    val pz = rz + sz * (rinkD * 0.5f + 0.3f)
+                    r.drawMesh(MeshPrimitives.cylinder, px, 2.7f, pz, 0.2f, 5.4f, 0.2f, poleCol)
+                    r.drawMesh(MeshPrimitives.sphereLow, px, 5.5f, pz, 0.42f, 0.42f, 0.42f, warmGlow, unlit = true)
+                }
+            }
+            // Overhead festoon garlands crossing the rink
+            for (k in -2..2) {
+                val frac = k / 2.5f
+                val gx = rx + frac * (rinkW * 0.45f)
+                val pulse = sin(sim.worldTime * 3.2f + k) > -0.3f
+                val orbCol = when (kotlin.math.abs(k) % 3) {
+                    0 -> warmGlow
+                    1 -> Color.rgb(255, 78, 86)
+                    else -> Color.rgb(92, 224, 255)
+                }
+                r.drawMesh(MeshPrimitives.sphereLow, gx, 4.95f + kotlin.math.abs(frac) * 0.35f, rz - rinkD * 0.5f, 0.28f, 0.28f, 0.28f, orbCol, unlit = pulse)
+                r.drawMesh(MeshPrimitives.sphereLow, gx, 4.95f + kotlin.math.abs(frac) * 0.35f, rz + rinkD * 0.5f, 0.28f, 0.28f, 0.28f, orbCol, unlit = !pulse)
+            }
+
+            // 3 cozy Christmas market wooden stalls along the east edge
+            for (i in 0 until 3) {
+                val sx = rx + rinkW * 0.5f + 5.2f
+                val sz = rz - 5.2f + i * 5.2f
+                r.drawMesh(MeshPrimitives.cube, sx, 1.2f, sz, 3.2f, 2.4f, 3.4f, Color.rgb(122, 78, 44))
+                r.drawMesh(MeshPrimitives.cube, sx - 1.55f, 1.45f, sz, 0.25f, 1.1f, 2.7f, warmGlow, unlit = true)
+                val awningCol = if (i % 2 == 0) Color.rgb(198, 42, 46) else Color.rgb(26, 128, 68)
+                r.drawMesh(MeshPrimitives.cube, sx, 2.75f, sz, 3.8f, 0.32f, 4.0f, awningCol)
+                r.drawMesh(MeshPrimitives.cube, sx, 2.98f, sz, 3.9f, 0.16f, 4.1f, snowTrim)
+            }
+
+            // Giant Snowman beside the rink
+            drawSnowman(rx - rinkW * 0.5f - 3.6f, rz + 2.0f, 1.45f)
+        }
+
+        // Friendly mini-snowman near Central Christmas tree
+        val tx = DymerkaWorldData.CHRISTMAS_TREE_X + 6.4f
+        val tz = DymerkaWorldData.CHRISTMAS_TREE_Z
+        if (r.isVisible(tx, tz, 170f, 6f)) {
+            drawSnowman(tx, tz, 0.92f)
+        }
+    }
+
+    private fun drawSnowman(x: Float, z: Float, scale: Float) {
+        val snow = Color.rgb(246, 250, 255)
+        r.drawMesh(MeshPrimitives.sphereLow, x, 0.85f * scale, z, 1.5f * scale, 1.3f * scale, 1.5f * scale, snow)
+        r.drawMesh(MeshPrimitives.sphereLow, x, 2.05f * scale, z, 1.1f * scale, 1.0f * scale, 1.1f * scale, snow)
+        r.drawMesh(MeshPrimitives.sphereLow, x, 2.95f * scale, z, 0.72f * scale, 0.72f * scale, 0.72f * scale, snow)
+        // Red winter scarf & dark bucket hat
+        r.drawMesh(MeshPrimitives.cylinder, x, 2.52f * scale, z, 0.92f * scale, 0.24f * scale, 0.92f * scale, Color.rgb(218, 42, 48))
+        r.drawMesh(MeshPrimitives.cylinder, x, 3.38f * scale, z, 0.95f * scale, 0.12f * scale, 0.95f * scale, Color.rgb(34, 38, 46))
+        r.drawMesh(MeshPrimitives.cylinder, x, 3.66f * scale, z, 0.58f * scale, 0.56f * scale, 0.58f * scale, Color.rgb(42, 48, 58))
+        // Orange carrot nose pointing outward
+        r.drawMesh(MeshPrimitives.cone, x, 2.95f * scale, z + 0.48f * scale, 0.18f * scale, 0.52f * scale, 0.18f * scale, Color.rgb(255, 118, 28), pitch = 90f)
     }
 
     fun drawBribeStars(snap: GameSimulation.RenderFrameSnapshot) {

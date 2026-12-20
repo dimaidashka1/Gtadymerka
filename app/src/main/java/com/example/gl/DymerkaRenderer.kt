@@ -204,25 +204,26 @@ class DymerkaRenderer(
             when (tod) {
                 TimeOfDay.SUNSET -> {
                     shader.set3f(shader.uLightDir, 0.72f, 0.34f, 0.55f)
-                    shader.set3f(shader.uSkyAmbient, 0.52f, 0.42f, 0.46f)
-                    shader.set3f(shader.uGroundAmbient, 0.30f, 0.22f, 0.18f)
-                    shader.set3f(shader.uLightColor, 1.0f, 0.76f, 0.46f)
+                    shader.set3f(shader.uSkyAmbient, 0.58f, 0.48f, 0.58f)
+                    shader.set3f(shader.uGroundAmbient, 0.36f, 0.34f, 0.42f)
+                    shader.set3f(shader.uLightColor, 1.0f, 0.80f, 0.56f)
                 }
                 TimeOfDay.DAY -> {
-                    shader.set3f(shader.uLightDir, 0.45f, 0.85f, 0.35f)
-                    shader.set3f(shader.uSkyAmbient, 0.58f, 0.64f, 0.74f)
-                    shader.set3f(shader.uGroundAmbient, 0.36f, 0.36f, 0.32f)
-                    shader.set3f(shader.uLightColor, 1.0f, 0.96f, 0.88f)
+                    shader.set3f(shader.uLightDir, 0.45f, 0.86f, 0.35f)
+                    shader.set3f(shader.uSkyAmbient, 0.62f, 0.72f, 0.86f)
+                    shader.set3f(shader.uGroundAmbient, 0.46f, 0.50f, 0.56f)
+                    shader.set3f(shader.uLightColor, 1.0f, 0.98f, 0.95f)
                 }
                 TimeOfDay.NIGHT -> {
-                    shader.set3f(shader.uLightDir, -0.35f, 0.75f, 0.4f)
-                    shader.set3f(shader.uSkyAmbient, 0.24f, 0.30f, 0.46f)
-                    shader.set3f(shader.uGroundAmbient, 0.12f, 0.14f, 0.22f)
-                    shader.set3f(shader.uLightColor, 0.54f, 0.66f, 0.94f)
+                    shader.set3f(shader.uLightDir, -0.35f, 0.78f, 0.4f)
+                    shader.set3f(shader.uSkyAmbient, 0.24f, 0.34f, 0.54f)
+                    shader.set3f(shader.uGroundAmbient, 0.14f, 0.20f, 0.32f)
+                    shader.set3f(shader.uLightColor, 0.62f, 0.76f, 1.0f)
                 }
             }
 
             drawSkyDome()
+            extraRenderer.drawAuroraBorealis()
             drawGroundAndRoads()
             drawWheatFields()
             drawFootballPitch()
@@ -242,6 +243,7 @@ class DymerkaRenderer(
             drawProps()
             drawCentralFlags()
             extraRenderer.drawChristmasTree()
+            extraRenderer.drawWinterFairAndIceRink()
             drawRamps()
             drawTrees()
             drawLamps()
@@ -947,7 +949,7 @@ class DymerkaRenderer(
         val trees = DymerkaWorldData.trees
         for (i in 0 until trees.size) {
             val t = trees[i]
-            if (!isVisible(t.x, t.z, 220f, 14f)) continue
+            if (!isVisible(t.x, t.z, 185f, 14f)) continue
             val s = t.scale
             drawMesh(MeshPrimitives.cylinder, t.x, 1.8f * s, t.z, 0.55f * s, 3.6f * s, 0.55f * s, Color.rgb(92, 66, 48))
             if (t.isPine) {
@@ -968,7 +970,7 @@ class DymerkaRenderer(
         val lamps = DymerkaWorldData.lamps
         for (i in 0 until lamps.size) {
             val l = lamps[i]
-            if (!isVisible(l.x, l.z, 195f, 12f)) continue
+            if (!isVisible(l.x, l.z, 165f, 12f)) continue
             drawMesh(MeshPrimitives.cylinder, l.x, 3.2f, l.z, 0.22f, 6.4f, 0.22f, Color.rgb(66, 72, 82))
             drawMesh(MeshPrimitives.cube, l.x, 6.4f, l.z, 0.85f, 0.28f, 0.85f, bulbColor, unlit = isLit)
             if (sim.timeOfDay == TimeOfDay.NIGHT) {
@@ -1232,103 +1234,146 @@ class DymerkaRenderer(
         val wheelY = eyeY - 0.19f
         val wheelZ = 0.79f
 
-        fun loc(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false) {
+        fun loc(
+            lx: Float,
+            ly: Float,
+            lz: Float,
+            sx: Float,
+            sy: Float,
+            sz: Float,
+            col: Int,
+            mesh: MeshBuffer = MeshPrimitives.cube,
+            unlit: Boolean = false,
+            extraPitch: Float = 0f,
+            extraRoll: Float = 0f,
+            spec: Float = 0.25f,
+            mode: Float = 0f,
+        ) {
             val wx = v.x + lx * cosY + lz * sinY
             val wz = v.z - lx * sinY + lz * cosY
-            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw, pitch = v.pitch, unlit = unlit, shaderMode = 0f, specular = 0.12f)
+            drawMesh(
+                mesh,
+                wx,
+                v.y + ly,
+                wz,
+                sx,
+                sy,
+                sz,
+                col,
+                yaw = v.yaw,
+                pitch = v.pitch + extraPitch,
+                roll = extraRoll,
+                unlit = unlit,
+                shaderMode = mode,
+                specular = spec,
+            )
         }
 
-        // Matte dashboard & backlit instrument gauges
-        loc(0f, dashY, dashZ, w * 0.88f, 0.18f, 0.42f, Color.rgb(26, 30, 38))
-        loc(0f, dashY + 0.06f, dashZ - 0.18f, 0.42f, 0.09f, 0.05f, Color.rgb(16, 22, 30))
-        loc(-0.08f, dashY + 0.06f, dashZ - 0.21f, 0.11f, 0.05f, 0.02f, Color.rgb(34, 229, 139), unlit = true)
-        loc(0.08f, dashY + 0.06f, dashZ - 0.21f, 0.11f, 0.05f, 0.02f, Color.rgb(42, 188, 255), unlit = true)
+        // Matte dashboard & backlit animated digital instrument cluster
+        val speedRatio = (kotlin.math.abs(v.speed) / v.type.maxSpeed.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        loc(0f, dashY, dashZ, w * 0.88f, 0.18f, 0.42f, Color.rgb(24, 28, 36))
+        loc(0f, dashY + 0.065f, dashZ - 0.18f, 0.44f, 0.095f, 0.05f, Color.rgb(12, 18, 26))
+        val barCol = when {
+            speedRatio > 0.82f -> Color.rgb(255, 76, 86)
+            speedRatio > 0.52f -> Color.rgb(255, 206, 42)
+            else -> Color.rgb(34, 229, 139)
+        }
+        val barW = 0.04f + speedRatio * 0.28f
+        loc(-0.14f + barW * 0.5f, dashY + 0.072f, dashZ - 0.21f, barW, 0.022f, 0.015f, barCol, unlit = true)
+        loc(-0.09f, dashY + 0.046f, dashZ - 0.21f, 0.11f, 0.018f, 0.015f, Color.rgb(58, 198, 255), unlit = true)
+        loc(0.09f, dashY + 0.046f, dashZ - 0.21f, 0.11f, 0.018f, 0.015f, Color.rgb(186, 226, 255), unlit = true)
 
-        // Steering column shaft
-        loc(0f, (wheelY + dashY) * 0.5f - 0.02f, (wheelZ + dashZ) * 0.5f, 0.06f, 0.06f, 0.22f, Color.rgb(36, 40, 48))
+        // Solid steering column shaft
+        loc(0f, (wheelY + dashY) * 0.5f - 0.02f, (wheelZ + dashZ) * 0.5f, 0.062f, 0.062f, 0.22f, Color.rgb(34, 38, 46), MeshPrimitives.cylinder, extraPitch = 90f)
 
-        // Positive spinRad when steerAngle < 0 (turning RIGHT) moves wheel top to screen right (lx < 0)
+        // Exact wheel orientation matching vehicle yaw + ergonomic tilt toward driver
         val spinRad = -v.steerAngle * 0.088f
+        val spinDeg = spinRad * (180f / Math.PI.toFloat())
         val tiltRad = 0.36f
+        val tiltDeg = -tiltRad * (180f / Math.PI.toFloat())
         val cosT = cos(tiltRad)
         val sinT = sin(tiltRad)
 
-        // Center hub + Ukrainian emblem accent
-        loc(0f, wheelY, wheelZ, 0.095f, 0.095f, 0.055f, Color.rgb(34, 38, 46), MeshPrimitives.sphereLow)
-        loc(0f, wheelY + 0.005f, wheelZ - 0.026f, 0.042f, 0.042f, 0.015f, Color.rgb(255, 208, 38), unlit = true)
+        // Sculpted center airbag hub + silver trim ring + gold Ukrainian emblem accent
+        loc(0f, wheelY, wheelZ, 0.112f, 0.112f, 0.042f, Color.rgb(32, 36, 44), MeshPrimitives.cylinder, extraPitch = 90f + tiltDeg, extraRoll = spinDeg, spec = 0.35f)
+        loc(0f, wheelY, wheelZ - 0.014f, 0.086f, 0.086f, 0.018f, Color.rgb(188, 196, 210), MeshPrimitives.cylinder, extraPitch = 90f + tiltDeg, extraRoll = spinDeg, spec = 0.85f, mode = 2f)
+        loc(0f, wheelY, wheelZ - 0.022f, 0.044f, 0.044f, 0.014f, Color.rgb(255, 208, 38), unlit = true, extraPitch = tiltDeg, extraRoll = spinDeg)
 
         if (isYoke) {
-            val halfSpan = 0.19f
-            for (s in -3..3) {
-                val dist = s * (halfSpan / 3f)
-                val rx = cos(spinRad) * dist
-                val ry = sin(spinRad) * dist
-                loc(rx, wheelY + ry * cosT, wheelZ - ry * sinT, 0.044f, 0.036f, 0.034f, Color.rgb(32, 36, 44))
-            }
-            // Left & right aircraft yoke horns + gold top grips
+            // Solid aircraft yoke crossbar + two solid angled control horns
+            loc(0f, wheelY, wheelZ, 0.38f, 0.036f, 0.036f, Color.rgb(36, 42, 52), extraPitch = tiltDeg, extraRoll = spinDeg, spec = 0.45f)
             for (side in -1..1 step 2) {
-                val dirX = side * halfSpan
-                for (hStep in 1..2) {
-                    val upY = hStep * 0.048f
-                    val rx = cos(spinRad) * dirX - sin(spinRad) * upY
-                    val ry = sin(spinRad) * dirX + cos(spinRad) * upY
-                    val col = if (hStep == 2) Color.rgb(255, 204, 24) else Color.rgb(42, 46, 56)
-                    loc(rx, wheelY + ry * cosT, wheelZ - ry * sinT, 0.042f, 0.046f, 0.036f, col, MeshPrimitives.sphereLow, unlit = hStep == 2)
-                }
+                val hx = side * 0.185f
+                val hy = 0.068f
+                val rx = cos(spinRad) * hx - sin(spinRad) * hy
+                val ry = sin(spinRad) * hx + cos(spinRad) * hy
+                loc(rx, wheelY + ry * cosT, wheelZ - ry * sinT, 0.036f, 0.145f, 0.036f, Color.rgb(30, 34, 42), extraPitch = tiltDeg, extraRoll = spinDeg, spec = 0.4f)
+                val gx = cos(spinRad) * hx - sin(spinRad) * 0.132f
+                val gy = sin(spinRad) * hx + cos(spinRad) * 0.132f
+                loc(gx, wheelY + gy * cosT, wheelZ - gy * sinT, 0.042f, 0.028f, 0.042f, Color.rgb(255, 204, 24), unlit = true, extraPitch = tiltDeg, extraRoll = spinDeg)
             }
             return
         }
 
+        // Solid smooth continuous 3D torus steering wheel rim (1 GPU draw call — ZERO dots!)
+        val rimDiam = 0.344f
+        loc(
+            0f,
+            wheelY,
+            wheelZ,
+            rimDiam,
+            rimDiam,
+            rimDiam,
+            Color.rgb(28, 32, 40),
+            mesh = MeshPrimitives.steeringWheelRim,
+            extraPitch = tiltDeg,
+            extraRoll = spinDeg,
+            spec = 0.55f,
+            mode = 2f,
+        )
+
+        // Inner satin brushed-aluminum accent ring hugging hub
         val radius = 0.172f
-        val rimSegments = 16
-        val twoPi = (Math.PI * 2.0).toFloat()
         val halfPi = (Math.PI * 0.5).toFloat()
 
-        // Smooth circular steering wheel rim with rotating gold top-center stripe
-        for (i in 0 until rimSegments) {
-            val theta = (i.toFloat() / rimSegments) * twoPi
-            val a = theta + spinRad
-            val rx = cos(a) * radius
-            val ry = sin(a) * radius
-            val isTopStripe = i == 4 // theta == PI / 2 (12 o'clock marker)
-            val rimCol = when {
-                isTopStripe -> Color.rgb(255, 204, 24)
-                i % 2 == 0 -> Color.rgb(24, 28, 34)
-                else -> Color.rgb(46, 52, 62)
-            }
+        // Sporty gold 12-o'clock top-center centering leather band
+        val topAngle = halfPi + spinRad
+        val tx = cos(topAngle) * radius
+        val ty = sin(topAngle) * radius
+        loc(
+            tx,
+            wheelY + ty * cosT,
+            wheelZ - ty * sinT,
+            0.036f,
+            0.042f,
+            0.044f,
+            Color.rgb(255, 204, 24),
+            unlit = true,
+            extraPitch = tiltDeg,
+            extraRoll = spinDeg,
+        )
+
+        // 3 solid brushed-metal spokes connecting hub to rim (left, right, bottom)
+        val spokeAngles = floatArrayOf(0f, Math.PI.toFloat(), -halfPi)
+        for (i in 0 until spokeAngles.size) {
+            val a = spokeAngles[i] + spinRad
+            val rMid = radius * 0.52f
+            val rx = cos(a) * rMid
+            val ry = sin(a) * rMid
+            val deg = a * (180f / Math.PI.toFloat())
             loc(
                 rx,
                 wheelY + ry * cosT,
                 wheelZ - ry * sinT,
-                if (isTopStripe) 0.054f else 0.044f,
-                if (isTopStripe) 0.054f else 0.044f,
-                0.038f,
-                rimCol,
-                MeshPrimitives.sphereLow,
-                unlit = isTopStripe,
+                radius * 0.92f,
+                0.032f,
+                0.022f,
+                Color.rgb(172, 182, 196),
+                extraPitch = tiltDeg,
+                extraRoll = deg,
+                spec = 0.85f,
+                mode = 2f,
             )
-        }
-
-        // 3 spokes rotating with the steering wheel (left, right, bottom)
-        for (spokeIdx in 0..2) {
-            val spokeAngle = when (spokeIdx) {
-                0 -> 0f
-                1 -> Math.PI.toFloat()
-                else -> -halfPi
-            } + spinRad
-            for (step in 1..3) {
-                val r = radius * (step * 0.25f)
-                val rx = cos(spokeAngle) * r
-                val ry = sin(spokeAngle) * r
-                loc(
-                    rx,
-                    wheelY + ry * cosT,
-                    wheelZ - ry * sinT,
-                    0.038f, 0.038f, 0.028f,
-                    Color.rgb(168, 176, 190),
-                    MeshPrimitives.sphereLow,
-                )
-            }
         }
     }
 

@@ -79,6 +79,7 @@ object MeshPrimitives {
     lateinit var rampWedge: MeshBuffer
     lateinit var openCylinder: MeshBuffer
     lateinit var sphereLow: MeshBuffer
+    lateinit var steeringWheelRim: MeshBuffer
 
     fun init() {
         cube = buildCube().apply { uploadToGpu() }
@@ -90,6 +91,7 @@ object MeshPrimitives {
         gableRoof = buildGableRoof().apply { uploadToGpu() }
         rampWedge = buildRampWedge().apply { uploadToGpu() }
         sphereLow = buildSphere(10, 7).apply { uploadToGpu() }
+        steeringWheelRim = buildTorus(majorR = 0.5f, minorR = 0.068f, majorSegs = 36, minorSegs = 12).apply { uploadToGpu() }
         isReady = true
     }
 
@@ -270,6 +272,44 @@ object MeshPrimitives {
                 d.vert(x00 * r, y00 * r, z00 * r, x00, y00, z00, j.toFloat() / slices, i.toFloat() / stacks)
                 d.vert(x11 * r, y11 * r, z11 * r, x11, y11, z11, (j + 1).toFloat() / slices, (i + 1).toFloat() / stacks)
                 d.vert(x01 * r, y01 * r, z01 * r, x01, y01, z01, (j + 1).toFloat() / slices, i.toFloat() / stacks)
+            }
+        }
+        return MeshBuffer(d.toFloatArray())
+    }
+
+    /**
+     * Smooth solid 3D torus in the XY plane around the Z axis (for steering wheel rims).
+     */
+    private fun buildTorus(majorR: Float, minorR: Float, majorSegs: Int, minorSegs: Int): MeshBuffer {
+        val d = mutableListOf<Float>()
+        val twoPi = (2.0 * PI).toFloat()
+        for (i in 0 until majorSegs) {
+            val u0 = i.toFloat() / majorSegs
+            val u1 = (i + 1).toFloat() / majorSegs
+            val th0 = u0 * twoPi
+            val th1 = u1 * twoPi
+            val c0 = cos(th0); val s0 = sin(th0)
+            val c1 = cos(th1); val s1 = sin(th1)
+            for (j in 0 until minorSegs) {
+                val v0 = j.toFloat() / minorSegs
+                val v1 = (j + 1).toFloat() / minorSegs
+                val ph0 = v0 * twoPi
+                val ph1 = v1 * twoPi
+                val cp0 = cos(ph0); val sp0 = sin(ph0)
+                val cp1 = cos(ph1); val sp1 = sin(ph1)
+
+                fun addPt(ct: Float, st: Float, cp: Float, sp: Float, u: Float, v: Float) {
+                    val rr = majorR + minorR * cp
+                    d.vert(rr * ct, rr * st, minorR * sp, cp * ct, cp * st, sp, u, v)
+                }
+
+                addPt(c0, s0, cp0, sp0, u0, v0)
+                addPt(c1, s1, cp0, sp0, u1, v0)
+                addPt(c1, s1, cp1, sp1, u1, v1)
+
+                addPt(c0, s0, cp0, sp0, u0, v0)
+                addPt(c1, s1, cp1, sp1, u1, v1)
+                addPt(c0, s0, cp1, sp1, u0, v1)
             }
         }
         return MeshBuffer(d.toFloatArray())

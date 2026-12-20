@@ -33,12 +33,15 @@ import com.example.game.GamePhase
 import com.example.game.GameSaveStore
 import com.example.game.GameSimulation
 import com.example.game.MultiplayerMemberSnapshot
+import com.example.game.NewYearMusicEngine
 import com.example.game.SoundEngine
 import com.example.gl.DymerkaRenderer
 import com.example.ui.CompanyIntroOverlay
 import com.example.ui.FullMapOverlay
 import com.example.ui.GameControlsOverlay
 import com.example.ui.GarageOverlay
+import com.example.ui.InventoryOverlay
+import com.example.ui.LoadingScreenOverlay
 import com.example.ui.PauseMenuOverlay
 import com.example.ui.PhoneOverlay
 import com.example.ui.ShopOverlay
@@ -51,16 +54,19 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var soundEngine: SoundEngine
+    private lateinit var newYearMusic: NewYearMusicEngine
     private lateinit var simulation: GameSimulation
     private lateinit var authHelper: GoogleAuthHelper
     private lateinit var multiplayerRepo: MultiplayerRepository
     private var glView: GLSurfaceView? = null
+    private var appPaused = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         soundEngine = SoundEngine()
+        newYearMusic = NewYearMusicEngine()
         simulation = GameSimulation(soundEngine)
         simulation.attachSaveStore(GameSaveStore(this))
         simulation.voice.attachContext(this)
@@ -73,6 +79,7 @@ class MainActivity : ComponentActivity() {
                 DymerkaGameRoot(
                     sim = simulation,
                     soundEngine = soundEngine,
+                    newYearMusic = newYearMusic,
                     authHelper = authHelper,
                     multiplayerRepo = multiplayerRepo,
                     onGlViewCreated = { glView = it },
@@ -103,8 +110,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        appPaused = false
         window.decorView.post { hideSystemBars() }
         simulation.radio.syncState(soundEngine.enabled, simulation.radio.inVehicle, false)
+        newYearMusic.syncMenuState(
+            inMenu = simulation.phase == GamePhase.TITLE,
+            soundEnabled = soundEngine.enabled,
+            appPaused = false,
+        )
         try {
             glView?.onResume()
         } catch (t: Throwable) {
@@ -113,8 +126,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        appPaused = true
         simulation.resetInput()
         simulation.radio.syncState(soundEngine.enabled, simulation.radio.inVehicle, true)
+        newYearMusic.stop()
         try {
             glView?.onPause()
         } catch (t: Throwable) {
@@ -128,6 +143,7 @@ class MainActivity : ComponentActivity() {
             authHelper.release()
             simulation.voice.release()
             simulation.radio.release()
+            newYearMusic.release()
             soundEngine.release()
         } catch (t: Throwable) {
             Log.w("MainActivity", "soundEngine.release failed", t)
@@ -140,6 +156,7 @@ class MainActivity : ComponentActivity() {
 private fun DymerkaGameRoot(
     sim: GameSimulation,
     soundEngine: SoundEngine,
+    newYearMusic: NewYearMusicEngine,
     authHelper: GoogleAuthHelper,
     multiplayerRepo: MultiplayerRepository,
     onGlViewCreated: (GLSurfaceView) -> Unit,
@@ -153,6 +170,17 @@ private fun DymerkaGameRoot(
     var roomBusy by remember { mutableStateOf(false) }
     var roomError by remember { mutableStateOf<String?>(null) }
     var showIntro by remember { mutableStateOf(true) }
+    var showInventory by remember { mutableStateOf(false) }
+    var showLoadingScreen by remember { mutableStateOf(false) }
+    var pendingLoadSlot by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(hud.phase, hud.soundEnabled, showIntro, showLoadingScreen) {
+        newYearMusic.syncMenuState(
+            inMenu = hud.phase == GamePhase.TITLE && !showIntro && !showLoadingScreen,
+            soundEnabled = hud.soundEnabled,
+            appPaused = false,
+        )
+    }
 
     // Silent Credential Manager auto sign-in for returning Google users
     LaunchedEffect(Unit) {
@@ -314,11 +342,22 @@ private fun DymerkaGameRoot(
                         hud = sim.buildHudSnapshot()
                     },
                     onPlay = {
-                        sim.startGame()
-                        hud = sim.buildHudSnapshot()
+                        pendingLoadSlot = null
+                        showLoadingScreen = true
+                        newYearMusic.stop()
                     },
                     onLoadSlot = { slot ->
-                        sim.loadGame(slot)
+                        pendingLoadSlot = slot
+                        showLoadingScreen = true
+                        newYearMusic.stop()
+                    },
+                    onSetLocalNickname = { name ->
+                        sim.setLocalNickname(name)
+                        hud = sim.buildHudSnapshot()
+                    },
+                    onOpenInventory = { showInventory = true },
+                    onToggleSound = {
+                        sim.toggleSound()
                         hud = sim.buildHudSnapshot()
                     },
                     onCheckNickname = { name ->
@@ -535,6 +574,7 @@ private fun DymerkaGameRoot(
                             sim.setMapVisible(true)
                             hud = sim.buildHudSnapshot()
                         },
+                        onOpenInventory = { showInventory = true },
                         onSaveSlot = { slot ->
                             sim.saveGame(slot)
                             hud = sim.buildHudSnapshot()
@@ -671,6 +711,37 @@ private fun DymerkaGameRoot(
                 },
                 onClose = {
                     sim.closeTrainDestinations()
+                    hud = sim.buildHudSnapshot()
+                },
+            )
+        }
+
+        if (showInventory) {
+            InventoryOverlay(
+                hud = hud,
+                canUseConsumables = hud.phase != GamePhase.TITLE,
+                onUseItem = { kind ->
+                    sim.useInventoryItem(kind)
+                    hud = sim.buildHudSnapshot()
+                },
+                onClose = { showInventory = false },
+            )
+        }
+
+        if (showLoadingScreen) {
+            val activeHeroName = when (hud.activeHeroId) {
+                1 -> hud.hero2Name
+                2 -> hud.hero3Name
+                else -> hud.hero1Name
+            }
+            LoadingScreenOverlay(
+                playerNickname = hud.playerNickname,
+                heroName = activeHeroName,
+                onLoaded = {
+                    val slot = pendingLoadSlot
+                    pendingLoadSlot = null
+                    showLoadingScreen = false
+                    if (slot != null) sim.loadGame(slot) else sim.startGame()
                     hud = sim.buildHudSnapshot()
                 },
             )

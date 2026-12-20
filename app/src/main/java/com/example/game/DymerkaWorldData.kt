@@ -89,15 +89,17 @@ object DymerkaWorldData {
     const val MILITARY_SPAWN_X = 165f
     const val MILITARY_SPAWN_Z = -14175f
 
-    // Flagpoles & Festive Central Christmas Tree (Ялинка) — safely off the main roads!
+    // Festive Central Christmas Tree (Ялинка) & Winter Fair Ice Rink — strictly off all car roads!
     const val CHRISTMAS_TREE_X = -16.8f
     const val CHRISTMAS_TREE_Z = 16.8f
     const val CHRISTMAS_TREE_RADIUS = 3.2f
+    const val RINK_X = 102f
+    const val RINK_Z = -84f
 
     val flagPositions: List<Pair<Float, Float>> = listOf(
-        -7.5f to -7.5f,
-        7.5f to -7.5f,
-        0f to -30f,
+        -16.5f to -15.5f,
+        16.5f to -15.5f,
+        14.5f to 15.5f,
     )
 
     // 18 distinct well-separated locations for up to 6 random Police Bribe Stars (never clustered together)
@@ -239,6 +241,21 @@ object DymerkaWorldData {
         add(Building("apt_2", "Новобудова", BuildingKind.APARTMENT, 96f, -18f, 7.5f, 8.5f, 18.0f, Color.rgb(228, 196, 176), Color.rgb(86, 94, 106)))
         add(Building("apt_3", "ЖК Димерка", BuildingKind.APARTMENT, 134f, 26f, 10f, 10f, 17.5f, Color.rgb(222, 226, 234), Color.rgb(74, 88, 108)))
         add(Building("apt_4", "ЖК Соборний", BuildingKind.APARTMENT, 134f, -26f, 10f, 9f, 16.0f, Color.rgb(232, 212, 192), Color.rgb(86, 94, 106)))
+        // Expanded Winter Districts of Velyka Dymerka
+        add(Building("apt_winter_1", "ЖК Зимовий Парк", BuildingKind.APARTMENT, 172f, -26f, 10.5f, 9.5f, 19.5f, Color.rgb(226, 234, 246), Color.rgb(52, 86, 132)))
+        add(Building("apt_winter_2", "ЖК Північна Зірка", BuildingKind.APARTMENT, 172f, 26f, 10.5f, 9.5f, 21.0f, Color.rgb(238, 228, 214), Color.rgb(72, 92, 118)))
+        add(Building("tc_dymerka", "ТЦ Димерка Сіті", BuildingKind.FORA, -172f, -26f, 13.5f, 9.0f, 9.2f, Color.rgb(236, 242, 248), Color.rgb(34, 128, 188)))
+        add(Building("cafe_winter", "Кав'ярня Сніжинка", BuildingKind.CAFE, 54f, -72f, 6.2f, 5.0f, 4.8f, Color.rgb(248, 232, 214), Color.rgb(186, 56, 48), true))
+        for (i in 0 until 6) {
+            val hx = 214f + (i % 3) * 34f
+            val hz = -88f - (i / 3) * 44f
+            add(Building("h_ext_e_$i", "Східний Ліс", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.4f + (i % 2) * 0.35f, Color.rgb(240, 236, 226), Color.rgb(66, 108, 148), true))
+        }
+        for (i in 0 until 4) {
+            val hx = -218f - (i % 2) * 36f
+            val hz = -88f - (i / 2) * 42f
+            add(Building("h_ext_w_$i", "Західний Проспект", BuildingKind.HOUSE, hx, hz, 5.8f, 4.8f, 4.3f, Color.rgb(244, 230, 216), Color.rgb(172, 68, 52), true))
+        }
 
         // West industrial & warehouse zone (Промзона)
         add(Building("wh_1", "Промзона / Склад", BuildingKind.WAREHOUSE, -138f, 26f, 16f, 10f, 8.5f, Color.rgb(174, 180, 190), Color.rgb(84, 96, 114)))
@@ -376,6 +393,20 @@ object DymerkaWorldData {
         add(Building("kyiv_bank", "НБУ • Банк Києва", BuildingKind.BANK, -12842f, 48f, 10.5f, 6.5f, 9.6f, Color.rgb(232, 236, 242), Color.rgb(24, 134, 72)))
     }
 
+    /**
+     * Strict check whether (x, z) lies inside any vehicle asphalt road or railway corridor.
+     */
+    fun isOnCarRoad(x: Float, z: Float, margin: Float = 0f): Boolean {
+        if (kotlin.math.abs(z - RAIL_Z) < 6.0f + margin) return true
+        for (r in roads) {
+            if (r.isSidewalk) continue
+            if (kotlin.math.abs(x - r.x) < r.halfW + margin &&
+                kotlin.math.abs(z - r.z) < r.halfD + margin
+            ) return true
+        }
+        return false
+    }
+
     val busStops: List<Pair<Float, Float>> = listOf(
         19f to -11.4f,
         -28f to 11.4f,
@@ -387,51 +418,51 @@ object DymerkaWorldData {
         -680f to 11.4f,
         1180f to -11.4f,
         -1180f to 11.4f,
-    )
+    ).filter { (bx, bz) -> !isOnCarRoad(bx, bz, 1.4f) }
 
     val props: List<WorldProp> = buildList {
-        // Central Square flowerbeds & benches
-        add(WorldProp(PropKind.FLOWERBED, -13f, -13f))
-        add(WorldProp(PropKind.FLOWERBED, 13f, -13f))
-        add(WorldProp(PropKind.FLOWERBED, -13f, 13f))
-        add(WorldProp(PropKind.FLOWERBED, 13f, 13f))
-        add(WorldProp(PropKind.BENCH, -10f, 16f, yaw = 0f))
-        add(WorldProp(PropKind.BENCH, 10f, 16f, yaw = 0f))
-        add(WorldProp(PropKind.BENCH, -16f, -10f, yaw = 90f))
-        add(WorldProp(PropKind.BENCH, 16f, -10f, yaw = -90f))
+        // Central Square flowerbeds & benches (strictly outside vehicle lanes)
+        add(WorldProp(PropKind.FLOWERBED, -13.5f, -13.5f))
+        add(WorldProp(PropKind.FLOWERBED, 13.5f, -13.5f))
+        add(WorldProp(PropKind.FLOWERBED, -13.5f, 13.5f))
+        add(WorldProp(PropKind.FLOWERBED, 13.5f, 13.5f))
+        add(WorldProp(PropKind.BENCH, -10.5f, 16f, yaw = 0f))
+        add(WorldProp(PropKind.BENCH, 10.5f, 16f, yaw = 0f))
+        add(WorldProp(PropKind.BENCH, -16f, -10.5f, yaw = 90f))
+        add(WorldProp(PropKind.BENCH, 16f, -10.5f, yaw = -90f))
 
-        // Park benches near the Lake
-        add(WorldProp(PropKind.BENCH, LAKE_X - LAKE_HALF_W - 4f, LAKE_Z - 6f, yaw = 90f))
-        add(WorldProp(PropKind.BENCH, LAKE_X - LAKE_HALF_W - 4f, LAKE_Z + 8f, yaw = 90f))
-        add(WorldProp(PropKind.BENCH, LAKE_X, LAKE_Z + LAKE_HALF_D + 4f, yaw = 180f))
+        // Park benches near the Winter Ice Rink
+        add(WorldProp(PropKind.BENCH, RINK_X - 12.5f, RINK_Z - 4f, yaw = 90f))
+        add(WorldProp(PropKind.BENCH, RINK_X - 12.5f, RINK_Z + 4f, yaw = 90f))
+        add(WorldProp(PropKind.BENCH, RINK_X, RINK_Z + 10.2f, yaw = 180f))
 
-        // Traffic lights at main intersections
+        // Traffic lights strictly on curb corners
         val intersections = listOf(
             0f to 0f, 0f to -56f, 0f to 64f, -68f to 0f, 68f to 0f,
             260f to 0f, -260f to 0f, 560f to 0f, -560f to 0f, 1100f to 0f, -1100f to 0f,
         )
         for ((ix, iz) in intersections) {
-            add(WorldProp(PropKind.TRAFFIC_LIGHT, ix + 10.5f, iz + 10.5f, yaw = 0f))
-            add(WorldProp(PropKind.TRAFFIC_LIGHT, ix - 10.5f, iz - 10.5f, yaw = 180f))
+            add(WorldProp(PropKind.TRAFFIC_LIGHT, ix + 10.8f, iz + 10.8f, yaw = 0f))
+            add(WorldProp(PropKind.TRAFFIC_LIGHT, ix - 10.8f, iz - 10.8f, yaw = 180f))
         }
 
         // Wooden fences along private yards
         for (fx in listOf(-86f, -96f, 86f, 96f, -120f, 120f)) {
-            add(WorldProp(PropKind.FENCE, fx, -11.5f, yaw = 0f))
-            add(WorldProp(PropKind.FENCE, fx, 11.5f, yaw = 0f))
+            add(WorldProp(PropKind.FENCE, fx, -11.8f, yaw = 0f))
+            add(WorldProp(PropKind.FENCE, fx, 11.8f, yaw = 0f))
         }
 
         // Highway billboards across the 12 km² map
-        add(WorldProp(PropKind.BILLBOARD, 115f, -12f, yaw = 0f))
-        add(WorldProp(PropKind.BILLBOARD, -115f, 12f, yaw = 180f))
-        add(WorldProp(PropKind.BILLBOARD, 12f, -140f, yaw = 90f))
-        add(WorldProp(PropKind.BILLBOARD, -12f, 160f, yaw = -90f))
-        add(WorldProp(PropKind.BILLBOARD, 310f, -12f, yaw = 0f))
-        add(WorldProp(PropKind.BILLBOARD, -310f, 12f, yaw = 180f))
-        add(WorldProp(PropKind.BILLBOARD, 740f, -12f, yaw = 0f))
-        add(WorldProp(PropKind.BILLBOARD, -740f, 12f, yaw = 180f))
-        add(WorldProp(PropKind.BILLBOARD, 1180f, -12f, yaw = 0f))
-        add(WorldProp(PropKind.BILLBOARD, -1180f, 12f, yaw = 180f))
+        add(WorldProp(PropKind.BILLBOARD, 115f, -12.5f, yaw = 0f))
+        add(WorldProp(PropKind.BILLBOARD, -115f, 12.5f, yaw = 180f))
+        add(WorldProp(PropKind.BILLBOARD, 12.5f, -140f, yaw = 90f))
+        add(WorldProp(PropKind.BILLBOARD, -12.5f, 160f, yaw = -90f))
+        add(WorldProp(PropKind.BILLBOARD, 310f, -12.5f, yaw = 0f))
+        add(WorldProp(PropKind.BILLBOARD, -310f, 12.5f, yaw = 180f))
+        add(WorldProp(PropKind.BILLBOARD, 740f, -12.5f, yaw = 0f))
+        add(WorldProp(PropKind.BILLBOARD, -740f, 12.5f, yaw = 180f))
+        add(WorldProp(PropKind.BILLBOARD, 1180f, -12.5f, yaw = 0f))
+        add(WorldProp(PropKind.BILLBOARD, -1180f, 12.5f, yaw = 180f))
 
         // Golden hay bales scattered around all 16 wheat fields!
         for (wf in wheatFields) {
@@ -452,13 +483,18 @@ object DymerkaWorldData {
         add(WorldProp(PropKind.TRANSFORMER, -12834f, 92f, yaw = 0f))
         add(WorldProp(PropKind.TRANSFORMER, -12766f, 92f, yaw = 0f))
         add(WorldProp(PropKind.TRANSFORMER, -12858f, -12f, yaw = 90f))
+    }.filter { p ->
+        val margin = if (p.kind == PropKind.TRAFFIC_LIGHT) 0.9f else 1.8f
+        !isOnCarRoad(p.x, p.z, margin)
     }
 
     val ramps: List<RampProp> = emptyList()
 
     val trees: List<TreeProp> = buildList {
         fun isBlockedByWorld(x: Float, z: Float): Boolean {
-            if (kotlin.math.abs(x - LAKE_X) < LAKE_HALF_W + 3f && kotlin.math.abs(z - LAKE_Z) < LAKE_HALF_D + 3f) return true
+            if (isOnCarRoad(x, z, 2.6f)) return true
+            if (kotlin.math.abs(x - RINK_X) < 18.5f && kotlin.math.abs(z - RINK_Z) < 14f) return true
+            if (kotlin.math.abs(x - CHRISTMAS_TREE_X) < 8.5f && kotlin.math.abs(z - CHRISTMAS_TREE_Z) < 6.5f) return true
             for (b in buildings) {
                 if (kotlin.math.abs(x - b.x) < b.halfW + 2.8f && kotlin.math.abs(z - b.z) < b.halfD + 2.8f) return true
             }
@@ -470,10 +506,10 @@ object DymerkaWorldData {
         fun addIfClear(x: Float, z: Float, scale: Float, isPine: Boolean) {
             if (!isBlockedByWorld(x, z)) add(TreeProp(x, z, scale, isPine))
         }
-        // Park around the lake
-        for (i in 0 until 16) {
-            val a = i * (2f * Math.PI.toFloat() / 16f)
-            addIfClear(LAKE_X + cos(a) * (LAKE_HALF_W + 9.5f), LAKE_Z + sin(a) * (LAKE_HALF_D + 9.0f), 1.0f + (i % 3) * 0.2f, isPine = i % 2 == 0)
+        // Scenic pine ring around the Winter Fair & Ice Rink
+        for (i in 0 until 14) {
+            val a = i * (2f * Math.PI.toFloat() / 14f)
+            addIfClear(RINK_X + cos(a) * 19.5f, RINK_Z + sin(a) * 15.0f, 1.0f + (i % 3) * 0.2f, isPine = true)
         }
         // Alley along Brovarska ave across 50×50 km (spaced efficiently)
         for (x in -1320..1320 step 56) {
@@ -497,18 +533,19 @@ object DymerkaWorldData {
 
     val lamps: List<LampProp> = buildList {
         fun addLampIfClear(x: Float, z: Float, yaw: Float) {
+            if (isOnCarRoad(x, z, 0.9f)) return
             val blocked = buildings.any { kotlin.math.abs(x - it.x) < it.halfW + 1.8f && kotlin.math.abs(z - it.z) < it.halfD + 1.8f }
             if (!blocked) add(LampProp(x, z, yaw))
         }
         for (x in -680..680 step 52) {
             if (kotlin.math.abs(x) < 16) continue
-            addLampIfClear(x.toFloat(), 9.8f, 180f)
-            addLampIfClear(x.toFloat(), -9.8f, 0f)
+            addLampIfClear(x.toFloat(), 10.2f, 180f)
+            addLampIfClear(x.toFloat(), -10.2f, 0f)
         }
         for (z in -640..640 step 54) {
             if (kotlin.math.abs(z) < 16 || kotlin.math.abs(z - RAIL_Z.toInt()) < 8) continue
-            addLampIfClear(9.8f, z.toFloat(), -90f)
-            addLampIfClear(-9.8f, z.toFloat(), 90f)
+            addLampIfClear(10.2f, z.toFloat(), -90f)
+            addLampIfClear(-10.2f, z.toFloat(), 90f)
         }
     }
 
@@ -524,7 +561,11 @@ object DymerkaWorldData {
         WorldLandmark("Димерський Ліцей", 36f, -25f, Color.rgb(236, 178, 72)),
         WorldLandmark("Свято-Покровський храм", 24f, -88f, Color.rgb(255, 214, 72)),
         WorldLandmark("АЗС Димерка", -46f, 18f, Color.rgb(42, 168, 255)),
-        WorldLandmark("Східний парк", LAKE_X, LAKE_Z, Color.rgb(62, 198, 98)),
+        WorldLandmark("Східний парк • Ковзанка", RINK_X, RINK_Z, Color.rgb(102, 214, 255)),
+        WorldLandmark("Новорічний ярмарок", RINK_X + 16f, RINK_Z, Color.rgb(255, 198, 52)),
+        WorldLandmark("Шаурма у Аслбека", -19f, 25f, Color.rgb(255, 132, 42)),
+        WorldLandmark("ТЦ Димерка Сіті", -172f, -26f, Color.rgb(72, 168, 242)),
+        WorldLandmark("ЖК Зимовий Парк", 172f, -26f, Color.rgb(186, 220, 255)),
         WorldLandmark("Станція В. Димерка", -24f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Кафе і Пекарня", 24f, 22f, Color.rgb(245, 134, 62)),
         WorldLandmark("Аптека", 18f, 38f, Color.rgb(28, 152, 78)),

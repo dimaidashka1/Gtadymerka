@@ -129,9 +129,12 @@ class GameSimulation(
         OnlinePlayerModel(4, "Тарас_Бровари", 1, -65f, -45f, 45f, "Тренується в тирі"),
     )
 
-    var playerNickname: String = "Козак_Діма"
+    var playerNickname: String = "Player1"
     var nicknameError: String? = null
     var isOnlineMode: Boolean = false
+    var shawarmaCount: Int = 1
+    var winterTeaCount: Int = 1
+    var snackCount: Int = 1
 
     data class MultiplayerPlayerModel(
         val id: Int,
@@ -272,9 +275,18 @@ class GameSimulation(
             return@synchronized false
         }
         playerNickname = trimmed
+        saveStore?.savePlayerNickname(trimmed)
         nicknameError = null
         isOnlineMode = true
         true
+    }
+
+    fun setLocalNickname(desired: String): String = synchronized(lock) {
+        val clean = desired.trim().take(16).ifEmpty { "Player1" }
+        playerNickname = clean
+        nicknameError = null
+        saveStore?.savePlayerNickname(clean)
+        clean
     }
 
     private fun updateOnlinePlayers(dt: Float) {
@@ -500,6 +512,7 @@ class GameSimulation(
 
     fun attachSaveStore(store: GameSaveStore) = synchronized(lock) {
         saveStore = store
+        playerNickname = store.loadPlayerNickname()
         refreshSaveSlotCache()
     }
 
@@ -1371,9 +1384,10 @@ class GameSimulation(
         }
         cash -= price
         health = (health + healAmount).coerceAtMost(100f)
+        snackCount = (snackCount + 1).coerceAtMost(99)
         score += 15
         sound.playCashRegister()
-        showBanner("Копієчка: $title! +$healAmount HP", 0xFF22E58BL, 1.8f)
+        showBanner("Копієчка: $title! +$healAmount HP (+1 в інвентар)", 0xFF22E58BL, 1.8f)
     }
 
     fun buyAvroraItem(title: String, armorAdd: Int, healAdd: Int, price: Int) = synchronized(lock) {
@@ -1384,6 +1398,7 @@ class GameSimulation(
         cash -= price
         if (armorAdd > 0) armor = (armor + armorAdd).coerceAtMost(100f)
         if (healAdd > 0) health = (health + healAdd).coerceAtMost(100f)
+        winterTeaCount = (winterTeaCount + 1).coerceAtMost(99)
         score += 20
         sound.playCashRegister()
         showBanner("Аврора: $title куплено!", 0xFF29A8FFL, 1.8f)
@@ -1398,11 +1413,40 @@ class GameSimulation(
         cash -= price
         if (armorAdd > 0) armor = (armor + armorAdd).coerceAtMost(100f)
         if (healAdd > 0) health = (health + healAdd).coerceAtMost(100f)
+        if (title.contains("чай", ignoreCase = true)) {
+            winterTeaCount = (winterTeaCount + 1).coerceAtMost(99)
+        } else {
+            shawarmaCount = (shawarmaCount + 1).coerceAtMost(99)
+        }
         score += 25
         sound.playSizzle()
         sound.playCashRegister()
         voice.speak("Тримай, друже! Гаряча, щойно з гриля! Смачного!", VoiceRole.ASLBEK)
-        showBanner("Аслбек: $title! +$healAdd HP${if (armorAdd > 0) " +$armorAdd броні" else ""}", 0xFFFF9F2EL, 2.4f)
+        showBanner("Аслбек: $title! +$healAdd HP${if (armorAdd > 0) " +$armorAdd броні" else ""} (+1 в інвентар)", 0xFFFF9F2EL, 2.4f)
+    }
+
+    fun useInventoryItem(kind: String) = synchronized(lock) {
+        when (kind) {
+            "shawarma" -> if (shawarmaCount > 0) {
+                shawarmaCount--
+                health = (health + 40f).coerceAtMost(100f)
+                armor = (armor + 15f).coerceAtMost(100f)
+                sound.playSizzle()
+                showBanner("З'їв гарячу шаурму! +40 HP • +15 броні", 0xFFFF9F2EL, 2.0f)
+            }
+            "tea" -> if (winterTeaCount > 0) {
+                winterTeaCount--
+                health = (health + 30f).coerceAtMost(100f)
+                sound.playPickup()
+                showBanner("Випив зимовий чай! +30 HP", 0xFF56C8FFL, 2.0f)
+            }
+            "snack" -> if (snackCount > 0) {
+                snackCount--
+                health = (health + 25f).coerceAtMost(100f)
+                sound.playPickup()
+                showBanner("Перекусив! +25 HP", 0xFF22E58BL, 2.0f)
+            }
+        }
     }
 
     fun enterNearbyBuilding() = synchronized(lock) {
@@ -4912,6 +4956,9 @@ class GameSimulation(
             score = score,
             health = health.toInt().coerceIn(0, 100),
             armor = armor.toInt().coerceIn(0, 100),
+            shawarmaCount = shawarmaCount,
+            winterTeaCount = winterTeaCount,
+            snackCount = snackCount,
             endState = endState,
             endTimerSec = endTimer.toInt().coerceAtLeast(0),
             wantedStars = wantedStars,

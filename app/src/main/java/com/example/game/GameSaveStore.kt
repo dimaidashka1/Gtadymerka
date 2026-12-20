@@ -41,6 +41,20 @@ class GameSaveStore(context: Context) {
         return list
     }
 
+    fun savePlayerNickname(nick: String) {
+        val clean = nick.trim().take(16).ifEmpty { "Player1" }
+        try {
+            prefs.edit().putString("local_player_nickname", clean).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun loadPlayerNickname(): String = try {
+        prefs.getString("local_player_nickname", "Player1")?.trim()?.takeIf { it.isNotEmpty() } ?: "Player1"
+    } catch (_: Throwable) {
+        "Player1"
+    }
+
     fun save(slot: Int, data: SavedData): Boolean = try {
         val s = slot.coerceIn(0, 9)
         val vehNames = data.unlockedVehicles.joinToString(",") { it.name }
