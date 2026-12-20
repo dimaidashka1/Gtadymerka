@@ -149,6 +149,7 @@ class GameSimulation(
     var multiplayerIsHost: Boolean = false
     var multiplayerJoinError: String? = null
     var multiplayerMyUid: String? = null
+    @Volatile var remoteControlledHeroIds: Set<Int> = emptySet()
 
     data class PlayerTransformSnapshot(
         val x: Float,
@@ -187,20 +188,25 @@ class GameSimulation(
         multiplayerMyUid = myUid
         multiplayerIsHost = isHost
         multiplayerPlayers.clear()
+        val remoteIds = mutableSetOf<Int>()
         for (m in members) {
+            val clampedHero = m.assignedHeroId.coerceIn(0, 2)
             multiplayerPlayers.add(
                 MultiplayerPlayerModel(
                     id = m.id,
                     nickname = m.nickname,
-                    assignedHeroId = m.assignedHeroId.coerceIn(0, 2),
+                    assignedHeroId = clampedHero,
                     isHost = m.isHost,
                     uid = m.uid,
                 ),
             )
-            if (m.uid == myUid && m.assignedHeroId in 0..2 && phase == GamePhase.TITLE) {
-                activeHeroId = m.assignedHeroId
+            if (m.uid == myUid) {
+                activeHeroId = clampedHero
+            } else {
+                remoteIds.add(clampedHero)
             }
         }
+        remoteControlledHeroIds = remoteIds
         for ((heroId, pos) in remoteTransforms) {
             if (heroId in heroes.indices && heroId != activeHeroId) {
                 heroes[heroId].x = pos.first
@@ -212,11 +218,28 @@ class GameSimulation(
         isOnlineMode = roomCode != null
     }
 
+    fun updateRemoteLanPositions(remoteMembers: List<LanMember>) = synchronized(lock) {
+        if (multiplayerRoomCode == null) return@synchronized
+        val remoteIds = mutableSetOf<Int>()
+        for (m in remoteMembers) {
+            val heroId = m.assignedHeroId.coerceIn(0, 2)
+            if (heroId == activeHeroId) continue
+            remoteIds.add(heroId)
+            val h = heroes[heroId]
+            h.x = m.x
+            h.y = m.y
+            h.z = m.z
+            h.yaw = m.yaw
+        }
+        remoteControlledHeroIds = remoteIds
+    }
+
     fun clearMultiplayerRoom() = synchronized(lock) {
         multiplayerRoomCode = null
         multiplayerIsHost = false
         multiplayerPlayers.clear()
         multiplayerJoinError = null
+        remoteControlledHeroIds = emptySet()
         isOnlineMode = false
     }
 
@@ -263,21 +286,21 @@ class GameSimulation(
     }
 
     fun checkAndSetNickname(desired: String): Boolean = synchronized(lock) {
-        val trimmed = desired.trim()
+        val trimmed = desired.trim().take(16)
         if (trimmed.isEmpty()) {
-            nicknameError = "Нік не може бути порожнім!"
+            nicknameError = "Ім'я не може бути порожнім!"
             return@synchronized false
         }
-        val collision = onlinePlayers.any { it.name.equals(trimmed, ignoreCase = true) } ||
-            heroes.any { it.name.equals(trimmed, ignoreCase = true) }
+        val collision = multiplayerPlayers.any {
+            it.uid != multiplayerMyUid && it.nickname.equals(trimmed, ignoreCase = true)
+        }
         if (collision) {
-            nicknameError = "Такий нік уже зайнятий! Оберіть інший."
+            nicknameError = "Ім'я «$trimmed» вже зайняте в кімнаті!"
             return@synchronized false
         }
         playerNickname = trimmed
         saveStore?.savePlayerNickname(trimmed)
         nicknameError = null
-        isOnlineMode = true
         true
     }
 
@@ -882,6 +905,10 @@ class GameSimulation(
     }
 
     fun switchHero(targetId: Int? = null) = synchronized(lock) {
+        if (multiplayerRoomCode != null) {
+            showBanner("У LAN-кімнаті героя обирає створювач!", 0xFFFFB703L, 1.8f)
+            return@synchronized
+        }
         val nextId = if (targetId != null && targetId in heroes.indices) {
             targetId
         } else {
@@ -2889,8 +2916,9 @@ class GameSimulation(
 
     private fun updateAutonomousHeroes(dt: Float) {
         val waypoints = DymerkaWorldData.trafficLoopWaypoints
+        val remoteIds = remoteControlledHeroIds
         for (h in heroes) {
-            if (h.id == activeHeroId) continue
+            if (h.id == activeHeroId || h.id in remoteIds) continue
 
             val vid = h.inVehicleId
             if (vid != null) {

@@ -26,12 +26,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.example.firebase.GoogleAuthHelper
-import com.example.firebase.MultiplayerRepository
-import com.example.firebase.findActivity
 import com.example.game.GamePhase
 import com.example.game.GameSaveStore
 import com.example.game.GameSimulation
+import com.example.game.LanMultiplayerManager
 import com.example.game.MultiplayerMemberSnapshot
 import com.example.game.NewYearMusicEngine
 import com.example.game.SoundEngine
@@ -56,8 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var soundEngine: SoundEngine
     private lateinit var newYearMusic: NewYearMusicEngine
     private lateinit var simulation: GameSimulation
-    private lateinit var authHelper: GoogleAuthHelper
-    private lateinit var multiplayerRepo: MultiplayerRepository
+    private lateinit var lanMultiplayer: LanMultiplayerManager
     private var glView: GLSurfaceView? = null
     private var appPaused = false
 
@@ -71,8 +68,7 @@ class MainActivity : ComponentActivity() {
         simulation.attachSaveStore(GameSaveStore(this))
         simulation.voice.attachContext(this)
         simulation.radio.start()
-        authHelper = GoogleAuthHelper(applicationContext)
-        multiplayerRepo = MultiplayerRepository(applicationContext)
+        lanMultiplayer = LanMultiplayerManager(applicationContext)
 
         setContent {
             MyApplicationTheme {
@@ -80,8 +76,7 @@ class MainActivity : ComponentActivity() {
                     sim = simulation,
                     soundEngine = soundEngine,
                     newYearMusic = newYearMusic,
-                    authHelper = authHelper,
-                    multiplayerRepo = multiplayerRepo,
+                    lanMultiplayer = lanMultiplayer,
                     onGlViewCreated = { glView = it },
                 )
             }
@@ -140,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try {
-            authHelper.release()
+            lanMultiplayer.release()
             simulation.voice.release()
             simulation.radio.release()
             newYearMusic.release()
@@ -157,18 +152,12 @@ private fun DymerkaGameRoot(
     sim: GameSimulation,
     soundEngine: SoundEngine,
     newYearMusic: NewYearMusicEngine,
-    authHelper: GoogleAuthHelper,
-    multiplayerRepo: MultiplayerRepository,
+    lanMultiplayer: LanMultiplayerManager,
     onGlViewCreated: (GLSurfaceView) -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var hud by remember { mutableStateOf(sim.buildHudSnapshot()) }
-    val currentUser by authHelper.currentUser.collectAsState()
-    val authBusy by authHelper.isBusy.collectAsState()
-    var activeRoomCode by remember { mutableStateOf<String?>(null) }
-    var roomBusy by remember { mutableStateOf(false) }
-    var roomError by remember { mutableStateOf<String?>(null) }
+    val lanState by lanMultiplayer.state.collectAsState()
+    var lastHandledStartSignal by remember { mutableStateOf(0L) }
     var showIntro by remember { mutableStateOf(true) }
     var showInventory by remember { mutableStateOf(false) }
     var showLoadingScreen by remember { mutableStateOf(false) }
@@ -182,92 +171,82 @@ private fun DymerkaGameRoot(
         )
     }
 
-    // Silent Credential Manager auto sign-in for returning Google users
-    LaunchedEffect(Unit) {
-        val activity = context.findActivity()
-        if (activity != null && currentUser == null) {
-            authHelper.attemptAutoSignIn(activity)
+    // Wire low-latency direct position callbacks from LAN IO threads
+    LaunchedEffect(lanMultiplayer) {
+        lanMultiplayer.onRemotePositionsUpdated = { remotes ->
+            sim.updateRemoteLanPositions(remotes)
+        }
+        lanMultiplayer.onRoomClosedByHost = {
+            sim.clearMultiplayerRoom()
         }
     }
 
-    // Observe active Firestore room & members while signed in
-    LaunchedEffect(activeRoomCode, currentUser?.uid) {
-        val code = activeRoomCode
-        val uid = currentUser?.uid
-        if (code == null || uid == null) {
+    // Sync LAN roster & assigned heroes into GameSimulation
+    LaunchedEffect(lanState.isConnected, lanState.roomCode, lanState.isHost, lanState.members) {
+        val code = lanState.roomCode
+        if (!lanState.isConnected || code == null) {
             sim.clearMultiplayerRoom()
             hud = sim.buildHudSnapshot()
-            return@LaunchedEffect
+        } else {
+            val snapshots = lanState.members.mapIndexed { idx, m ->
+                MultiplayerMemberSnapshot(
+                    id = idx + 1,
+                    nickname = m.nickname,
+                    assignedHeroId = m.assignedHeroId,
+                    isHost = m.isHost,
+                    uid = m.clientId,
+                )
+            }
+            val remoteTransforms = lanState.members
+                .filter { it.clientId != lanState.myClientId }
+                .map { m -> m.assignedHeroId to Triple(m.x, m.y, m.z) }
+            val remoteYaws = lanState.members
+                .filter { it.clientId != lanState.myClientId }
+                .associate { m -> m.assignedHeroId to m.yaw }
+            sim.applyRemoteRoomState(
+                roomCode = code,
+                myUid = lanState.myClientId,
+                isHost = lanState.isHost,
+                members = snapshots,
+                remoteTransforms = remoteTransforms,
+                remoteYaws = remoteYaws,
+            )
+            hud = sim.buildHudSnapshot()
         }
-        val roomJob = launch {
-            try {
-                multiplayerRepo.observeRoom(code).collect { roomDoc ->
-                    if (roomDoc == null || roomDoc.status == "closed") {
-                        activeRoomCode = null
-                        sim.clearMultiplayerRoom()
-                        roomError = "Кімната закрита."
-                        hud = sim.buildHudSnapshot()
-                    } else if (roomDoc.status == "playing" && hud.phase == GamePhase.TITLE) {
-                        sim.startGame()
-                        hud = sim.buildHudSnapshot()
-                    }
-                }
-            } catch (_: Throwable) {
-                roomError = "Втрачено зв'язок із кімнатою."
+    }
+
+    // Auto-start all devices simultaneously when host hits СТАРТ ГРИ
+    LaunchedEffect(lanState.startSignalId) {
+        if (lanState.startSignalId > lastHandledStartSignal && lanState.isConnected) {
+            lastHandledStartSignal = lanState.startSignalId
+            if (hud.phase == GamePhase.TITLE && !showLoadingScreen) {
+                pendingLoadSlot = null
+                showLoadingScreen = true
+                newYearMusic.stop()
             }
         }
-        val membersJob = launch {
-            try {
-                multiplayerRepo.observeMembers(code).collect { members ->
-                    val amHost = members.any { it.uid == uid && it.isHost }
-                    val snapshots = members.mapIndexed { idx, m ->
-                        MultiplayerMemberSnapshot(
-                            id = idx + 1,
-                            nickname = m.nickname,
-                            assignedHeroId = m.assignedHeroId,
-                            isHost = m.isHost,
-                            uid = m.uid,
-                        )
-                    }
-                    val remoteTransforms = members
-                        .filter { it.uid != uid }
-                        .map { m -> m.assignedHeroId to Triple(m.x.toFloat(), m.y.toFloat(), m.z.toFloat()) }
-                    val remoteYaws = members
-                        .filter { it.uid != uid }
-                        .associate { m -> m.assignedHeroId to m.yaw.toFloat() }
-                    sim.applyRemoteRoomState(
-                        roomCode = code,
-                        myUid = uid,
-                        isHost = amHost,
-                        members = snapshots,
-                        remoteTransforms = remoteTransforms,
-                        remoteYaws = remoteYaws,
-                    )
-                    hud = sim.buildHudSnapshot()
-                }
-            } catch (_: Throwable) {
-                roomError = "Помилка оновлення гравців."
-            }
+    }
+
+    // Replicate local position over LAN at ~12 Hz during gameplay; stop UDP discovery while playing
+    LaunchedEffect(lanState.isConnected, hud.phase) {
+        if (hud.phase == GamePhase.PLAYING) {
+            lanMultiplayer.stopDiscovery()
         }
-        try {
-            while (isActive) {
-                if (sim.buildHudSnapshot().phase == GamePhase.PLAYING) {
-                    val tf = sim.getLocalPlayerTransform()
-                    multiplayerRepo.updateMyTransform(
-                        roomCode = code,
-                        x = tf.x,
-                        y = tf.y,
-                        z = tf.z,
-                        yaw = tf.yaw,
-                        activity = tf.activity,
-                        nickname = tf.nickname,
-                    )
-                }
-                delay(450L)
+        if (!lanState.isConnected || hud.phase != GamePhase.PLAYING) return@LaunchedEffect
+        while (isActive) {
+            val snap = sim.buildHudSnapshot()
+            if (snap.phase == GamePhase.PLAYING) {
+                val tf = sim.getLocalPlayerTransform()
+                lanMultiplayer.sendLocalPosition(
+                    heroId = snap.activeHeroId,
+                    x = tf.x,
+                    y = tf.y,
+                    z = tf.z,
+                    yaw = tf.yaw,
+                    inVehicle = snap.inVehicle,
+                )
             }
-        } finally {
-            roomJob.cancel()
-            membersJob.cancel()
+            delay(85L)
         }
     }
 
@@ -360,106 +339,19 @@ private fun DymerkaGameRoot(
                         sim.toggleSound()
                         hud = sim.buildHudSnapshot()
                     },
-                    onCheckNickname = { name ->
-                        val ok = sim.checkAndSetNickname(name)
-                        hud = sim.buildHudSnapshot()
-                        ok
+                    lanState = lanState,
+                    onLanStartDiscovery = { lanMultiplayer.startDiscovery() },
+                    onLanRefreshRooms = { lanMultiplayer.refreshRooms() },
+                    onLanClearMessages = { lanMultiplayer.clearMessages() },
+                    onLanCreateRoom = { hostNick -> lanMultiplayer.createRoom(hostNick) },
+                    onLanJoinRoom = { code, guestNick, manualIp ->
+                        lanMultiplayer.joinRoom(code, guestNick, manualIp)
                     },
-                    onCreateRoom = { hostNick ->
-                        if (currentUser == null) {
-                            roomError = "Спочатку увійдіть через Google."
-                            ""
-                        } else {
-                            roomBusy = true
-                            roomError = null
-                            val tf = sim.getLocalPlayerTransform()
-                            scope.launch {
-                                val res = multiplayerRepo.createRoom(hostNick, tf.x, tf.y, tf.z, tf.yaw)
-                                roomBusy = false
-                                res.onSuccess { code ->
-                                    activeRoomCode = code
-                                }.onFailure { err ->
-                                    roomError = err.message ?: "Не вдалося створити кімнату."
-                                }
-                            }
-                            ""
-                        }
+                    onLanAssignRole = { targetClientId, heroId ->
+                        lanMultiplayer.assignRole(targetClientId, heroId)
                     },
-                    onJoinRoom = { code, guestNick ->
-                        if (currentUser == null) {
-                            roomError = "Спочатку увійдіть через Google."
-                            false
-                        } else {
-                            roomBusy = true
-                            roomError = null
-                            val tf = sim.getLocalPlayerTransform()
-                            scope.launch {
-                                val res = multiplayerRepo.joinRoom(code, guestNick, tf.x, tf.y, tf.z, tf.yaw)
-                                roomBusy = false
-                                res.onSuccess {
-                                    activeRoomCode = code.trim()
-                                }.onFailure { err ->
-                                    roomError = err.message ?: "Кімнату не знайдено."
-                                }
-                            }
-                            true
-                        }
-                    },
-                    onAssignRole = { playerId, targetUid, heroId ->
-                        val code = activeRoomCode
-                        if (code != null && targetUid.isNotEmpty()) {
-                            scope.launch {
-                                multiplayerRepo.assignRole(code, targetUid, heroId)
-                                    .onFailure { err -> roomError = err.message }
-                            }
-                        } else {
-                            sim.assignPlayerRole(playerId, heroId)
-                            hud = sim.buildHudSnapshot()
-                        }
-                    },
-                    onLeaveRoom = {
-                        val code = activeRoomCode
-                        val wasHost = hud.multiplayerIsHost
-                        if (code != null) {
-                            activeRoomCode = null
-                            sim.clearMultiplayerRoom()
-                            hud = sim.buildHudSnapshot()
-                            scope.launch {
-                                multiplayerRepo.leaveRoom(code, wasHost)
-                            }
-                        }
-                    },
-                    onStartRoomGame = {
-                        val code = activeRoomCode
-                        if (code != null && hud.multiplayerIsHost) {
-                            scope.launch {
-                                multiplayerRepo.updateRoomStatus(code, "playing")
-                            }
-                        }
-                    },
-                    signedInEmail = currentUser?.email ?: currentUser?.displayName,
-                    authBusy = authBusy,
-                    roomBusy = roomBusy,
-                    roomError = roomError,
-                    onGoogleSignIn = {
-                        val activity = context.findActivity() ?: return@TitleScreenOverlay
-                        roomError = null
-                        scope.launch {
-                            authHelper.signInWithGoogle(activity)
-                                .onFailure { err -> roomError = err.message }
-                        }
-                    },
-                    onGoogleSignOut = {
-                        val code = activeRoomCode
-                        val wasHost = hud.multiplayerIsHost
-                        activeRoomCode = null
-                        sim.clearMultiplayerRoom()
-                        hud = sim.buildHudSnapshot()
-                        scope.launch {
-                            if (code != null) multiplayerRepo.leaveRoom(code, wasHost)
-                            authHelper.signOut()
-                        }
-                    },
+                    onLanLeaveRoom = { lanMultiplayer.leaveRoom() },
+                    onLanStartGame = { lanMultiplayer.startGameForRoom() },
                 )
             }
             GamePhase.PLAYING -> {

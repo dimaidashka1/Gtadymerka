@@ -267,6 +267,13 @@ fun GameControlsOverlay(
                                 color = SunsetGold.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                             )
+                            if (hud.multiplayerRoomCode != null) {
+                                Text(
+                                    text = "LAN #${hud.multiplayerRoomCode} • ${hud.multiplayerMembers.size}/3",
+                                    color = RadarMint,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                )
+                            }
                         }
                     }
 
