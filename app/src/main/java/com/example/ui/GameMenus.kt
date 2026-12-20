@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.firebase.GoogleSignInButton
 import com.example.game.GameHudState
 import com.example.game.VehicleType
 import com.example.ui.theme.ActionCrimson
@@ -81,13 +82,26 @@ fun TitleScreenOverlay(
     onSelectHero: (Int) -> Unit,
     onRenameHero: (Int, String) -> Unit,
     onPlay: () -> Unit,
-    onLoadGame: () -> Unit,
+    onLoadSlot: (Int) -> Unit,
     onCheckNickname: (String) -> Boolean,
+    onCreateRoom: (String) -> String,
+    onJoinRoom: (String, String) -> Boolean,
+    onAssignRole: (Int, String, Int) -> Unit,
+    onLeaveRoom: () -> Unit = {},
+    onStartRoomGame: () -> Unit = {},
+    signedInEmail: String? = null,
+    authBusy: Boolean = false,
+    roomBusy: Boolean = false,
+    roomError: String? = null,
+    onGoogleSignIn: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
 ) {
     var editingHeroId by remember { mutableStateOf<Int?>(null) }
     var draftName by remember { mutableStateOf("") }
     var showOnlineDialog by remember { mutableStateOf(false) }
+    var showSavesDialog by remember { mutableStateOf(false) }
     var nickInput by remember { mutableStateOf(hud.playerNickname) }
+    var joinCodeInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Box(
@@ -122,7 +136,7 @@ fun TitleScreenOverlay(
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
-                        text = "30×30 КМ • 3 ГЕРОЇ • ОНЛАЙН СІТЬ • 6★",
+                        text = "50×50 КМ • 3 ГЕРОЇ • МУЛЬТИПЛЕЄР • 6★",
                         color = DeepNight,
                         style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp, fontSize = 11.sp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -134,7 +148,7 @@ fun TitleScreenOverlay(
                     style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp, lineHeight = 40.sp),
                 )
                 Text(
-                    text = "МАГАЗИНИ • ЛІЦЕЙ • ТЕЛЕФОН 911/112 • ТАНКИ І АВІАЦІЯ",
+                    text = "КИЇВ • БРОВАРИ • БОРИСПІЛЬ • УКРЗАЛІЗНИЦЯ • 10 СЛОТІВ",
                     color = Color.White.copy(alpha = 0.9f),
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                 )
@@ -145,7 +159,7 @@ fun TitleScreenOverlay(
                         colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
-                            .width(152.dp)
+                            .width(136.dp)
                             .height(54.dp)
                             .testTag("play_button"),
                     ) {
@@ -153,11 +167,11 @@ fun TitleScreenOverlay(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "ГРАТИ",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
                         )
                     }
                     OutlinedButton(
-                        onClick = { showOnlineDialog = true },
+                        onClick = { showOnlineDialog = true; errorMessage = null },
                         border = BorderStroke(1.8.dp, SkyBlue),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -165,26 +179,24 @@ fun TitleScreenOverlay(
                             .testTag("online_lobby_button"),
                     ) {
                         Text(
-                            text = "ОНЛАЙН СІТЬ",
+                            text = "КІМНАТА",
                             color = SkyBlue,
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         )
                     }
-                    if (hud.hasSavedGame) {
-                        OutlinedButton(
-                            onClick = onLoadGame,
-                            border = BorderStroke(1.8.dp, RadarMint),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .height(54.dp)
-                                .testTag("title_load_button"),
-                        ) {
-                            Text(
-                                text = "ЗАТЯГТИ",
-                                color = RadarMint,
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                            )
-                        }
+                    OutlinedButton(
+                        onClick = { showSavesDialog = true },
+                        border = BorderStroke(1.8.dp, RadarMint),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("title_saves_button"),
+                    ) {
+                        Text(
+                            text = "СЛОТИ (10)",
+                            color = RadarMint,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        )
                     }
                 }
             }
@@ -284,45 +296,240 @@ fun TitleScreenOverlay(
         )
     }
 
+    if (showSavesDialog) {
+        SaveSlotsDialog(
+            hud = hud,
+            allowSave = false,
+            onSaveSlot = {},
+            onLoadSlot = { slot ->
+                showSavesDialog = false
+                onLoadSlot(slot)
+            },
+            onDismiss = { showSavesDialog = false },
+        )
+    }
+
     if (showOnlineDialog) {
+        val roleNames = listOf(hud.hero1Name, hud.hero2Name, hud.hero3Name)
         AlertDialog(
             onDismissRequest = { showOnlineDialog = false },
             containerColor = AsphaltDark,
-            title = { Text("ОНЛАЙН СІТЬ • Вибір ніку", color = SunsetGold) },
+            title = {
+                Text(
+                    text = if (hud.multiplayerRoomCode != null) "КІМНАТА #${hud.multiplayerRoomCode} (${hud.multiplayerMembers.size}/3)" else "МУЛЬТИПЛЕЄР • КІМНАТА (до 3)",
+                    color = SunsetGold,
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Введіть свій унікальний нік для гри онлайн в Димерці:", color = Color.White)
-                    OutlinedTextField(
-                        value = nickInput,
-                        onValueChange = { nickInput = it.take(16); errorMessage = null },
-                        label = { Text("Ваш нікнейм") },
-                        singleLine = true,
-                    )
-                    if (errorMessage != null) {
-                        Text(text = errorMessage ?: "", color = ActionCrimson, style = MaterialTheme.typography.labelMedium)
+                    if (signedInEmail == null) {
+                        Text(
+                            text = "Щоб створювати онлайн-кімнати та грати з друзями на різних телефонах, увійдіть через Google. Одиночна гра працює одразу без входу.",
+                            color = Color.White.copy(alpha = 0.88f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        GoogleSignInButton(
+                            isBusy = authBusy,
+                            onClick = {
+                                errorMessage = null
+                                onGoogleSignIn()
+                            },
+                        )
+                        val displayErr = errorMessage ?: roomError
+                        if (displayErr != null) {
+                            Text(text = displayErr, color = ActionCrimson, style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                        Surface(
+                            color = Color(0xFF10192A),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, RadarMint.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = signedInEmail,
+                                    color = RadarMint,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = onGoogleSignOut,
+                                    modifier = Modifier.height(48.dp).testTag("google_sign_out_button"),
+                                ) {
+                                    Text("ВИЙТИ", color = TextMuted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = nickInput,
+                            onValueChange = { nickInput = it.take(16); errorMessage = null },
+                            label = { Text("Ваш нікнейм") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("mp_nickname_input"),
+                        )
+                        if (hud.multiplayerRoomCode == null) {
+                            OutlinedTextField(
+                                value = joinCodeInput,
+                                onValueChange = { joinCodeInput = it.filter { ch -> ch.isDigit() }.take(4); errorMessage = null },
+                                label = { Text("Код кімнати (4 цифри)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("mp_code_input"),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = {
+                                        if (onCheckNickname(nickInput)) {
+                                            errorMessage = null
+                                            onCreateRoom(nickInput.trim())
+                                        } else {
+                                            errorMessage = "Такий нік зайнятий або порожній!"
+                                        }
+                                    },
+                                    enabled = !roomBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("mp_create_room_button"),
+                                ) {
+                                    Text(if (roomBusy) "..." else "СТВОРИТИ", fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!onCheckNickname(nickInput)) {
+                                            errorMessage = "Такий нік зайнятий або порожній!"
+                                        } else if (joinCodeInput.length != 4) {
+                                            errorMessage = "Введіть рівно 4 цифри коду!"
+                                        } else {
+                                            errorMessage = null
+                                            onJoinRoom(joinCodeInput, nickInput.trim())
+                                        }
+                                    },
+                                    enabled = !roomBusy,
+                                    border = BorderStroke(1.5.dp, SkyBlue),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("mp_join_room_button"),
+                                ) {
+                                    Text(if (roomBusy) "..." else "УВІЙТИ", color = SkyBlue, fontSize = 12.sp)
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = Color(0xFF10192A),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.5.dp, RadarMint),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text("ОНЛАЙН-КОД ДЛЯ ДРУЗІВ", color = TextMuted, fontSize = 10.sp)
+                                    Text(
+                                        text = hud.multiplayerRoomCode ?: "",
+                                        color = RadarMint,
+                                        fontSize = 30.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                            Text("ГРАВЦІ В КІМНАТІ (МАКС. 3):", color = TextMuted, fontSize = 11.sp)
+                            hud.multiplayerMembers.forEach { member ->
+                                Surface(
+                                    color = Color(0xFF162034),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "${member.nickname}${if (member.isHost) " (ХОСТ)" else ""}",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                            )
+                                            Text(
+                                                text = roleNames.getOrElse(member.assignedHeroId) { "Діма" },
+                                                color = SunsetGold,
+                                                fontSize = 12.sp,
+                                            )
+                                        }
+                                        if (hud.multiplayerIsHost) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                                roleNames.forEachIndexed { rIdx, rName ->
+                                                    val chosen = member.assignedHeroId == rIdx
+                                                    Surface(
+                                                        color = if (chosen) SunsetGold else Color(0xFF0E1524),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        border = BorderStroke(1.dp, if (chosen) SunsetGold else Color.White.copy(alpha = 0.25f)),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(48.dp)
+                                                            .clickable { onAssignRole(member.id, member.uid, rIdx) },
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Text(
+                                                                text = rName,
+                                                                color = if (chosen) DeepNight else Color.White,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onLeaveRoom,
+                                border = BorderStroke(1.dp, ActionCrimson.copy(alpha = 0.7f)),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("mp_leave_room_button"),
+                            ) {
+                                Text("ПОКИНУТИ КІМНАТУ", color = ActionCrimson, fontSize = 11.sp)
+                            }
+                        }
+                        val displayErr = errorMessage ?: roomError ?: hud.multiplayerJoinError
+                        if (displayErr != null) {
+                            Text(text = displayErr, color = ActionCrimson, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Text(
+                            text = "Онлайн-синхронізація через Firebase Firestore увімкнена.",
+                            color = RadarMint.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                        )
                     }
-                    Text("Активні гравці в мережі: Артем99, Каріна_Про, Богдан_Укр, Тарас_Бровари", color = TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        val ok = onCheckNickname(nickInput)
-                        if (ok) {
+                if (signedInEmail != null && hud.multiplayerRoomCode != null) {
+                    Button(
+                        onClick = {
+                            if (hud.multiplayerIsHost) onStartRoomGame()
                             showOnlineDialog = false
                             onPlay()
-                        } else {
-                            errorMessage = "Такий нік уже зайнятий! Оберіть інший."
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
-                ) {
-                    Text("Увійти в мережу")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SunsetGold, contentColor = DeepNight),
+                        modifier = Modifier.height(48.dp).testTag("mp_start_game_button"),
+                    ) {
+                        Text("СТАРТ ГРИ")
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showOnlineDialog = false }) {
-                    Text("Скасувати", color = Color.White)
+                TextButton(
+                    onClick = { showOnlineDialog = false },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("ЗАКРИТИ", color = Color.White)
                 }
             },
         )
@@ -415,11 +622,14 @@ fun PauseMenuOverlay(
     onResume: () -> Unit,
     onOpenGarage: () -> Unit,
     onOpenMap: () -> Unit,
-    onSaveGame: () -> Unit,
+    onSaveSlot: (Int) -> Unit,
+    onLoadSlot: (Int) -> Unit,
     onTriggerWanted: () -> Unit,
     onClearWanted: () -> Unit,
     onReturnToTitle: () -> Unit,
 ) {
+    var showSavesDialog by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -474,11 +684,11 @@ fun PauseMenuOverlay(
                         Text("КАРТА", color = SunsetGold, style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
-                        onClick = onSaveGame,
+                        onClick = { showSavesDialog = true },
                         border = BorderStroke(1.5.dp, RadarMint),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("pause_save_button"),
                     ) {
-                        Text("ЗБЕРЕГТИ", color = RadarMint, style = MaterialTheme.typography.labelLarge)
+                        Text("СЛОТИ (10)", color = RadarMint, style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 Row(
@@ -515,6 +725,95 @@ fun PauseMenuOverlay(
             }
         }
     }
+
+    if (showSavesDialog) {
+        SaveSlotsDialog(
+            hud = hud,
+            allowSave = true,
+            onSaveSlot = { slot ->
+                onSaveSlot(slot)
+                showSavesDialog = false
+            },
+            onLoadSlot = { slot ->
+                onLoadSlot(slot)
+                showSavesDialog = false
+            },
+            onDismiss = { showSavesDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun SaveSlotsDialog(
+    hud: GameHudState,
+    allowSave: Boolean,
+    onSaveSlot: (Int) -> Unit,
+    onLoadSlot: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AsphaltDark,
+        title = { Text("ЗБЕРЕЖЕННЯ ГРИ (10 СЛОТІВ)", color = SunsetGold) },
+        text = {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().height(260.dp),
+            ) {
+                items(hud.saveSlots) { slot ->
+                    Surface(
+                        color = if (slot.exists) Color(0xFF1A263C) else Color(0xFF111827),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (slot.exists) RadarMint.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "СЛОТ ${slot.slotId + 1}",
+                                    color = SunsetGold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    text = if (slot.exists) "${slot.heroName} • ${slot.cash} ₴" else "Порожній слот",
+                                    color = if (slot.exists) Color.White else TextMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (allowSave) {
+                                    TextButton(
+                                        onClick = { onSaveSlot(slot.slotId) },
+                                        modifier = Modifier.height(48.dp).testTag("save_slot_${slot.slotId}"),
+                                    ) {
+                                        Text("ЗБЕРЕГТИ", color = RadarMint, fontSize = 11.sp)
+                                    }
+                                }
+                                if (slot.exists) {
+                                    TextButton(
+                                        onClick = { onLoadSlot(slot.slotId) },
+                                        modifier = Modifier.height(48.dp).testTag("load_slot_${slot.slotId}"),
+                                    ) {
+                                        Text("ЗАВАНТ.", color = SkyBlue, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                Text("ЗАКРИТИ", color = Color.White)
+            }
+        },
+    )
 }
 
 @Composable

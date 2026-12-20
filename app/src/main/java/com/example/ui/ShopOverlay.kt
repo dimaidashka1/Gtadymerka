@@ -103,6 +103,7 @@ fun ShopOverlay(
     onStartRangeTraining: () -> Unit,
     onBuyKopieykaItem: (String, Int, Int) -> Unit,
     onBuyAvroraItem: (String, Int, Int, Int) -> Unit,
+    onBuyShawarmaItem: (String, Int, Int, Int) -> Unit = { _, _, _, _ -> },
 ) {
     var selectedHeroId by remember(hud.activeHeroId) { mutableIntStateOf(hud.activeHeroId) }
 
@@ -111,6 +112,7 @@ fun ShopOverlay(
         ShopKind.WEAPONS -> ActionCrimson
         ShopKind.KOPIEYKA -> Color(0xFFFF5252)
         ShopKind.AVRORA -> Color(0xFFFFD524)
+        ShopKind.SHAWARMA -> Color(0xFFFF8C24)
     }
 
     Box(
@@ -151,6 +153,7 @@ fun ShopOverlay(
                             ShopKind.WEAPONS -> Icons.Filled.GpsFixed
                             ShopKind.KOPIEYKA -> Icons.Filled.Fastfood
                             ShopKind.AVRORA -> Icons.Filled.ShoppingBag
+                            ShopKind.SHAWARMA -> Icons.Filled.Fastfood
                         }
                         Box(
                             modifier = Modifier
@@ -588,6 +591,60 @@ fun ShopOverlay(
                                         }
                                         Surface(
                                             color = SunsetGold,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                                Text("${item.price} ₴", color = DeepNight, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ShopKind.SHAWARMA -> {
+                        val items = remember {
+                            listOf(
+                                AvroraProduct("Класична шаурма від Аслбека", "Курятина, соус часниковий, +45 HP", 0, 45, 60),
+                                AvroraProduct("Подвійна з сиром", "Максимум м'яса та сиру • +80 HP +15% броні", 15, 80, 95),
+                                AvroraProduct("Вогняна Димерка XL", "Гострий соус • +100 HP +25% броні", 25, 100, 120),
+                                AvroraProduct("Зимовий гарячий чай", "З лимоном і медом — зігріває! +30 HP", 0, 30, 30),
+                                AvroraProduct("Айран + Картопля фрі", "Свіжий айран і хрустка фрі • +50 HP", 10, 50, 55),
+                            )
+                        }
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        ) {
+                            items(items) { item ->
+                                Surface(
+                                    color = Color(0xFF231812),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, Color(0xFFFF8C24).copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onBuyShawarmaItem(item.title, item.armorAdd, item.healAdd, item.price) }
+                                        .testTag("shawarma_item_${item.price}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Filled.Fastfood, contentDescription = null, tint = Color(0xFFFFA73B))
+                                            Column {
+                                                Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                                Text(item.subtitle, color = Color(0xFFFFD484), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        Surface(
+                                            color = Color(0xFFFF8C24),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.height(48.dp),
                                         ) {

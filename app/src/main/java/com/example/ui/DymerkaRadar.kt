@@ -91,19 +91,6 @@ fun DymerkaRadar(
                 }
             }
 
-            // Lake
-            drawRect(
-                color = SkyBlue.copy(alpha = 0.72f),
-                topLeft = Offset(
-                    mapX(DymerkaWorldData.LAKE_X - DymerkaWorldData.LAKE_HALF_W),
-                    mapY(DymerkaWorldData.LAKE_Z - DymerkaWorldData.LAKE_HALF_D),
-                ),
-                size = Size(
-                    DymerkaWorldData.LAKE_HALF_W * 2f * scale,
-                    DymerkaWorldData.LAKE_HALF_D * 2f * scale,
-                ),
-            )
-
             // Railway
             drawLine(
                 color = Color(0xFF8A94A6),

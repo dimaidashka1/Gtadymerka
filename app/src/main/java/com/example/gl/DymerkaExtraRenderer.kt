@@ -167,6 +167,60 @@ class DymerkaExtraRenderer(
         r.drawMesh(MeshPrimitives.cube, cx, 9.55f, cz, 0.85f, 0.85f, 0.26f, Color.rgb(255, 232, 112), yaw = starSpin, unlit = true)
     }
 
+    /**
+     * Roadside concrete utility poles with cross-arms, insulators, and sagging black power cables.
+     */
+    fun drawElectricPowerLines() {
+        val blackWire = Color.rgb(16, 18, 22)
+        val poleCol = Color.rgb(112, 118, 126)
+        val insCol = Color.rgb(198, 166, 128)
+        val zLine = -11.8f
+        val startX = (((sim.camX - 210f) / 36f).toInt() * 36)
+        val endX = startX + 432
+        for (px in startX..endX step 36) {
+            val fx = px.toFloat()
+            if (abs(fx) < 16f || abs(fx - 36f) < 14f) continue
+            // Vertical concrete utility pole + steel cross-arm + 2 ceramic insulators
+            r.drawMesh(MeshPrimitives.cylinder, fx, 4.1f, zLine, 0.26f, 8.2f, 0.26f, poleCol)
+            r.drawMesh(MeshPrimitives.cube, fx, 7.75f, zLine, 0.16f, 0.16f, 2.8f, Color.rgb(52, 58, 66))
+            r.drawMesh(MeshPrimitives.cylinder, fx, 7.98f, zLine - 1.1f, 0.16f, 0.34f, 0.16f, insCol)
+            r.drawMesh(MeshPrimitives.cylinder, fx, 7.98f, zLine + 1.1f, 0.16f, 0.34f, 0.16f, insCol)
+            // Sagging black electrical cables to the next pole (3 segments per span)
+            val seg = 12f
+            r.drawMesh(MeshPrimitives.cube, fx + 6f, 7.90f, zLine - 1.1f, seg, 0.06f, 0.06f, blackWire, roll = -3.2f, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, fx + 18f, 7.56f, zLine - 1.1f, seg, 0.06f, 0.06f, blackWire, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, fx + 30f, 7.90f, zLine - 1.1f, seg, 0.06f, 0.06f, blackWire, roll = 3.2f, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, fx + 6f, 7.90f, zLine + 1.1f, seg, 0.06f, 0.06f, blackWire, roll = -3.2f, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, fx + 18f, 7.56f, zLine + 1.1f, seg, 0.06f, 0.06f, blackWire, unlit = true)
+            r.drawMesh(MeshPrimitives.cube, fx + 30f, 7.90f, zLine + 1.1f, seg, 0.06f, 0.06f, blackWire, roll = 3.2f, unlit = true)
+        }
+    }
+
+    /**
+     * Lightweight, zero-allocation falling winter snowflakes surrounding the camera outdoors.
+     */
+    fun drawSnowfall() {
+        val t = sim.worldTime
+        val cx = sim.camX
+        val cz = sim.camZ
+        val baseY = sim.camY - 4f
+        val snowCol = Color.rgb(248, 252, 255)
+        for (i in 0 until 64) {
+            val h1 = (i * 73 % 100) / 100f - 0.5f
+            val h2 = (i * 41 % 100) / 100f - 0.5f
+            val fallSpeed = 1.6f + (i % 5) * 0.45f
+            val ySpan = 16f
+            val rawY = (i * 1.9f - t * fallSpeed) % ySpan
+            val y = baseY + (if (rawY < 0f) rawY + ySpan else rawY)
+            val driftX = sin(t * 0.8f + i * 0.7f) * 1.4f
+            val driftZ = cos(t * 0.65f + i * 0.9f) * 1.4f
+            val fx = cx + h1 * 34f + driftX
+            val fz = cz + h2 * 34f + driftZ
+            val sz = 0.09f + (i % 3) * 0.035f
+            r.drawMesh(MeshPrimitives.cube, fx, y, fz, sz, sz, sz, snowCol, yaw = t * 40f + i * 15f, unlit = true)
+        }
+    }
+
     fun drawBribeStars(snap: GameSimulation.RenderFrameSnapshot) {
         val stars = snap.bribeStars
         val spin = sim.worldTime * 96f
@@ -261,12 +315,31 @@ class DymerkaExtraRenderer(
             r.drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 2.38f, z - 1.44f, 0.18f, 1.55f, 0.12f, Color.rgb(218, 224, 236))
             r.drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 2.38f, z + 1.44f, 0.18f, 1.55f, 0.12f, Color.rgb(218, 224, 236))
         }
-        // Upholstered passenger bench seats + yellow vertical grab poles
-        for (sx in -4..4 step 2) {
-            r.drawMesh(MeshPrimitives.cube, cx + sx * 1.1f, 1.42f, z - 1.02f, 1.2f, 0.56f, 0.72f, Color.rgb(28, 96, 184))
-            r.drawMesh(MeshPrimitives.cube, cx + sx * 1.1f, 1.42f, z + 1.02f, 1.2f, 0.56f, 0.72f, Color.rgb(28, 96, 184))
-            r.drawMesh(MeshPrimitives.cylinder, cx + sx * 1.1f, 2.25f, z - 0.55f, 0.06f, 2.1f, 0.06f, Color.rgb(255, 204, 24))
-            r.drawMesh(MeshPrimitives.cylinder, cx + sx * 1.1f, 2.25f, z + 0.55f, 0.06f, 2.1f, 0.06f, Color.rgb(255, 204, 24))
+        // Upholstered passenger bench seats + yellow vertical grab poles + seated random passengers
+        val seats = sim.trainPassengerSeats
+        val passengerColors = intArrayOf(
+            Color.rgb(218, 62, 72), Color.rgb(42, 134, 218), Color.rgb(232, 184, 46),
+            Color.rgb(52, 178, 112), Color.rgb(168, 88, 212), Color.rgb(232, 122, 48),
+        )
+        for (seatIdx in 0..4) {
+            val sx = -4 + seatIdx * 2
+            val px = cx + sx * 1.1f
+            r.drawMesh(MeshPrimitives.cube, px, 1.42f, z - 1.02f, 1.2f, 0.56f, 0.72f, Color.rgb(28, 96, 184))
+            r.drawMesh(MeshPrimitives.cube, px, 1.42f, z + 1.02f, 1.2f, 0.56f, 0.72f, Color.rgb(28, 96, 184))
+            r.drawMesh(MeshPrimitives.cylinder, px, 2.25f, z - 0.55f, 0.06f, 2.1f, 0.06f, Color.rgb(255, 204, 24))
+            r.drawMesh(MeshPrimitives.cylinder, px, 2.25f, z + 0.55f, 0.06f, 2.1f, 0.06f, Color.rgb(255, 204, 24))
+            if (seats[seatIdx % seats.size]) {
+                r.drawMesh(MeshPrimitives.cube, px, 1.98f, z - 0.96f, 0.44f, 0.58f, 0.36f, passengerColors[seatIdx % passengerColors.size])
+                r.drawMesh(MeshPrimitives.cube, px, 2.46f, z - 0.96f, 0.34f, 0.34f, 0.34f, Color.rgb(234, 196, 170))
+                val faceTex = if (seatIdx % 2 == 0) textures.npcFaceMale else textures.npcFaceFemale
+                r.drawMesh(MeshPrimitives.frontFaceQuad, px, 2.46f, z - 0.78f, 0.32f, 0.32f, 1f, Color.WHITE, textureId = faceTex, unlit = true)
+            }
+            if (seats[(seatIdx + 5) % seats.size]) {
+                r.drawMesh(MeshPrimitives.cube, px, 1.98f, z + 0.96f, 0.44f, 0.58f, 0.36f, passengerColors[(seatIdx + 2) % passengerColors.size])
+                r.drawMesh(MeshPrimitives.cube, px, 2.46f, z + 0.96f, 0.34f, 0.34f, 0.34f, Color.rgb(234, 196, 170))
+                val faceTex = if (seatIdx % 3 == 0) textures.npcFaceBabka else textures.npcFaceMale
+                r.drawMesh(MeshPrimitives.frontFaceQuad, px, 2.46f, z + 0.78f, 0.32f, 0.32f, 1f, Color.WHITE, yaw = 180f, textureId = faceTex, unlit = true)
+            }
         }
         // Sliding yellow doors at carriage ends
         val doorShift = sim.trainDoorOpen * 1.15f
@@ -634,6 +707,7 @@ class DymerkaExtraRenderer(
             BuildingKind.SENSEI -> { floorCol = Color.rgb(42, 46, 54); wallCol = Color.rgb(228, 228, 234) }
             BuildingKind.WEAPON_SHOP -> { floorCol = Color.rgb(74, 78, 84); wallCol = Color.rgb(112, 102, 92) }
             BuildingKind.KOPIEYKA -> { floorCol = Color.rgb(232, 234, 238); wallCol = Color.rgb(250, 240, 238) }
+            BuildingKind.SHAWARMA -> { floorCol = Color.rgb(176, 134, 98); wallCol = Color.rgb(246, 224, 188) }
             BuildingKind.AVRORA -> { floorCol = Color.rgb(248, 242, 214); wallCol = Color.rgb(252, 246, 222) }
             BuildingKind.HOME, BuildingKind.HOUSE, BuildingKind.APARTMENT -> {
                 floorCol = Color.rgb(184, 138, 92); wallCol = Color.rgb(244, 236, 220)
@@ -790,6 +864,28 @@ class DymerkaExtraRenderer(
                     r.drawMesh(MeshPrimitives.cylinder, tx * 3.8f, 0.45f, 0.2f, 1.4f, 0.85f, 1.4f, Color.rgb(168, 114, 68))
                 }
             }
+            BuildingKind.SHAWARMA -> {
+                // Illuminated Shawarma wall sign & menu board
+                r.drawMesh(MeshPrimitives.frontFaceQuad, 0f, 3.2f, -hd + 0.14f, 5.8f, 1.45f, 1f, Color.WHITE, textureId = textures.signShawarma, unlit = true)
+                // Warm wood + orange service counter separating Aslbek & guests
+                r.drawMesh(MeshPrimitives.cube, 0f, 0.58f, -2.5f, 7.6f, 1.16f, 1.1f, Color.rgb(118, 66, 32))
+                r.drawMesh(MeshPrimitives.cube, 0f, 1.18f, -2.5f, 7.75f, 0.10f, 1.24f, Color.rgb(244, 152, 48))
+                // Rotating vertical doner shawarma grill spit behind counter
+                r.drawMesh(MeshPrimitives.cube, -2.6f, 0.56f, -5.6f, 1.5f, 1.12f, 1.3f, Color.rgb(184, 192, 202), shaderMode = 2f, specular = 0.8f)
+                r.drawMesh(MeshPrimitives.cube, -2.6f, 2.05f, -6.15f, 1.25f, 1.95f, 0.22f, Color.rgb(52, 56, 64))
+                r.drawMesh(MeshPrimitives.cube, -2.95f, 2.05f, -6.0f, 0.12f, 1.6f, 0.10f, Color.rgb(255, 108, 32), unlit = true)
+                r.drawMesh(MeshPrimitives.cube, -2.25f, 2.05f, -6.0f, 0.12f, 1.6f, 0.10f, Color.rgb(255, 108, 32), unlit = true)
+                r.drawMesh(MeshPrimitives.cylinder, -2.6f, 1.95f, -5.45f, 0.68f, 1.55f, 0.68f, Color.rgb(168, 92, 36), yaw = sim.worldTime * 88f)
+                r.drawMesh(MeshPrimitives.cylinder, -2.6f, 2.75f, -5.45f, 0.10f, 0.55f, 0.10f, Color.rgb(212, 218, 226))
+                // Cold drinks / ayran fridge on back-right
+                r.drawMesh(MeshPrimitives.cube, 3.6f, 1.35f, -6.0f, 1.8f, 2.7f, 1.2f, Color.rgb(232, 240, 248))
+                r.drawMesh(MeshPrimitives.cube, 3.6f, 1.45f, -5.36f, 1.4f, 1.9f, 0.08f, Color.rgb(112, 206, 255), unlit = true)
+                // Cozy winter dining tables & warm glowing lanterns
+                for (tx in -1..1 step 2) {
+                    r.drawMesh(MeshPrimitives.cylinder, tx * 4.4f, 0.45f, 1.2f, 1.45f, 0.88f, 1.45f, Color.rgb(154, 102, 54))
+                    r.drawMesh(MeshPrimitives.cube, tx * 4.4f, 0.98f, 1.2f, 0.24f, 0.22f, 0.24f, Color.rgb(255, 208, 92), unlit = true)
+                }
+            }
             else -> {
                 r.drawMesh(MeshPrimitives.cube, 0f, 0.55f, -3.6f, 6.0f, 1.1f, 1.1f, Color.rgb(138, 96, 58))
                 r.drawMesh(MeshPrimitives.cube, -4.2f, 0.85f, -0.5f, 1.6f, 1.7f, 3.2f, Color.rgb(156, 114, 68))
@@ -847,6 +943,7 @@ class DymerkaExtraRenderer(
             InteriorNpcRole.AUNT -> textures.npcFaceFemale
             InteriorNpcRole.SON_CALLING_MOM -> textures.npcFaceSon
             InteriorNpcRole.TEACHER -> textures.npcFaceTeacher
+            InteriorNpcRole.ASLBEK -> textures.npcFaceAslbek
             InteriorNpcRole.GUARD, InteriorNpcRole.HOMEOWNER -> textures.npcFaceOfficer
             else -> textures.npcFaceMale
         }
@@ -855,6 +952,11 @@ class DymerkaExtraRenderer(
         when (n.role) {
             InteriorNpcRole.STUDENT -> {
                 loc(0f, 1.12f, -0.22f, 0.38f, 0.46f, 0.20f, Color.rgb(255, 198, 42))
+            }
+            InteriorNpcRole.ASLBEK -> {
+                // Tall white chef hat + red/orange shawarma apron
+                loc(0f, 2.12f, 0f, 0.44f, 0.34f, 0.44f, Color.WHITE)
+                loc(0f, 0.96f, 0.16f, 0.48f, 0.72f, 0.06f, Color.rgb(218, 72, 24))
             }
             InteriorNpcRole.BABKA -> {
                 // Festive babka headscarf + broom

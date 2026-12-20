@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[0-9]{4}$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['userId', 'nickname', 'lastRoomCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'nickname', 'lastRoomCode', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 24
+        && data.lastRoomCode is string && (data.lastRoomCode.size() == 0 || isValidRoomCode(data.lastRoomCode))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['hostUid', 'status', 'memberUids', 'maxPlayers', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['hostUid', 'status', 'memberUids', 'maxPlayers', 'createdAt', 'updatedAt'])
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.status is string && data.status in ['waiting', 'playing', 'closed']
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 3
+        && data.hostUid in data.memberUids
+        && data.maxPlayers is int && data.maxPlayers == 3
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMember(data, roomCode, memberUid) {
+      return data.keys().hasAll([
+          'uid', 'roomCode', 'nickname', 'assignedHeroId', 'isHost',
+          'x', 'y', 'z', 'yaw', 'activity', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'roomCode', 'nickname', 'assignedHeroId', 'isHost',
+          'x', 'y', 'z', 'yaw', 'activity', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == memberUid
+        && data.roomCode is string && data.roomCode == roomCode
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 24
+        && data.assignedHeroId is int && data.assignedHeroId >= 0 && data.assignedHeroId <= 2
+        && data.isHost is bool
+        && data.x is number && data.x >= -26000 && data.x <= 26000
+        && data.y is number && data.y >= -500 && data.y <= 2000
+        && data.z is number && data.z >= -26000 && data.z <= 26000
+        && data.yaw is number && data.yaw >= -720 && data.yaw <= 720
+        && data.activity is string && data.activity.size() <= 64
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function roomPath(roomCode) {
+      return /databases/$(database)/documents/rooms/$(roomCode);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'lastRoomCode', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming())
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming())
+        && incoming().hostUid == existing().hostUid
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Join room (guest adds only themselves, room not closed, max 3)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && existing().status != 'closed'
+            && !(request.auth.uid in existing().memberUids)
+            && existing().memberUids.size() < 3
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+          )
+          // Action 2: Leave room (non-host member removes only themselves)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && request.auth.uid in existing().memberUids
+            && request.auth.uid != existing().hostUid
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && !(request.auth.uid in incoming().memberUids)
+          )
+          // Action 3: Host updates room status
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && existing().hostUid == request.auth.uid
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(memberUid)
+          && exists(roomPath(roomCode))
+          && request.auth.uid in get(roomPath(roomCode)).data.memberUids;
+
+        allow list: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && exists(roomPath(roomCode))
+          && request.auth.uid in get(roomPath(roomCode)).data.memberUids;
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isOwner(memberUid)
+          && isValidId(memberUid)
+          && isValidMember(incoming(), roomCode, memberUid)
+          && existsAfter(roomPath(roomCode))
+          && request.auth.uid in getAfter(roomPath(roomCode)).data.memberUids
+          && incoming().isHost == (memberUid == getAfter(roomPath(roomCode)).data.hostUid);
+
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(memberUid)
+          && isValidMember(incoming(), roomCode, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().roomCode == existing().roomCode
+          && incoming().isHost == existing().isHost
+          && incoming().createdAt == existing().createdAt
+          && exists(roomPath(roomCode))
+          && (
+            // Action 1: Member updates own live position / activity / nickname
+            (
+              isOwner(memberUid)
+              && request.auth.uid in get(roomPath(roomCode)).data.memberUids
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'x', 'y', 'z', 'yaw', 'activity', 'nickname', 'updatedAt'
+              ])
+            )
+            // Action 2: Room host assigns hero role (0..2) to a member
+            || (
+              get(roomPath(roomCode)).data.hostUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'assignedHeroId', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(memberUid)
+          && (
+            isOwner(memberUid)
+            || (exists(roomPath(roomCode)) && get(roomPath(roomCode)).data.hostUid == request.auth.uid)
+          );
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -85,6 +85,33 @@ class GameSimulation(
 
     @Volatile var activeHeroId: Int = 0
     private var saveStore: GameSaveStore? = null
+    private var cachedSaveSlots: List<SaveSlotSummary> = (0..9).map { SaveSlotSummary(it, false, 0, "") }
+    private var cachedHasSavedGame: Boolean = false
+
+    private fun refreshSaveSlotCache() {
+        val store = saveStore
+        if (store == null) {
+            cachedSaveSlots = (0..9).map { SaveSlotSummary(it, false, 0, "") }
+            cachedHasSavedGame = false
+            return
+        }
+        val list = ArrayList<SaveSlotSummary>(10)
+        var anySaved = false
+        for (s in 0..9) {
+            val saved = store.load(s)
+            if (saved != null) anySaved = true
+            list.add(
+                SaveSlotSummary(
+                    slotId = s,
+                    exists = saved != null,
+                    cash = saved?.cash ?: 0,
+                    heroName = saved?.let { it.heroNames.getOrElse(it.activeHeroId) { "Діма" } } ?: "",
+                ),
+            )
+        }
+        cachedSaveSlots = list
+        cachedHasSavedGame = anySaved
+    }
     data class OnlinePlayerModel(
         val id: Int,
         var name: String,
@@ -111,12 +138,88 @@ class GameSimulation(
         val nickname: String,
         var assignedHeroId: Int,
         val isHost: Boolean,
+        val uid: String = "",
     )
 
     var multiplayerRoomCode: String? = null
     val multiplayerPlayers: MutableList<MultiplayerPlayerModel> = mutableListOf()
     var multiplayerIsHost: Boolean = false
     var multiplayerJoinError: String? = null
+    var multiplayerMyUid: String? = null
+
+    data class PlayerTransformSnapshot(
+        val x: Float,
+        val y: Float,
+        val z: Float,
+        val yaw: Float,
+        val activity: String,
+        val nickname: String,
+    )
+
+    fun getLocalPlayerTransform(): PlayerTransformSnapshot = synchronized(lock) {
+        val v = activeVehicle()
+        val x = v?.x ?: activeHero.x
+        val y = if (v != null) 0f else activeHero.y
+        val z = v?.z ?: activeHero.z
+        val yaw = v?.yaw ?: activeHero.yaw
+        val act = when {
+            activeHero.attachedToTrain -> "В поїзді Укрзалізниці"
+            v != null -> "Їде: ${v.type.displayName}"
+            currentInterior != null -> "У будівлі"
+            phase == GamePhase.TITLE -> "У лобі"
+            else -> "Гуляє по Димерці"
+        }
+        PlayerTransformSnapshot(x, y, z, yaw, act, playerNickname)
+    }
+
+    fun applyRemoteRoomState(
+        roomCode: String?,
+        myUid: String?,
+        isHost: Boolean,
+        members: List<MultiplayerMemberSnapshot>,
+        remoteTransforms: List<Pair<Int, Triple<Float, Float, Float>>> = emptyList(),
+        remoteYaws: Map<Int, Float> = emptyMap(),
+    ) = synchronized(lock) {
+        multiplayerRoomCode = roomCode
+        multiplayerMyUid = myUid
+        multiplayerIsHost = isHost
+        multiplayerPlayers.clear()
+        for (m in members) {
+            multiplayerPlayers.add(
+                MultiplayerPlayerModel(
+                    id = m.id,
+                    nickname = m.nickname,
+                    assignedHeroId = m.assignedHeroId.coerceIn(0, 2),
+                    isHost = m.isHost,
+                    uid = m.uid,
+                ),
+            )
+            if (m.uid == myUid && m.assignedHeroId in 0..2 && phase == GamePhase.TITLE) {
+                activeHeroId = m.assignedHeroId
+            }
+        }
+        for ((heroId, pos) in remoteTransforms) {
+            if (heroId in heroes.indices && heroId != activeHeroId) {
+                heroes[heroId].x = pos.first
+                heroes[heroId].y = pos.second
+                heroes[heroId].z = pos.third
+                remoteYaws[heroId]?.let { heroes[heroId].yaw = it }
+            }
+        }
+        isOnlineMode = roomCode != null
+    }
+
+    fun clearMultiplayerRoom() = synchronized(lock) {
+        multiplayerRoomCode = null
+        multiplayerIsHost = false
+        multiplayerPlayers.clear()
+        multiplayerJoinError = null
+        isOnlineMode = false
+    }
+
+    fun setMultiplayerError(message: String?) = synchronized(lock) {
+        multiplayerJoinError = message
+    }
 
     fun createMultiplayerRoom(hostNickname: String): String = synchronized(lock) {
         val code = (1000 + (Math.random() * 8999).toInt()).toString()
@@ -320,6 +423,9 @@ class GameSimulation(
     @Volatile var trainSpeed = 14.5f
     @Volatile var activeTrainStationX = -24f
     @Volatile var trainCarMode: TrainCarMode = TrainCarMode.NONE
+    @Volatile var trainPassengerCount: Int = (6..16).random()
+    // Random seated passengers per car (4 cars × 8 seats max each, updated at every station)
+    val trainPassengerSeats: BooleanArray = BooleanArray(32) { (it * 7 + 3) % 11 < 6 }
     var showTrainDestinations: Boolean = false
         private set
     private var trainStopTimer: Float = 0f
@@ -327,6 +433,25 @@ class GameSimulation(
     private var trainTransitTimer: Float = 0f
     private var trainTransitTarget: TrainDestination? = null
     private var trainTravelBanner: String? = null
+    private var trainClackDist: Float = 0f
+    private var trainAccelSfxTimer: Float = 0f
+    private var trainWasStopped: Boolean = false
+
+    private fun refreshTrainPassengers() {
+        var total = 0
+        for (i in trainPassengerSeats.indices) {
+            val occupied = Math.random() < 0.48
+            trainPassengerSeats[i] = occupied
+            if (occupied) total++
+        }
+        if (total < 3) {
+            trainPassengerSeats[2] = true
+            trainPassengerSeats[9] = true
+            trainPassengerSeats[14] = true
+            total = 3
+        }
+        trainPassengerCount = total
+    }
 
     // Animated carjacking sequence
     private data class CarjackSequence(
@@ -375,6 +500,7 @@ class GameSimulation(
 
     fun attachSaveStore(store: GameSaveStore) = synchronized(lock) {
         saveStore = store
+        refreshSaveSlotCache()
     }
 
     var gameMinuteOfDay: Float = 780f // Starts at 13:00 (780 min), 1 real sec = 1 game min
@@ -402,6 +528,7 @@ class GameSimulation(
             ),
         )
         if (ok) {
+            refreshSaveSlotCache()
             sound.playPickup()
             showBanner("ГРУ ЗБЕРЕЖЕНО У СЛОТ ${slot + 1}!", 0xFF22E58BL, 2.2f)
         } else {
@@ -546,11 +673,11 @@ class GameSimulation(
         showGarage = false
         lookYaw = activeHero.yaw
         lookPitch = 2f
-        showBanner("Велика Димерка 30×30 км • 3 герої • Місії • 6★", 0xFFFFB800L, 2.8f)
+        showBanner("Велика Димерка 50×50 км • 3 герої • Місії • 6★", 0xFFFFB800L, 2.8f)
         showSubtitle(
             speaker = heroes[2].name,
             to = heroes[0].name,
-            text = "Ласкаво просимо! Наш дім і збереження поруч з банком.",
+            text = "Ласкаво просимо у Велику Димерку! Наш дім і збереження поруч з банком.",
             accentHex = heroAccentHex(2),
             duration = 5.0f,
         )
@@ -609,6 +736,7 @@ class GameSimulation(
 
     fun toggleSound() {
         sound.enabled = !sound.enabled
+        voice.enabled = sound.enabled
         if (!sound.enabled) voice.stop()
         syncRadioState()
     }
@@ -781,6 +909,14 @@ class GameSimulation(
         sound.playSwitchHero()
         val petName = if (nextId == 0) "Мажор" else "Фелікс"
         showBanner("Герой: ${activeHero.name} (${activeHero.activityLabel}) • Кіт $petName", heroAccentHex(activeHeroId), 2.1f)
+        if (phase == GamePhase.PLAYING && sound.enabled) {
+            val greet = when (nextId) {
+                0 -> "${activeHero.name} на зв'язку! Мажор поруч."
+                1 -> "${activeHero.name} готовий! Погнали."
+                else -> "${activeHero.name} тут! Фелікс зі мною."
+            }
+            voice.speak(greet, voiceRoleForSpeaker(activeHero.name))
+        }
     }
 
     fun petActiveCat() = synchronized(lock) {
@@ -1253,6 +1389,22 @@ class GameSimulation(
         showBanner("Аврора: $title куплено!", 0xFF29A8FFL, 1.8f)
     }
 
+    fun buyShawarmaItem(title: String, armorAdd: Int, healAdd: Int, price: Int) = synchronized(lock) {
+        if (cash < price) {
+            voice.speak("Брат, трошки не вистачає грошей. Забігай пізніше!", VoiceRole.ASLBEK)
+            showBanner("Аслбек: потрібно $price ₴!", 0xFFFF4757L, 2.0f)
+            return@synchronized
+        }
+        cash -= price
+        if (armorAdd > 0) armor = (armor + armorAdd).coerceAtMost(100f)
+        if (healAdd > 0) health = (health + healAdd).coerceAtMost(100f)
+        score += 25
+        sound.playSizzle()
+        sound.playCashRegister()
+        voice.speak("Тримай, друже! Гаряча, щойно з гриля! Смачного!", VoiceRole.ASLBEK)
+        showBanner("Аслбек: $title! +$healAdd HP${if (armorAdd > 0) " +$armorAdd броні" else ""}", 0xFFFF9F2EL, 2.4f)
+    }
+
     fun enterNearbyBuilding() = synchronized(lock) {
         if (currentInterior != null || activeVehicle() != null || activeHero.attachedToTrain) return@synchronized
         val near = findNearbyBuilding() ?: return@synchronized
@@ -1340,6 +1492,10 @@ class GameSimulation(
                 tempRangePistol = WeaponType.PISTOL !in ownedWeapons
             }
             showBanner("Магазин зброї і Тир • Стріляй по мішенях або відкрий МАГАЗИН!", 0xFFFFB800L, 2.8f)
+        } else if (near.kind == BuildingKind.SHAWARMA) {
+            sound.playSizzle()
+            voice.speak("Салам, брат! Заходь погрітися! Найкраща шаурма у всій Великій Димерці!", VoiceRole.ASLBEK)
+            showBanner("Шаурмічна у Аслбека • Натисни МАГАЗИН щоб замовити!", 0xFFFF9F2EL, 3.0f)
         } else if (DymerkaWorldData.shopKindForBuilding(near.kind) != null) {
             showBanner("${near.label} • Натисни МАГАЗИН щоб зробити покупки!", 0xFF22E58BL, 2.4f)
         } else if (near.kind != BuildingKind.HOME) {
@@ -1572,6 +1728,18 @@ class GameSimulation(
     }
 
     private fun populateShopInterior(b: Building) {
+        if (b.kind == BuildingKind.SHAWARMA) {
+            interiorNpcs.add(
+                InteriorNpc(
+                    id = 45, role = InteriorNpcRole.ASLBEK,
+                    x = 0f, z = -3.9f, yaw = 0f, speed = 0.6f, walkPhase = 0f,
+                    shirtColor = Color.rgb(248, 248, 250), pantsColor = Color.rgb(34, 38, 46),
+                    hairColor = Color.rgb(32, 24, 18), skinColor = Color.rgb(218, 176, 144),
+                    homeX = 0f, homeZ = -3.9f, patrolDist = 1.8f, axisX = true,
+                ),
+            )
+            return
+        }
         val clerkShirt = when (b.kind) {
             BuildingKind.SENSEI -> Color.rgb(28, 30, 38)
             BuildingKind.KOPIEYKA -> Color.rgb(218, 42, 46)
@@ -1592,6 +1760,8 @@ class GameSimulation(
         )
     }
 
+    private var electricHumTimer: Float = 0f
+
     fun step(rawDt: Float) = synchronized(lock) {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         worldTime += dt
@@ -1611,6 +1781,22 @@ class GameSimulation(
 
         updateTrainSystem(dt)
         updateOnlinePlayers(dt)
+        if (phase == GamePhase.PLAYING && currentInterior == null) {
+            electricHumTimer -= dt
+            if (electricHumTimer <= 0f) {
+                val px = activeHero.x
+                val pz = activeHero.z
+                val nearSubstation = DymerkaWorldData.props.any {
+                    it.kind == PropKind.TRANSFORMER && abs(it.x - px) < 16f && abs(it.z - pz) < 16f
+                }
+                if (nearSubstation) {
+                    sound.playElectricHum()
+                    electricHumTimer = 3.8f
+                } else {
+                    electricHumTimer = 1.0f
+                }
+            }
+        }
 
         if (phase == GamePhase.TITLE) {
             updateTitleCamera()
@@ -2236,18 +2422,31 @@ class GameSimulation(
         trainTransitTarget = dest
         trainTransitTimer = 1.6f
         trainTravelBanner = "Їдемо потягом до: ${dest.titleUk}..."
-        sound.playHorn()
-        showBanner("Потяг вирушає до: ${dest.titleUk}!", 0xFF22E58BL, 2.2f)
+        sound.playTrainHorn()
+        sound.playTrainDoorChime()
+        if (sound.enabled) {
+            voice.speak("Обережно, двері зачиняються. Поїзд вирушає до станції ${dest.titleUk}.", VoiceRole.DISPATCH)
+        }
+        showBanner("Потяг вирушає до: ${dest.titleUk}!", 0xFF22E58BL, 2.4f)
     }
 
     private fun updateTrainSystem(dt: Float) {
+        val playerNearTrain = trainCarMode != TrainCarMode.NONE ||
+            activeHero.attachedToTrain ||
+            (currentInterior == null && hypot(activeHero.x - trainX, activeHero.z - DymerkaWorldData.RAIL_Z) < 165f)
+
         // Intercity Express transit jump to destination platform!
         val transitTarget = trainTransitTarget
         if (trainTransitTimer > 0f && transitTarget != null) {
             trainTransitTimer -= dt
             trainDoorOpen = (trainDoorOpen - dt * 3f).coerceAtLeast(0f)
-            trainSpeed = 48f
+            trainSpeed = (trainSpeed + dt * 28f).coerceAtMost(52f)
             trainX += trainSpeed * dt * (if (transitTarget.stationX >= trainX) 1f else -1f)
+            trainClackDist += abs(trainSpeed) * dt
+            if (phase == GamePhase.PLAYING && trainClackDist >= 12.5f) {
+                trainClackDist = 0f
+                sound.playTrainClack(1f)
+            }
             if (trainTransitTimer <= 0f) {
                 activeTrainStationX = transitTarget.stationX
                 trainX = transitTarget.stationX + 18f
@@ -2255,11 +2454,16 @@ class GameSimulation(
                 trainStopTimer = 6.5f
                 trainStopCooldown = 14f
                 trainDoorOpen = 1f
+                trainWasStopped = true
                 trainTransitTarget = null
                 trainTravelBanner = null
-                sound.playHorn()
-                sound.playDoorOpen()
-                showBanner("Прибули: ${transitTarget.titleUk}! Двері відчинено", 0xFF22E58BL, 3.0f)
+                refreshTrainPassengers()
+                sound.playTrainBrakeHiss()
+                sound.playTrainDoorChime()
+                if (sound.enabled) {
+                    voice.speak("Станція ${transitTarget.titleUk}. Усі пасажири, прибули.", VoiceRole.DISPATCH)
+                }
+                showBanner("Прибули: ${transitTarget.titleUk}! Пасажирів: $trainPassengerCount", 0xFF22E58BL, 3.0f)
             }
             val h = activeHero
             h.x = if (trainCarMode == TrainCarMode.DRIVER_CAB) trainX + 3.5f else trainX - 15.5f
@@ -2271,24 +2475,50 @@ class GameSimulation(
 
         if (trainStopCooldown > 0f) trainStopCooldown = (trainStopCooldown - dt).coerceAtLeast(0f)
 
-        // Manual player driving from the Driver's Cab!
+        // Manual player driving from the Driver's Cab with authentic UZ acceleration curve!
         if (trainCarMode == TrainCarMode.DRIVER_CAB && phase == GamePhase.PLAYING && endState == EndState.NONE) {
-            val accel = (input.throttle - input.brake) * 14f
+            val prevSpeed = abs(trainSpeed)
+            // Realistic Ukrainian electric train inertia: strong low-end torque, steady climb to 38 m/s
+            val accelRate = if (prevSpeed < 10f) 9.5f else 6.2f
+            val accel = (input.throttle - input.brake) * accelRate
             if (abs(input.throttle) > 0.05f || abs(input.brake) > 0.05f) {
-                trainSpeed = (trainSpeed + accel * dt).coerceIn(-18f, 36f)
+                trainSpeed = (trainSpeed + accel * dt).coerceIn(-18f, 38f)
             } else {
-                trainSpeed *= (1f - dt * 0.7f).coerceAtLeast(0f)
-                if (abs(trainSpeed) < 0.25f) trainSpeed = 0f
+                trainSpeed *= (1f - dt * 0.42f).coerceAtLeast(0f)
+                if (abs(trainSpeed) < 0.2f) trainSpeed = 0f
+            }
+            val curSpeed = abs(trainSpeed)
+            val speedRatio = (curSpeed / 38f).coerceIn(0f, 1f)
+            if (prevSpeed < 0.4f && curSpeed >= 0.4f) {
+                sound.playTrainHorn()
+            }
+            if (prevSpeed > 2.2f && curSpeed <= 0.35f) {
+                sound.playTrainBrakeHiss()
+            }
+            trainAccelSfxTimer -= dt
+            if (input.throttle > 0.2f && curSpeed > 0.6f && trainAccelSfxTimer <= 0f) {
+                sound.playTrainAccelHum(speedRatio)
+                trainAccelSfxTimer = 0.46f
+            }
+            trainClackDist += curSpeed * dt
+            if (curSpeed > 2.5f && trainClackDist >= 11.5f) {
+                trainClackDist = 0f
+                sound.playTrainClack(speedRatio)
             }
             trainX = (trainX + trainSpeed * dt).coerceIn(-DymerkaWorldData.WORLD_HALF + 80f, DymerkaWorldData.WORLD_HALF - 80f)
             val nearAnyPlatform = DymerkaWorldData.trainPlatforms.any {
                 trainX >= it.x - it.halfW && trainX <= it.x + it.halfW + 46f
             }
-            val wantDoorsOpen = nearAnyPlatform && abs(trainSpeed) < 2.2f
+            val wantDoorsOpen = nearAnyPlatform && curSpeed < 2.2f
+            val prevDoor = trainDoorOpen
             trainDoorOpen = if (wantDoorsOpen) {
-                (trainDoorOpen + dt * 2.4f).coerceAtMost(1f)
+                (trainDoorOpen + dt * 2.2f).coerceAtMost(1f)
             } else {
                 (trainDoorOpen - dt * 2.8f).coerceAtLeast(0f)
+            }
+            if (prevDoor < 0.1f && trainDoorOpen >= 0.1f) {
+                refreshTrainPassengers()
+                sound.playTrainDoorChime()
             }
             val nearPlat = DymerkaWorldData.trainPlatforms.minByOrNull { abs(trainX - (it.x + 18f)) }
             if (nearPlat != null && abs(trainX - (nearPlat.x + 18f)) < 120f) {
@@ -2304,37 +2534,70 @@ class GameSimulation(
             trainDoorOpen = (trainDoorOpen + dt * 2.4f).coerceAtMost(1f)
             if (trainStopTimer <= 0f) {
                 trainStopCooldown = 14f
-                sound.playHorn()
+                trainWasStopped = true
+                if (phase == GamePhase.PLAYING && playerNearTrain) {
+                    sound.playTrainDoorChime()
+                    sound.playTrainHorn()
+                    val curPlat = DymerkaWorldData.trainPlatforms.minByOrNull { abs(it.x - activeTrainStationX) }
+                    if (sound.enabled && curPlat != null && trainCarMode != TrainCarMode.NONE) {
+                        voice.speak("Обережно, двері зачиняються. Відправляємось зі станції ${curPlat.label}.", VoiceRole.DISPATCH)
+                    }
+                }
             }
             return
         }
 
-        // Automatic loop around active city's station
+        // Automatic loop around active city's station with realistic UZ acceleration & braking
         val minLoop = activeTrainStationX - 240f
         val maxLoop = activeTrainStationX + 260f
         val stopPoint = activeTrainStationX + 18f
         val distToStop = stopPoint - trainX
 
         if (trainStopCooldown <= 0f && distToStop in 0f..14f) {
-            trainStopTimer = 5.0f
+            trainStopTimer = 5.5f
             trainSpeed = 0f
-            if (phase == GamePhase.PLAYING && currentInterior == null && hypot(activeHero.x - trainX, activeHero.z - DymerkaWorldData.RAIL_Z) < 120f) {
-                sound.playHorn()
-                sound.playDoorOpen()
+            refreshTrainPassengers()
+            if (phase == GamePhase.PLAYING && playerNearTrain) {
+                sound.playTrainBrakeHiss()
+                sound.playTrainDoorChime()
+                val curPlat = DymerkaWorldData.trainPlatforms.minByOrNull { abs(it.x - activeTrainStationX) }
+                if (sound.enabled && curPlat != null) {
+                    voice.speak("Прибуває електропоїзд. ${curPlat.label}.", VoiceRole.DISPATCH)
+                }
             }
             return
         }
 
         trainDoorOpen = (trainDoorOpen - dt * 2.8f).coerceAtLeast(0f)
         val targetSpeed = when {
-            distToStop in 0f..48f && trainStopCooldown <= 0f -> 8.2f
-            else -> 16.5f
+            distToStop in 0f..54f && trainStopCooldown <= 0f -> 7.2f
+            else -> 18.0f
         }
-        trainSpeed += (targetSpeed - trainSpeed) * (dt * 2.5f).coerceAtMost(1f)
+        val prevSpd = trainSpeed
+        // Smooth realistic acceleration from standstill
+        val rate = if (targetSpeed > trainSpeed) 0.85f else 1.9f
+        trainSpeed += (targetSpeed - trainSpeed) * (dt * rate).coerceAtMost(1f)
+        if (trainWasStopped && trainSpeed > 0.8f) {
+            trainWasStopped = false
+            trainAccelSfxTimer = 0.05f
+        }
         val prevTrainX = trainX
         trainX += dt * trainSpeed
-        if (prevTrainX < stopPoint - 60f && trainX >= stopPoint - 60f && phase == GamePhase.PLAYING && currentInterior == null) {
-            if (abs(activeHero.x - trainX) < 160f) sound.playHorn()
+        if (phase == GamePhase.PLAYING && playerNearTrain) {
+            val sr = (abs(trainSpeed) / 22f).coerceIn(0.08f, 1f)
+            trainAccelSfxTimer -= dt
+            if (trainSpeed > prevSpd + 0.01f && trainSpeed < 16f && trainAccelSfxTimer <= 0f) {
+                sound.playTrainAccelHum(sr)
+                trainAccelSfxTimer = 0.55f
+            }
+            trainClackDist += abs(trainSpeed) * dt
+            if (abs(trainSpeed) > 3.0f && trainClackDist >= 12.0f) {
+                trainClackDist = 0f
+                sound.playTrainClack(sr)
+            }
+            if (prevTrainX < stopPoint - 62f && trainX >= stopPoint - 62f) {
+                sound.playTrainHorn()
+            }
         }
         if (trainX > maxLoop) {
             trainX = minLoop
@@ -4330,12 +4593,6 @@ class GameSimulation(
             if (abs(z - b.z) > b.halfD + radius) continue
             return true
         }
-        if (
-            abs(x - DymerkaWorldData.LAKE_X) < DymerkaWorldData.LAKE_HALF_W + radius * 0.5f &&
-            abs(z - DymerkaWorldData.LAKE_Z) < DymerkaWorldData.LAKE_HALF_D + radius * 0.5f
-        ) {
-            return true
-        }
         if (hypot(x - DymerkaWorldData.CHRISTMAS_TREE_X, z - DymerkaWorldData.CHRISTMAS_TREE_Z) < DymerkaWorldData.CHRISTMAS_TREE_RADIUS + radius * 0.35f) {
             return true
         }
@@ -4627,10 +4884,23 @@ class GameSimulation(
         val distToBank = hypot(pos.first - DymerkaWorldData.BANK_ROB_X, pos.second - DymerkaWorldData.BANK_ROB_Z)
         val distToSave = hypot(pos.first - DymerkaWorldData.SAVE_X, pos.second - DymerkaWorldData.SAVE_Z)
 
+        val mpMembers = multiplayerPlayers.map {
+            MultiplayerMemberSnapshot(it.id, it.nickname, it.assignedHeroId, it.isHost, it.uid)
+        }
+
         GameHudState(
             phase = phase,
             timeOfDay = timeOfDay,
             timeFormatted = timeFmt,
+            playerNickname = playerNickname,
+            nicknameError = nicknameError,
+            isOnlineMode = isOnlineMode,
+            multiplayerRoomCode = multiplayerRoomCode,
+            multiplayerIsHost = multiplayerIsHost,
+            multiplayerJoinError = multiplayerJoinError,
+            multiplayerMembers = mpMembers,
+            trainPassengerCount = trainPassengerCount,
+            saveSlots = cachedSaveSlots,
             cameraMode = cameraMode,
             activeHeroId = activeHeroId,
             hero1Name = heroes[0].name,
@@ -4654,7 +4924,7 @@ class GameSimulation(
             bankRobProgress = (bankRobTimer / bankRobDuration).coerceIn(0f, 1f),
             bankCooldownSec = bankCooldown.toInt().coerceAtLeast(0),
             canSaveAtPoint = currentInterior?.kind == BuildingKind.HOME || (currentInterior == null && distToSave <= 7.5f),
-            hasSavedGame = saveStore?.hasSave() == true,
+            hasSavedGame = cachedHasSavedGame,
             showMap = showMap,
             showPhone = showPhone,
             phoneCallStatus = phoneCallStatus,

@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile storing nickname preference and last room code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID (matches document ID)." },
+        "nickname": { "type": "string", "description": "Player display nickname (1-24 chars)." },
+        "lastRoomCode": { "type": "string", "description": "Last 4-digit multiplayer room code joined or empty." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["userId", "nickname", "lastRoomCode", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "A 4-digit cross-device multiplayer room supporting up to 3 players.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string", "description": "Firebase Auth UID of the room creator." },
+        "status": { "type": "string", "enum": ["waiting", "playing", "closed"], "description": "Current room lifecycle state." },
+        "memberUids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 3,
+          "description": "UIDs currently in the room (bounded to 1..3)."
+        },
+        "maxPlayers": { "type": "integer", "description": "Always 3." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["hostUid", "status", "memberUids", "maxPlayers", "createdAt", "updatedAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "A player inside a multiplayer room with assigned hero role and live 3D coordinates.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID (matches document ID)." },
+        "roomCode": { "type": "string", "description": "Parent 4-digit room code." },
+        "nickname": { "type": "string", "description": "Player display nickname (1-24 chars)." },
+        "assignedHeroId": { "type": "integer", "description": "Assigned hero ID (0=Dima, 1=Artem, 2=Karina)." },
+        "isHost": { "type": "boolean", "description": "Whether this member created the room." },
+        "x": { "type": "number", "description": "World X coordinate." },
+        "y": { "type": "number", "description": "World Y coordinate." },
+        "z": { "type": "number", "description": "World Z coordinate." },
+        "yaw": { "type": "number", "description": "Heading angle in degrees." },
+        "activity": { "type": "string", "description": "Short Ukrainian activity label." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["uid", "roomCode", "nickname", "assignedHeroId", "isHost", "x", "y", "z", "yaw", "activity", "createdAt", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "databaseId": "ai-studio-android-3d-0d89dc16-feb8-4abf-a41a-38a1874dbc17",
+    "collections": {
+      "users/{userId}": {
+        "schema": { "$ref": "#/entities/UserProfile" },
+        "description": "Owner-only player profile document."
+      },
+      "rooms/{roomCode}": {
+        "schema": { "$ref": "#/entities/MultiplayerRoom" },
+        "description": "4-digit multiplayer lobby room (max 3 players)."
+      },
+      "rooms/{roomCode}/members/{memberUid}": {
+        "schema": { "$ref": "#/entities/RoomMember" },
+        "description": "Live member state and hero role inside a room."
+      }
+    }
+  }
+}

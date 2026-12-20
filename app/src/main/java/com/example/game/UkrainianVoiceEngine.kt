@@ -21,6 +21,7 @@ enum class VoiceRole(val pitch: Float, val rate: Float) {
     OFFICER(0.90f, 1.00f),
     TEACHER(0.96f, 0.96f),
     CLERK(0.94f, 1.00f),
+    ASLBEK(0.88f, 0.98f),
     DISPATCH(0.98f, 0.98f),
 }
 
@@ -125,12 +126,16 @@ class UkrainianVoiceEngine {
         }
     }
 
-    private fun playWebVoiceLocked(text: String, role: VoiceRole, token: Int) {
-        if (appContext == null) return
+    private fun playWebVoiceLocked(text: String, role: VoiceRole, token: Int, useBackupEndpoint: Boolean = false) {
+        val ctx = appContext ?: return
         releasePlayerLocked()
         try {
             val encoded = URLEncoder.encode(text, "UTF-8")
-            val url = "https://translate.google.com/translate_tts?ie=UTF-8&tl=uk&client=tw-ob&q=$encoded"
+            val url = if (!useBackupEndpoint) {
+                "https://translate.google.com/translate_tts?ie=UTF-8&tl=uk&client=tw-ob&q=$encoded"
+            } else {
+                "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=uk&client=gtx&q=$encoded"
+            }
             val mp = MediaPlayer()
             mediaPlayer = mp
             mp.setAudioAttributes(
@@ -151,7 +156,7 @@ class UkrainianVoiceEngine {
                         params.speed = role.rate.coerceIn(0.88f, 1.06f)
                         ready.playbackParams = params
                     }
-                    ready.setVolume(0.95f, 0.95f)
+                    ready.setVolume(1.0f, 1.0f)
                     ready.start()
                 } catch (_: Throwable) {
                     speakLocalTtsFallback(text, role)
@@ -167,16 +172,32 @@ class UkrainianVoiceEngine {
                     releasePlayerLocked()
                 }
                 if (!released.get() && speakToken.get() == token && enabled) {
-                    speakLocalTtsFallback(text, role)
+                    if (!useBackupEndpoint) {
+                        executor.execute {
+                            if (!released.get() && speakToken.get() == token && enabled) {
+                                playWebVoiceLocked(text, role, token, useBackupEndpoint = true)
+                            }
+                        }
+                    } else {
+                        speakLocalTtsFallback(text, role)
+                    }
                 }
                 true
             }
-            mp.setDataSource(url)
+            val headers = mapOf(
+                "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+                "Referer" to "https://translate.google.com/",
+            )
+            mp.setDataSource(ctx, android.net.Uri.parse(url), headers)
             mp.prepareAsync()
         } catch (_: Throwable) {
             releasePlayerLocked()
             if (!released.get() && speakToken.get() == token && enabled) {
-                speakLocalTtsFallback(text, role)
+                if (!useBackupEndpoint) {
+                    playWebVoiceLocked(text, role, token, useBackupEndpoint = true)
+                } else {
+                    speakLocalTtsFallback(text, role)
+                }
             }
         }
     }

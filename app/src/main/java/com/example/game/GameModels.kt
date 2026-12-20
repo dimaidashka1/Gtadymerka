@@ -56,6 +56,7 @@ enum class BuildingKind {
     PHARMACY,
     CHURCH,
     CAFE,
+    SHAWARMA,
     GAS_STATION,
     STATION,
     WAREHOUSE,
@@ -91,6 +92,7 @@ enum class ShopKind(val titleUk: String, val subtitleUk: String) {
     WEAPONS("МАГАЗИН ЗБРОЇ • ТИР", "Купуй зброю та тренуйся у тирі"),
     KOPIEYKA("КОПІЄЧКА", "Свіжа їжа, напої та перекус"),
     AVRORA("АВРОРА", "Броня, аптечки та корисні дрібниці"),
+    SHAWARMA("ШАУРМА У АСЛБЕКА", "Гаряча шаурма • Зимовий чай • Аслбек"),
 }
 
 enum class EmergencyService(val titleUk: String, val numberUk: String) {
@@ -104,6 +106,7 @@ enum class InteriorNpcRole {
     TEACHER,
     HOMEOWNER,
     CLERK,
+    ASLBEK,
     GUARD,
     BABKA,
     AUNT,
@@ -153,10 +156,10 @@ data class PoliceBribeStar(
 
 enum class MissionType(val titleUk: String) {
     DELIVERY("Торт для Каріни"),
-    RACE("Гран-прі 30×30 км"),
+    RACE("Гран-прі 50×50 км"),
     TOUR("Справа в банку"),
     TRAIN_JOB("Рейс електрички"),
-    LAKE_RESCUE("Порятунок біля ставка"),
+    LAKE_RESCUE("Патруль у парку"),
 }
 
 enum class PropKind {
@@ -166,6 +169,7 @@ enum class PropKind {
     TRAFFIC_LIGHT,
     FLOWERBED,
     BILLBOARD,
+    TRANSFORMER,
 }
 
 data class WorldProp(
@@ -567,6 +571,21 @@ enum class BlipKind {
     BRIBE_STAR,
 }
 
+data class MultiplayerMemberSnapshot(
+    val id: Int,
+    val nickname: String,
+    val assignedHeroId: Int,
+    val isHost: Boolean,
+    val uid: String = "",
+)
+
+data class SaveSlotSummary(
+    val slotId: Int,
+    val exists: Boolean,
+    val cash: Int = 0,
+    val heroName: String = "",
+)
+
 data class GameHudState(
     val phase: GamePhase = GamePhase.TITLE,
     val timeOfDay: TimeOfDay = TimeOfDay.SUNSET,
@@ -574,6 +593,12 @@ data class GameHudState(
     val playerNickname: String = "Козак_Діма",
     val nicknameError: String? = null,
     val isOnlineMode: Boolean = false,
+    val multiplayerRoomCode: String? = null,
+    val multiplayerIsHost: Boolean = false,
+    val multiplayerJoinError: String? = null,
+    val multiplayerMembers: List<MultiplayerMemberSnapshot> = emptyList(),
+    val trainPassengerCount: Int = 0,
+    val saveSlots: List<SaveSlotSummary> = emptyList(),
     val cameraMode: CameraMode = CameraMode.FIRST_PERSON,
     val activeHeroId: Int = 0,
     val hero1Name: String = "Діма",

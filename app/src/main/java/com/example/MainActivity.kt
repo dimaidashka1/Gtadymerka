@@ -13,20 +13,29 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.firebase.GoogleAuthHelper
+import com.example.firebase.MultiplayerRepository
+import com.example.firebase.findActivity
 import com.example.game.GamePhase
 import com.example.game.GameSaveStore
 import com.example.game.GameSimulation
+import com.example.game.MultiplayerMemberSnapshot
 import com.example.game.SoundEngine
 import com.example.gl.DymerkaRenderer
+import com.example.ui.CompanyIntroOverlay
 import com.example.ui.FullMapOverlay
 import com.example.ui.GameControlsOverlay
 import com.example.ui.GarageOverlay
@@ -36,10 +45,15 @@ import com.example.ui.ShopOverlay
 import com.example.ui.TitleScreenOverlay
 import com.example.ui.TrainDestinationOverlay
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var soundEngine: SoundEngine
     private lateinit var simulation: GameSimulation
+    private lateinit var authHelper: GoogleAuthHelper
+    private lateinit var multiplayerRepo: MultiplayerRepository
     private var glView: GLSurfaceView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,13 +63,18 @@ class MainActivity : ComponentActivity() {
         soundEngine = SoundEngine()
         simulation = GameSimulation(soundEngine)
         simulation.attachSaveStore(GameSaveStore(this))
+        simulation.voice.attachContext(this)
         simulation.radio.start()
+        authHelper = GoogleAuthHelper(applicationContext)
+        multiplayerRepo = MultiplayerRepository(applicationContext)
 
         setContent {
             MyApplicationTheme {
                 DymerkaGameRoot(
                     sim = simulation,
                     soundEngine = soundEngine,
+                    authHelper = authHelper,
+                    multiplayerRepo = multiplayerRepo,
                     onGlViewCreated = { glView = it },
                 )
             }
@@ -106,6 +125,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try {
+            authHelper.release()
+            simulation.voice.release()
             simulation.radio.release()
             soundEngine.release()
         } catch (t: Throwable) {
@@ -119,9 +140,108 @@ class MainActivity : ComponentActivity() {
 private fun DymerkaGameRoot(
     sim: GameSimulation,
     soundEngine: SoundEngine,
+    authHelper: GoogleAuthHelper,
+    multiplayerRepo: MultiplayerRepository,
     onGlViewCreated: (GLSurfaceView) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var hud by remember { mutableStateOf(sim.buildHudSnapshot()) }
+    val currentUser by authHelper.currentUser.collectAsState()
+    val authBusy by authHelper.isBusy.collectAsState()
+    var activeRoomCode by remember { mutableStateOf<String?>(null) }
+    var roomBusy by remember { mutableStateOf(false) }
+    var roomError by remember { mutableStateOf<String?>(null) }
+    var showIntro by remember { mutableStateOf(true) }
+
+    // Silent Credential Manager auto sign-in for returning Google users
+    LaunchedEffect(Unit) {
+        val activity = context.findActivity()
+        if (activity != null && currentUser == null) {
+            authHelper.attemptAutoSignIn(activity)
+        }
+    }
+
+    // Observe active Firestore room & members while signed in
+    LaunchedEffect(activeRoomCode, currentUser?.uid) {
+        val code = activeRoomCode
+        val uid = currentUser?.uid
+        if (code == null || uid == null) {
+            sim.clearMultiplayerRoom()
+            hud = sim.buildHudSnapshot()
+            return@LaunchedEffect
+        }
+        val roomJob = launch {
+            try {
+                multiplayerRepo.observeRoom(code).collect { roomDoc ->
+                    if (roomDoc == null || roomDoc.status == "closed") {
+                        activeRoomCode = null
+                        sim.clearMultiplayerRoom()
+                        roomError = "Кімната закрита."
+                        hud = sim.buildHudSnapshot()
+                    } else if (roomDoc.status == "playing" && hud.phase == GamePhase.TITLE) {
+                        sim.startGame()
+                        hud = sim.buildHudSnapshot()
+                    }
+                }
+            } catch (_: Throwable) {
+                roomError = "Втрачено зв'язок із кімнатою."
+            }
+        }
+        val membersJob = launch {
+            try {
+                multiplayerRepo.observeMembers(code).collect { members ->
+                    val amHost = members.any { it.uid == uid && it.isHost }
+                    val snapshots = members.mapIndexed { idx, m ->
+                        MultiplayerMemberSnapshot(
+                            id = idx + 1,
+                            nickname = m.nickname,
+                            assignedHeroId = m.assignedHeroId,
+                            isHost = m.isHost,
+                            uid = m.uid,
+                        )
+                    }
+                    val remoteTransforms = members
+                        .filter { it.uid != uid }
+                        .map { m -> m.assignedHeroId to Triple(m.x.toFloat(), m.y.toFloat(), m.z.toFloat()) }
+                    val remoteYaws = members
+                        .filter { it.uid != uid }
+                        .associate { m -> m.assignedHeroId to m.yaw.toFloat() }
+                    sim.applyRemoteRoomState(
+                        roomCode = code,
+                        myUid = uid,
+                        isHost = amHost,
+                        members = snapshots,
+                        remoteTransforms = remoteTransforms,
+                        remoteYaws = remoteYaws,
+                    )
+                    hud = sim.buildHudSnapshot()
+                }
+            } catch (_: Throwable) {
+                roomError = "Помилка оновлення гравців."
+            }
+        }
+        try {
+            while (isActive) {
+                if (sim.buildHudSnapshot().phase == GamePhase.PLAYING) {
+                    val tf = sim.getLocalPlayerTransform()
+                    multiplayerRepo.updateMyTransform(
+                        roomCode = code,
+                        x = tf.x,
+                        y = tf.y,
+                        z = tf.z,
+                        yaw = tf.yaw,
+                        activity = tf.activity,
+                        nickname = tf.nickname,
+                    )
+                }
+                delay(450L)
+            }
+        } finally {
+            roomJob.cancel()
+            membersJob.cancel()
+        }
+    }
 
     BackHandler(enabled = hud.phase != GamePhase.TITLE || hud.showGarage || hud.showMap || hud.showPhone || hud.showTrainDestinations || hud.activeShop != null) {
         when {
@@ -197,14 +317,109 @@ private fun DymerkaGameRoot(
                         sim.startGame()
                         hud = sim.buildHudSnapshot()
                     },
-                    onLoadGame = {
-                        sim.loadGame()
+                    onLoadSlot = { slot ->
+                        sim.loadGame(slot)
                         hud = sim.buildHudSnapshot()
                     },
                     onCheckNickname = { name ->
                         val ok = sim.checkAndSetNickname(name)
                         hud = sim.buildHudSnapshot()
                         ok
+                    },
+                    onCreateRoom = { hostNick ->
+                        if (currentUser == null) {
+                            roomError = "Спочатку увійдіть через Google."
+                            ""
+                        } else {
+                            roomBusy = true
+                            roomError = null
+                            val tf = sim.getLocalPlayerTransform()
+                            scope.launch {
+                                val res = multiplayerRepo.createRoom(hostNick, tf.x, tf.y, tf.z, tf.yaw)
+                                roomBusy = false
+                                res.onSuccess { code ->
+                                    activeRoomCode = code
+                                }.onFailure { err ->
+                                    roomError = err.message ?: "Не вдалося створити кімнату."
+                                }
+                            }
+                            ""
+                        }
+                    },
+                    onJoinRoom = { code, guestNick ->
+                        if (currentUser == null) {
+                            roomError = "Спочатку увійдіть через Google."
+                            false
+                        } else {
+                            roomBusy = true
+                            roomError = null
+                            val tf = sim.getLocalPlayerTransform()
+                            scope.launch {
+                                val res = multiplayerRepo.joinRoom(code, guestNick, tf.x, tf.y, tf.z, tf.yaw)
+                                roomBusy = false
+                                res.onSuccess {
+                                    activeRoomCode = code.trim()
+                                }.onFailure { err ->
+                                    roomError = err.message ?: "Кімнату не знайдено."
+                                }
+                            }
+                            true
+                        }
+                    },
+                    onAssignRole = { playerId, targetUid, heroId ->
+                        val code = activeRoomCode
+                        if (code != null && targetUid.isNotEmpty()) {
+                            scope.launch {
+                                multiplayerRepo.assignRole(code, targetUid, heroId)
+                                    .onFailure { err -> roomError = err.message }
+                            }
+                        } else {
+                            sim.assignPlayerRole(playerId, heroId)
+                            hud = sim.buildHudSnapshot()
+                        }
+                    },
+                    onLeaveRoom = {
+                        val code = activeRoomCode
+                        val wasHost = hud.multiplayerIsHost
+                        if (code != null) {
+                            activeRoomCode = null
+                            sim.clearMultiplayerRoom()
+                            hud = sim.buildHudSnapshot()
+                            scope.launch {
+                                multiplayerRepo.leaveRoom(code, wasHost)
+                            }
+                        }
+                    },
+                    onStartRoomGame = {
+                        val code = activeRoomCode
+                        if (code != null && hud.multiplayerIsHost) {
+                            scope.launch {
+                                multiplayerRepo.updateRoomStatus(code, "playing")
+                            }
+                        }
+                    },
+                    signedInEmail = currentUser?.email ?: currentUser?.displayName,
+                    authBusy = authBusy,
+                    roomBusy = roomBusy,
+                    roomError = roomError,
+                    onGoogleSignIn = {
+                        val activity = context.findActivity() ?: return@TitleScreenOverlay
+                        roomError = null
+                        scope.launch {
+                            authHelper.signInWithGoogle(activity)
+                                .onFailure { err -> roomError = err.message }
+                        }
+                    },
+                    onGoogleSignOut = {
+                        val code = activeRoomCode
+                        val wasHost = hud.multiplayerIsHost
+                        activeRoomCode = null
+                        sim.clearMultiplayerRoom()
+                        hud = sim.buildHudSnapshot()
+                        scope.launch {
+                            if (code != null) multiplayerRepo.leaveRoom(code, wasHost)
+                            authHelper.signOut()
+                        }
                     },
                 )
             }
@@ -320,8 +535,12 @@ private fun DymerkaGameRoot(
                             sim.setMapVisible(true)
                             hud = sim.buildHudSnapshot()
                         },
-                        onSaveGame = {
-                            sim.saveGame()
+                        onSaveSlot = { slot ->
+                            sim.saveGame(slot)
+                            hud = sim.buildHudSnapshot()
+                        },
+                        onLoadSlot = { slot ->
+                            sim.loadGame(slot)
                             hud = sim.buildHudSnapshot()
                         },
                         onTriggerWanted = {
@@ -436,6 +655,10 @@ private fun DymerkaGameRoot(
                     sim.buyAvroraItem(title, armor, heal, price)
                     hud = sim.buildHudSnapshot()
                 },
+                onBuyShawarmaItem = { title, armor, heal, price ->
+                    sim.buyShawarmaItem(title, armor, heal, price)
+                    hud = sim.buildHudSnapshot()
+                },
             )
         }
 
@@ -450,6 +673,13 @@ private fun DymerkaGameRoot(
                     sim.closeTrainDestinations()
                     hud = sim.buildHudSnapshot()
                 },
+            )
+        }
+
+        if (showIntro) {
+            CompanyIntroOverlay(
+                onPlayIntroSound = { soundEngine.playCompanyIntro() },
+                onFinished = { showIntro = false },
             )
         }
     }

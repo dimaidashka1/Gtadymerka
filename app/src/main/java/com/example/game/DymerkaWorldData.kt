@@ -30,7 +30,7 @@ object DymerkaWorldData {
         -21f to 1060f,
     )
 
-    // Railway tracks line along South side running across the entire 30×30 km map!
+    // Railway tracks line along South side running across the entire 50×50 km map!
     const val RAIL_Z = 96f
     const val TRAIN_LENGTH_BACK = 53.5f
     const val TRAIN_LENGTH_FRONT = 7.0f
@@ -83,7 +83,7 @@ object DymerkaWorldData {
     const val SAVE_X = -46f
     const val SAVE_Z = 54.5f
 
-    // Military Base at the far northern edge of the 30x30 km map
+    // Military Base at the far northern edge of the 50×50 km map
     const val MILITARY_BASE_X = 210f
     const val MILITARY_BASE_Z = -14200f
     const val MILITARY_SPAWN_X = 165f
@@ -147,9 +147,9 @@ object DymerkaWorldData {
         // Central Square paved plaza
         add(RoadRect(0f, 0f, 24f, 24f, horizontal = true, isSidewalk = true))
 
-        // Main avenues crossing the full 30×30 km open world!
-        add(RoadRect(0f, 0f, 14800f, 8.8f, horizontal = true))
-        add(RoadRect(0f, 0f, 8.8f, 14800f, horizontal = false))
+        // Main avenues crossing the full 50×50 km open world!
+        add(RoadRect(0f, 0f, 24800f, 8.8f, horizontal = true))
+        add(RoadRect(0f, 0f, 8.8f, 24800f, horizontal = false))
 
         // Inner town streets
         add(RoadRect(0f, -56f, 260f, 6.0f, horizontal = true))
@@ -175,7 +175,7 @@ object DymerkaWorldData {
         add(RoadRect(-1100f, 0f, 8.4f, 1100f, horizontal = false))
         add(RoadRect(1100f, 0f, 8.4f, 1100f, horizontal = false))
 
-        // 30×30 km Grand Ring Highway (±5000m and ±12000m)
+        // 50×50 km Grand Ring Highways (±5000m, ±12000m, ±22000m)
         add(RoadRect(0f, -5000f, 5000f, 9.2f, horizontal = true))
         add(RoadRect(0f, 5000f, 5000f, 9.2f, horizontal = true))
         add(RoadRect(-5000f, 0f, 9.2f, 5000f, horizontal = false))
@@ -184,6 +184,10 @@ object DymerkaWorldData {
         add(RoadRect(0f, 12000f, 12000f, 9.8f, horizontal = true))
         add(RoadRect(-12000f, 0f, 9.8f, 12000f, horizontal = false))
         add(RoadRect(12000f, 0f, 9.8f, 12000f, horizontal = false))
+        add(RoadRect(0f, -22000f, 22000f, 10.5f, horizontal = true))
+        add(RoadRect(0f, 22000f, 22000f, 10.5f, horizontal = true))
+        add(RoadRect(-22000f, 0f, 10.5f, 22000f, horizontal = false))
+        add(RoadRect(22000f, 0f, 10.5f, 22000f, horizontal = false))
 
         // Far-north Military Base access road, apron & airstrip runway
         add(RoadRect(110f, -14200f, 110f, 8.2f, horizontal = true))
@@ -199,13 +203,14 @@ object DymerkaWorldData {
         add(RoadRect(6400f, -45f, 12f, 125f, horizontal = false))
         add(RoadRect(6480f, -120f, 240f, 15f, horizontal = true))
 
-        // Kyiv Capital District streets & Maidan plaza (x = -12800)
+        // Kyiv Capital District streets, Khreshchatyk & Maidan Nezalezhnosti plaza (x = -12800)
         add(RoadRect(-12800f, 0f, 46f, 28f, horizontal = true, isSidewalk = true))
+        add(RoadRect(-12800f, -40f, 56f, 32f, horizontal = true, isSidewalk = true))
         add(RoadRect(-12800f, 64f, 240f, 7.2f, horizontal = true))
-        add(RoadRect(-12800f, -56f, 240f, 6.8f, horizontal = true))
-        add(RoadRect(-12800f, 0f, 8.2f, 160f, horizontal = false))
-        add(RoadRect(-12870f, 0f, 7.2f, 140f, horizontal = false))
-        add(RoadRect(-12730f, 0f, 7.2f, 140f, horizontal = false))
+        add(RoadRect(-12800f, -72f, 240f, 7.0f, horizontal = true))
+        add(RoadRect(-12800f, 0f, 9.2f, 180f, horizontal = false))
+        add(RoadRect(-12870f, 0f, 7.2f, 160f, horizontal = false))
+        add(RoadRect(-12730f, 0f, 7.2f, 160f, horizontal = false))
     }
 
     val buildings: List<Building> = buildList {
@@ -213,6 +218,7 @@ object DymerkaWorldData {
         add(Building("fora", "ФОРА Супермаркет", BuildingKind.FORA, -30f, -24f, 12f, 8f, 6.8f, Color.rgb(240, 244, 240), Color.rgb(34, 152, 82)))
         add(Building("school", "Димерський Ліцей", BuildingKind.SCHOOL, 36f, -25f, 15f, 8.5f, 9.5f, Color.rgb(236, 198, 128), Color.rgb(165, 68, 52), true))
         add(Building("cafe", "Кафе і Пекарня", BuildingKind.CAFE, 24f, 22f, 7.5f, 6f, 5.4f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
+        add(Building("shawarma_1", "Шаурмічна у Аслбека", BuildingKind.SHAWARMA, -19f, 25f, 6.2f, 5.2f, 5.0f, Color.rgb(248, 228, 198), Color.rgb(208, 72, 22), true))
         add(Building("avrora_1", "Аврора Мультимаркет", BuildingKind.AVRORA, 48f, 22f, 8.0f, 6.0f, 5.6f, Color.rgb(252, 236, 164), Color.rgb(255, 204, 24)))
         add(Building("kopieyka_1", "Копієчка Продукти", BuildingKind.KOPIEYKA, -88f, 22f, 8.0f, 6.0f, 5.6f, Color.rgb(248, 242, 242), Color.rgb(218, 42, 46)))
         add(Building("sensei", "Sensei (Одяг)", BuildingKind.SENSEI, -24f, -74f, 8.5f, 5.5f, 5.8f, Color.rgb(42, 46, 56), Color.rgb(22, 24, 32)))
@@ -331,7 +337,7 @@ object DymerkaWorldData {
         add(Building("out_fora_far_e", "ФОРА Траса", BuildingKind.FORA, 1140f, -42f, 12f, 8f, 6.8f, Color.rgb(240, 244, 240), Color.rgb(34, 152, 82)))
         add(Building("out_np_far_w", "Нова Пошта №2", BuildingKind.NOVA_POSHTA, -1140f, 42f, 7f, 5.8f, 5.0f, Color.rgb(246, 244, 244), Color.rgb(220, 32, 42)))
 
-        // --- MILITARY BASE AT FAR EDGE OF 30x30 KM MAP (z = -14200) ---
+        // --- MILITARY BASE AT FAR EDGE OF 50×50 KM MAP (z = -14200) ---
         add(Building("mil_hangar_1", "Військовий ангар №1", BuildingKind.MILITARY_HANGAR, 155f, -14266f, 16f, 11f, 9.5f, Color.rgb(86, 98, 72), Color.rgb(54, 64, 46)))
         add(Building("mil_hangar_2", "Військовий ангар №2", BuildingKind.MILITARY_HANGAR, 205f, -14266f, 16f, 11f, 9.5f, Color.rgb(86, 98, 72), Color.rgb(54, 64, 46)))
         add(Building("mil_barracks", "Казарма і штаб", BuildingKind.MILITARY_HANGAR, 145f, -14135f, 14f, 8f, 6.5f, Color.rgb(102, 110, 86), Color.rgb(62, 70, 52)))
@@ -342,24 +348,32 @@ object DymerkaWorldData {
         add(Building("brov_mall", "ТЦ Термінал Бровари", BuildingKind.FORA, -4836f, 34f, 16f, 10f, 11.5f, Color.rgb(232, 238, 244), Color.rgb(34, 152, 82)))
         add(Building("brov_apt1", "ЖК Лісовий Квартал", BuildingKind.APARTMENT, -4765f, -28f, 12f, 10f, 22.0f, Color.rgb(228, 222, 214), Color.rgb(74, 88, 108)))
         add(Building("brov_apt2", "Бровари Сіті", BuildingKind.APARTMENT, -4840f, -28f, 12f, 10f, 20.0f, Color.rgb(216, 226, 238), Color.rgb(52, 72, 98)))
+        add(Building("brov_cafe", "Кафе Бровари", BuildingKind.CAFE, -4760f, 34f, 9f, 6.5f, 5.8f, Color.rgb(245, 224, 196), Color.rgb(214, 102, 48), true))
+        add(Building("brov_townhall", "Міськрада Бровари", BuildingKind.TOWN_HALL, -4800f, -66f, 14f, 8f, 10.2f, Color.rgb(242, 236, 222), Color.rgb(52, 86, 138), true))
 
         // --- BORYSPIL AIRPORT & STATION (x = 6400) ---
         add(Building("bor_station", "Станція Бориспіль", BuildingKind.STATION, 6400f, 81.5f, 16f, 4.8f, 6.0f, Color.rgb(218, 226, 238), Color.rgb(42, 114, 178), true))
         add(Building("bor_term", "Аеропорт Бориспіль D", BuildingKind.APARTMENT, 6400f, -72f, 24f, 12f, 14.0f, Color.rgb(212, 232, 248), Color.rgb(24, 96, 178)))
         add(Building("bor_tower", "Вежа аеропорту", BuildingKind.MILITARY_TOWER, 6448f, -74f, 5.2f, 5.2f, 24.0f, Color.rgb(230, 236, 244), Color.rgb(42, 118, 188)))
+        add(Building("bor_apt1", "ЖК Авіатор Бориспіль", BuildingKind.APARTMENT, 6348f, 26f, 12f, 10f, 18.0f, Color.rgb(228, 234, 242), Color.rgb(66, 86, 112)))
+        add(Building("bor_avrora", "Аврора • Бориспіль", BuildingKind.AVRORA, 6446f, 34f, 9f, 6.0f, 5.8f, Color.rgb(252, 236, 164), Color.rgb(255, 204, 24)))
 
         // --- KYIV CAPITAL CITY (x = -12800) ---
         add(Building("kyiv_station", "КИЇВ • Центральний вокзал", BuildingKind.STATION, -12800f, 81.0f, 22f, 5.2f, 9.2f, Color.rgb(236, 232, 218), Color.rgb(34, 96, 168), true))
         add(Building("kyiv_gulliver", "БЦ Київ • Гулівер", BuildingKind.APARTMENT, -12842f, -24f, 13f, 11f, 36.0f, Color.rgb(188, 216, 242), Color.rgb(36, 72, 122)))
         add(Building("kyiv_parus", "ТЦ Метрополіс Київ", BuildingKind.APARTMENT, -12758f, -24f, 13f, 11f, 32.0f, Color.rgb(214, 224, 238), Color.rgb(46, 84, 134)))
+        add(Building("kyiv_globus", "ТЦ Глобус • Майдан", BuildingKind.TOWN_HALL, -12846f, -64f, 14f, 7f, 11.0f, Color.rgb(236, 242, 248), Color.rgb(42, 112, 178), true))
+        add(Building("kyiv_hotel_ua", "Готель Україна • Майдан", BuildingKind.APARTMENT, -12754f, -64f, 14f, 9f, 29.0f, Color.rgb(242, 232, 214), Color.rgb(142, 112, 78)))
         add(Building("kyiv_tower_w", "Київ Вежа Захід", BuildingKind.APARTMENT, -12904f, 24f, 12f, 11f, 27.0f, Color.rgb(228, 222, 214), Color.rgb(72, 82, 98)))
         add(Building("kyiv_tower_e", "Київ Вежа Схід", BuildingKind.APARTMENT, -12696f, 24f, 12f, 11f, 28.0f, Color.rgb(222, 228, 236), Color.rgb(66, 78, 96)))
-        add(Building("kyiv_sophia", "Золоті куполи Києва", BuildingKind.CHURCH, -12800f, -84f, 10f, 11f, 15.0f, Color.rgb(252, 248, 238), Color.rgb(255, 206, 38)))
+        add(Building("kyiv_sophia", "Золоті куполи Києва", BuildingKind.CHURCH, -12800f, -108f, 10f, 11f, 15.0f, Color.rgb(252, 248, 238), Color.rgb(255, 206, 38)))
         add(Building("kyiv_sensei", "Sensei • Київ", BuildingKind.SENSEI, -12842f, 34f, 9f, 5.5f, 6.2f, Color.rgb(42, 46, 56), Color.rgb(22, 24, 32)))
         add(Building("kyiv_avrora", "Аврора • Київ", BuildingKind.AVRORA, -12758f, 34f, 9f, 6.0f, 5.8f, Color.rgb(252, 236, 164), Color.rgb(255, 204, 24)))
         add(Building("kyiv_kopieyka", "Копієчка • Київ", BuildingKind.KOPIEYKA, -12904f, -24f, 8.5f, 6.0f, 5.8f, Color.rgb(248, 242, 242), Color.rgb(218, 42, 46)))
+        add(Building("kyiv_shawarma", "Шаурмічна у Аслбека • Київ", BuildingKind.SHAWARMA, -12714f, 48f, 6.8f, 5.4f, 5.2f, Color.rgb(248, 228, 198), Color.rgb(208, 72, 22), true))
         add(Building("kyiv_hospital", "Лікарня Києва", BuildingKind.HOSPITAL, -12696f, -26f, 11.5f, 8.0f, 10.5f, Color.rgb(246, 248, 250), Color.rgb(214, 48, 56)))
         add(Building("kyiv_police", "Поліція Києва", BuildingKind.POLICE_STATION, -12758f, 48f, 9.5f, 5.5f, 7.6f, Color.rgb(214, 224, 242), Color.rgb(24, 62, 142)))
+        add(Building("kyiv_bank", "НБУ • Банк Києва", BuildingKind.BANK, -12842f, 48f, 10.5f, 6.5f, 9.6f, Color.rgb(232, 236, 242), Color.rgb(24, 134, 72)))
     }
 
     val busStops: List<Pair<Float, Float>> = listOf(
@@ -426,6 +440,18 @@ object DymerkaWorldData {
             add(WorldProp(PropKind.HAY_BALE, wf.x + 22f, wf.z - 16f, yaw = 80f))
             add(WorldProp(PropKind.HAY_BALE, wf.x + 26f, wf.z - 12f, yaw = 10f))
         }
+        // Electrical transformer substations across Dymerka, stations, Brovary, Boryspil & Kyiv
+        add(WorldProp(PropKind.TRANSFORMER, -52f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, 42f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, -112f, 16f, yaw = 90f))
+        add(WorldProp(PropKind.TRANSFORMER, 112f, -34f, yaw = -90f))
+        add(WorldProp(PropKind.TRANSFORMER, 796f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, -844f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, -4828f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, 6428f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, -12834f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, -12766f, 92f, yaw = 0f))
+        add(WorldProp(PropKind.TRANSFORMER, -12858f, -12f, yaw = 90f))
     }
 
     val ramps: List<RampProp> = emptyList()
@@ -449,7 +475,7 @@ object DymerkaWorldData {
             val a = i * (2f * Math.PI.toFloat() / 16f)
             addIfClear(LAKE_X + cos(a) * (LAKE_HALF_W + 9.5f), LAKE_Z + sin(a) * (LAKE_HALF_D + 9.0f), 1.0f + (i % 3) * 0.2f, isPine = i % 2 == 0)
         }
-        // Alley along Brovarska ave across 30×30 km (spaced efficiently)
+        // Alley along Brovarska ave across 50×50 km (spaced efficiently)
         for (x in -1320..1320 step 56) {
             if (kotlin.math.abs(x) < 28) continue
             addIfClear(x.toFloat(), 14.5f, 1.05f + ((x / 56).and(1)) * 0.24f, isPine = (x / 56) % 3 == 0)
@@ -498,7 +524,7 @@ object DymerkaWorldData {
         WorldLandmark("Димерський Ліцей", 36f, -25f, Color.rgb(236, 178, 72)),
         WorldLandmark("Свято-Покровський храм", 24f, -88f, Color.rgb(255, 214, 72)),
         WorldLandmark("АЗС Димерка", -46f, 18f, Color.rgb(42, 168, 255)),
-        WorldLandmark("Озеро / Ставок", LAKE_X, LAKE_Z, Color.rgb(52, 178, 245)),
+        WorldLandmark("Східний парк", LAKE_X, LAKE_Z, Color.rgb(62, 198, 98)),
         WorldLandmark("Станція В. Димерка", -24f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Кафе і Пекарня", 24f, 22f, Color.rgb(245, 134, 62)),
         WorldLandmark("Аптека", 18f, 38f, Color.rgb(28, 152, 78)),
@@ -515,7 +541,7 @@ object DymerkaWorldData {
         WorldLandmark("Зупинка Парникова", -820f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Логіст. центр Схід", 820f, 40f, Color.rgb(168, 178, 192)),
         WorldLandmark("Агробаза Захід", -820f, -40f, Color.rgb(196, 188, 174)),
-        WorldLandmark("Траса Кільцева 30×30 км", 5000f, 0f, Color.rgb(255, 208, 62)),
+        WorldLandmark("Траса Кільцева 50×50 км", 5000f, 0f, Color.rgb(255, 208, 62)),
         WorldLandmark("ВІЙСЬКОВА БАЗА", MILITARY_BASE_X, MILITARY_BASE_Z, Color.rgb(122, 178, 78)),
         WorldLandmark("Вокзал Бровари", -4800f, 82f, Color.rgb(112, 178, 240)),
         WorldLandmark("Аеропорт Бориспіль", 6400f, -60f, Color.rgb(52, 192, 255)),
@@ -527,8 +553,8 @@ object DymerkaWorldData {
         MissionStartMarker(MissionType.DELIVERY, 20f, 12f, "Торт для Каріни", 600),
         MissionStartMarker(MissionType.TOUR, -24f, 16f, "Справа в банку", 1100),
         MissionStartMarker(MissionType.TRAIN_JOB, -24f, 70f, "Рейс електрички", 850),
-        MissionStartMarker(MissionType.RACE, -14f, 0f, "Гран-прі 30×30 км", 950),
-        MissionStartMarker(MissionType.LAKE_RESCUE, 44f, -48f, "Порятунок біля ставка", 750),
+        MissionStartMarker(MissionType.RACE, -14f, 0f, "Гран-прі 50×50 км", 950),
+        MissionStartMarker(MissionType.LAKE_RESCUE, 44f, -48f, "Патруль у парку", 750),
     )
 
     val patrolWaypoints: List<Pair<Float, Float>> = listOf(
@@ -582,12 +608,12 @@ object DymerkaWorldData {
             kotlin.math.abs(x - 6400f) < 400f && kotlin.math.abs(z) < 350f -> "Бориспіль • Аеропорт"
             dist < 65f -> "Центр • $AREA_LABEL"
             x < -100f && kotlin.math.abs(z) < 90f && dist < 350f -> "Промзона • $AREA_LABEL"
-            x > 100f && kotlin.math.abs(z) < 90f && dist < 350f -> "ЖК / Ставок • $AREA_LABEL"
+            x > 100f && kotlin.math.abs(z) < 90f && dist < 350f -> "ЖК / Східний парк • $AREA_LABEL"
             z > 82f && z < 160f -> "Залізниця • $AREA_LABEL"
             dist < 300f -> "Приватний сектор • $AREA_LABEL"
             dist < 1400f -> "Поля і траси • $AREA_LABEL"
             dist < 6000f -> "Велика траса • $AREA_LABEL"
-            else -> "Дальні землі 30×30 км"
+            else -> "Дальні землі 50×50 км"
         }
     }
 
@@ -599,6 +625,7 @@ object DymerkaWorldData {
         BuildingKind.SENSEI -> ShopKind.SENSEI
         BuildingKind.WEAPON_SHOP -> ShopKind.WEAPONS
         BuildingKind.KOPIEYKA, BuildingKind.FORA, BuildingKind.CAFE -> ShopKind.KOPIEYKA
+        BuildingKind.SHAWARMA -> ShopKind.SHAWARMA
         BuildingKind.AVRORA, BuildingKind.PHARMACY -> ShopKind.AVRORA
         else -> null
     }
@@ -621,6 +648,7 @@ object DymerkaWorldData {
             BuildingKind.KOPIEYKA -> b.z < 0f
             BuildingKind.BANK,
             BuildingKind.CAFE,
+            BuildingKind.SHAWARMA,
             BuildingKind.PHARMACY,
             BuildingKind.STATION,
             BuildingKind.GAS_STATION -> false
@@ -669,7 +697,7 @@ object DymerkaWorldData {
         )
         MissionType.RACE -> ActiveMission(
             type = type,
-            title = "Гран-прі 30×30 км",
+            title = "Гран-прі 50×50 км",
             checkpoints = listOf(
                 MissionCheckpoint(180f, 0f, "Броварська пряма", "Артем", "Газ у підлогу! Доведи, що ти найшвидший!"),
                 MissionCheckpoint(560f, 0f, "Східна об'їзна", "Каріна", "Ого, яка швидкість! Тримайся дороги!"),
@@ -682,9 +710,9 @@ object DymerkaWorldData {
         )
         MissionType.LAKE_RESCUE -> ActiveMission(
             type = type,
-            title = "Порятунок біля ставка",
+            title = "Патруль у парку",
             checkpoints = listOf(
-                MissionCheckpoint(44f, -48f, "Ставок", "Каріна", "Хтось загубив аптечку біля ставку! Заберімо."),
+                MissionCheckpoint(44f, -48f, "Східний парк", "Каріна", "Хтось загубив аптечку у Східному парку! Заберімо."),
                 MissionCheckpoint(HOSPITAL_SPAWN_X, HOSPITAL_SPAWN_Z, "Лікарня", "Діма", "Швидко доставляємо в Лікарню!"),
                 MissionCheckpoint(-30f, -12f, "ФОРА", "Артем", "Супер! Заскочимо у ФОРУ за водою."),
                 MissionCheckpoint(POLICE_SPAWN_X, POLICE_SPAWN_Z, "Відділок поліції", "Каріна", "Передамо звіт у відділок поліції."),
@@ -734,7 +762,7 @@ object DymerkaWorldData {
         VehicleState(36, VehicleType.CLASSIC, -4812f, 0f, 64f, 90f, color = Color.rgb(214, 62, 52), isPlayerOwned = true),
         VehicleState(37, VehicleType.AIRPLANE, 6420f, 0f, -120f, 90f, color = Color.rgb(232, 240, 248), isPlayerOwned = true),
 
-        // Military Base vehicles at far north end of 30x30 km map!
+        // Military Base vehicles at far north end of 50×50 km map!
         VehicleState(16, VehicleType.TANK, 165f, 0f, -14195f, 180f, color = Color.rgb(74, 88, 56), isPlayerOwned = true),
         VehicleState(17, VehicleType.TANK, 188f, 0f, -14195f, 180f, color = Color.rgb(84, 96, 62), isPlayerOwned = true),
         VehicleState(18, VehicleType.HELICOPTER, 232f, 0f, -14190f, 180f, color = Color.rgb(66, 82, 54), isPlayerOwned = true),

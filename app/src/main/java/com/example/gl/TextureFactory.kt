@@ -25,6 +25,7 @@ class TextureFactory(private val context: Context) {
     var npcFaceSon = 0
     var npcFaceOfficer = 0
     var npcFaceTeacher = 0
+    var npcFaceAslbek = 0
     var roadH = 0
     var roadV = 0
     var grass = 0
@@ -44,6 +45,7 @@ class TextureFactory(private val context: Context) {
     var signBusStop = 0
     var signSchool = 0
     var signCafe = 0
+    var signShawarma = 0
     var signGas = 0
     var signStation = 0
     var signDymerka = 0
@@ -55,6 +57,7 @@ class TextureFactory(private val context: Context) {
     var wallWindows = 0
     var wallSchool = 0
     var wallHouse = 0
+    var trainSideUz = 0
 
     fun init() {
         hero1Face = loadDrawable(R.drawable.hero_1_face, Color.rgb(180, 150, 130))
@@ -66,6 +69,7 @@ class TextureFactory(private val context: Context) {
         npcFaceSon = uploadAndRecycle(makeFaceTexture(kind = 3), repeat = false)
         npcFaceOfficer = uploadAndRecycle(makeFaceTexture(kind = 4), repeat = false)
         npcFaceTeacher = uploadAndRecycle(makeFaceTexture(kind = 5), repeat = false)
+        npcFaceAslbek = uploadAndRecycle(makeFaceTexture(kind = 6), repeat = false)
 
         roadH = uploadAndRecycle(makeRoad(horizontal = true), repeat = true)
         roadV = uploadAndRecycle(makeRoad(horizontal = false), repeat = true)
@@ -86,6 +90,7 @@ class TextureFactory(private val context: Context) {
         signBusStop = uploadAndRecycle(makeSign("ЗУПИНКА", "БРОВАРИ — В. ДИМЕРКА", Color.rgb(24, 52, 96), Color.rgb(255, 212, 42), Color.WHITE), repeat = false)
         signSchool = uploadAndRecycle(makeSign("ЛІЦЕЙ", "ВЕЛИКА ДИМЕРКА", Color.rgb(32, 92, 168), Color.WHITE, Color.rgb(255, 212, 58)), repeat = false)
         signCafe = uploadAndRecycle(makeSign("КАФЕ", "СВІЖА ВИПІЧКА", Color.rgb(186, 68, 32), Color.rgb(255, 244, 214), Color.rgb(255, 198, 72)), repeat = false)
+        signShawarma = uploadAndRecycle(makeSign("ШАУРМА", "У АСЛБЕКА • 24/7", Color.rgb(198, 62, 18), Color.rgb(255, 232, 128), Color.rgb(255, 192, 36)), repeat = false)
         signGas = uploadAndRecycle(makeSign("АЗС", "РЕМОНТ • НІТРО", Color.rgb(18, 118, 212), Color.WHITE, Color.rgb(255, 212, 42)), repeat = false)
         signStation = uploadAndRecycle(makeSign("СТАНЦІЯ", "ВЕЛИКА ДИМЕРКА", Color.rgb(34, 62, 118), Color.WHITE, Color.rgb(142, 218, 255)), repeat = false)
         signDymerka = uploadAndRecycle(makeSign("ВЕЛИКА", "ДИМЕРКА", Color.rgb(20, 42, 86), Color.rgb(255, 212, 42), Color.rgb(62, 178, 255)), repeat = false)
@@ -97,6 +102,7 @@ class TextureFactory(private val context: Context) {
         wallWindows = uploadAndRecycle(makeWindows(Color.rgb(218, 210, 194), 4, 5, Color.rgb(52, 86, 128)), repeat = true)
         wallSchool = uploadAndRecycle(makeWindows(Color.rgb(240, 204, 138), 5, 3, Color.rgb(48, 84, 124)), repeat = false)
         wallHouse = uploadAndRecycle(makeWindows(Color.rgb(246, 238, 222), 2, 1, Color.rgb(66, 108, 146)), repeat = false)
+        trainSideUz = uploadAndRecycle(makeTrainSideUz(), repeat = false)
     }
 
     /**
@@ -111,6 +117,7 @@ class TextureFactory(private val context: Context) {
             2 -> Color.rgb(232, 198, 174)
             3 -> Color.rgb(244, 208, 184)
             4 -> Color.rgb(226, 188, 160)
+            6 -> Color.rgb(218, 176, 144)
             else -> Color.rgb(236, 198, 170)
         }
         c.drawColor(skin)
@@ -242,6 +249,14 @@ class TextureFactory(private val context: Context) {
                 p.style = Paint.Style.STROKE
                 c.drawArc(RectF(96f, 168f, 160f, 204f), 16f, 148f, false, p)
                 p.style = Paint.Style.FILL
+                if (kind == 6) {
+                    // Friendly Aslbek trimmed mustache & beard
+                    p.color = Color.rgb(34, 24, 18)
+                    c.drawRoundRect(RectF(86f, 162f, 170f, 180f), 9f, 9f, p)
+                    c.drawArc(RectF(62f, 174f, 194f, 248f), 0f, 180f, true, p)
+                    p.color = Color.WHITE
+                    c.drawRoundRect(RectF(104f, 186f, 152f, 199f), 5f, 5f, p)
+                }
             }
         }
         return bmp
@@ -339,23 +354,25 @@ class TextureFactory(private val context: Context) {
     }
 
     private fun makeGrass(): Bitmap {
+        // Crisp winter snow blanket with gentle icy-blue drift shadows & frost sparkles
         val size = 512
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.rgb(78, 148, 68))
+        c.drawColor(Color.rgb(226, 236, 248))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (i in 0 until 600) {
+        for (i in 0 until 650) {
             val x = (i * 53) % size
             val y = (i * 97) % size
-            p.color = when (i % 3) {
-                0 -> Color.rgb(94, 166, 78)
-                1 -> Color.rgb(66, 128, 58)
-                else -> Color.rgb(86, 156, 72)
+            p.color = when (i % 4) {
+                0 -> Color.rgb(240, 246, 254)
+                1 -> Color.rgb(208, 222, 238)
+                2 -> Color.rgb(232, 242, 252)
+                else -> Color.rgb(196, 214, 234)
             }
-            c.drawRect(x.toFloat(), y.toFloat(), (x + 18).toFloat(), (y + 14).toFloat(), p)
-            if (i % 37 == 0) {
-                p.color = if (i % 2 == 0) Color.rgb(248, 214, 72) else Color.rgb(244, 246, 250)
-                c.drawCircle(x + 6f, y + 6f, 3.2f, p)
+            c.drawOval(RectF(x.toFloat(), y.toFloat(), (x + 28).toFloat(), (y + 18).toFloat()), p)
+            if (i % 19 == 0) {
+                p.color = Color.WHITE
+                c.drawCircle(x + 8f, y + 7f, 2.4f, p)
             }
         }
         return bmp
@@ -486,6 +503,70 @@ class TextureFactory(private val context: Context) {
                 c.drawRect((left + right) * 0.5f - 2f, top, (left + right) * 0.5f + 2f, bottom, p)
             }
         }
+        return bmp
+    }
+
+    /**
+     * Crisp 512x128 Ukrzaliznytsia (УЗ / ЕПЛ9Т / ЕР9М) electric train side livery texture.
+     */
+    private fun makeTrainSideUz(): Bitmap {
+        val w = 512
+        val h = 128
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        // Metallic light-grey/silver body gradient
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), Color.rgb(228, 234, 242), Color.rgb(192, 202, 214), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        p.shader = null
+
+        // Subtle corrugated side ribbing
+        p.color = Color.argb(38, 92, 104, 122)
+        for (ry in 88 until 122 step 5) {
+            c.drawRect(0f, ry.toFloat(), w.toFloat(), (ry + 2).toFloat(), p)
+        }
+
+        // Iconic Ukrainian Railways blue & yellow stripes
+        p.color = Color.rgb(0, 91, 187)
+        c.drawRect(0f, 0f, w.toFloat(), 16f, p)
+        c.drawRect(0f, 70f, w.toFloat(), 92f, p)
+        p.color = Color.rgb(255, 213, 0)
+        c.drawRect(0f, 92f, w.toFloat(), 102f, p)
+        p.color = Color.rgb(24, 52, 98)
+        c.drawRect(0f, 118f, w.toFloat(), 128f, p)
+
+        // Passenger windows row
+        for (wx in listOf(78f, 148f, 218f, 288f, 358f)) {
+            p.color = Color.rgb(42, 48, 58)
+            c.drawRoundRect(RectF(wx - 2f, 24f, wx + 54f, 64f), 6f, 6f, p)
+            p.color = Color.rgb(148, 198, 232)
+            c.drawRoundRect(RectF(wx + 2f, 28f, wx + 50f, 60f), 4f, 4f, p)
+            // Soft diagonal reflection
+            p.color = Color.argb(90, 255, 255, 255)
+            c.drawRect(wx + 8f, 29f, wx + 18f, 59f, p)
+        }
+
+        // Sliding door seams & yellow safety edges
+        for (dx in listOf(14f, 456f)) {
+            p.color = Color.rgb(255, 204, 24)
+            c.drawRect(dx, 18f, dx + 42f, 116f, p)
+            p.color = Color.rgb(0, 91, 187)
+            c.drawRect(dx + 3f, 21f, dx + 39f, 113f, p)
+            p.color = Color.rgb(152, 204, 238)
+            c.drawRect(dx + 8f, 28f, dx + 34f, 62f, p)
+            p.color = Color.rgb(255, 213, 0)
+            c.drawRect(dx + 20f, 18f, dx + 22f, 116f, p)
+        }
+
+        // Bold "УЗ • УКРЗАЛІЗНИЦЯ" emblem centered on the blue stripe
+        p.color = Color.WHITE
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = 15f
+        c.drawText("УЗ  •  УКРЗАЛІЗНИЦЯ  •  ЕПЛ9Т", 256f, 86f, p)
+        p.color = Color.rgb(255, 213, 0)
+        p.textSize = 12f
+        c.drawText("КИЇВ — БРОВАРИ — ДИМЕРКА — БОРИСПІЛЬ", 256f, 114f, p)
         return bmp
     }
 }

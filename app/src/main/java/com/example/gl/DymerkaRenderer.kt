@@ -133,16 +133,16 @@ class DymerkaRenderer(
             val horR: Float; val horG: Float; val horB: Float
             when (tod) {
                 TimeOfDay.SUNSET -> {
-                    skyTopR = 0.28f; skyTopG = 0.34f; skyTopB = 0.62f
-                    horR = 0.98f; horG = 0.58f; horB = 0.34f
+                    skyTopR = 0.24f; skyTopG = 0.34f; skyTopB = 0.58f
+                    horR = 0.90f; horG = 0.68f; horB = 0.58f
                 }
                 TimeOfDay.DAY -> {
-                    skyTopR = 0.22f; skyTopG = 0.58f; skyTopB = 0.94f
-                    horR = 0.76f; horG = 0.88f; horB = 0.98f
+                    skyTopR = 0.38f; skyTopG = 0.64f; skyTopB = 0.90f
+                    horR = 0.86f; horG = 0.93f; horB = 0.99f
                 }
                 TimeOfDay.NIGHT -> {
-                    skyTopR = 0.03f; skyTopG = 0.05f; skyTopB = 0.13f
-                    horR = 0.10f; horG = 0.14f; horB = 0.26f
+                    skyTopR = 0.04f; skyTopG = 0.07f; skyTopB = 0.16f
+                    horR = 0.14f; horG = 0.20f; horB = 0.34f
                 }
             }
 
@@ -245,6 +245,7 @@ class DymerkaRenderer(
             drawRamps()
             drawTrees()
             drawLamps()
+            extraRenderer.drawElectricPowerLines()
             drawGasPads()
             drawBankPad()
             drawSavePoint()
@@ -261,6 +262,7 @@ class DymerkaRenderer(
             extraRenderer.drawFirstPersonHandheld()
             drawBullets()
             drawParticles()
+            extraRenderer.drawSnowfall()
         } catch (t: Throwable) {
             Log.e("DymerkaRenderer", "onDrawFrame failed", t)
         }
@@ -480,29 +482,35 @@ class DymerkaRenderer(
     }
 
     private fun drawLakeAndPier() {
-        if (abs(DymerkaWorldData.LAKE_X - sim.camX) > 290f || abs(DymerkaWorldData.LAKE_Z - sim.camZ) > 290f) return
-        drawMesh(
-            MeshPrimitives.flatQuad,
-            DymerkaWorldData.LAKE_X, 0.022f, DymerkaWorldData.LAKE_Z,
-            DymerkaWorldData.LAKE_HALF_W * 2f + 5f, 1f, DymerkaWorldData.LAKE_HALF_D * 2f + 5f,
-            Color.rgb(212, 194, 146),
-        )
-        drawMesh(
-            MeshPrimitives.flatQuad,
-            DymerkaWorldData.LAKE_X, 0.088f, DymerkaWorldData.LAKE_Z,
-            DymerkaWorldData.LAKE_HALF_W * 2f, 1f, DymerkaWorldData.LAKE_HALF_D * 2f,
-            Color.WHITE,
-            textureId = textures.water,
-            alpha = 0.92f,
-            shaderMode = 1f,
-            specular = 0.85f,
-        )
-        drawMesh(
-            MeshPrimitives.cube,
-            DymerkaWorldData.LAKE_X - DymerkaWorldData.LAKE_HALF_W + 4.5f, 0.35f, DymerkaWorldData.LAKE_Z + 2f,
-            10f, 0.25f, 3.2f,
-            Color.rgb(138, 92, 52),
-        )
+        // Zero water — render Kyiv Maidan Nezalezhnosti Independence Monument when in Kyiv!
+        val mx = -12800f
+        val mz = -40f
+        if (isVisible(mx, mz, 260f, 40f)) {
+            // Circular stone plaza podium + stepped base
+            drawMesh(MeshPrimitives.cylinder, mx, 0.35f, mz, 14f, 0.7f, 14f, Color.rgb(212, 206, 194))
+            drawMesh(MeshPrimitives.cylinder, mx, 1.35f, mz, 9.2f, 1.6f, 9.2f, Color.rgb(228, 224, 214))
+            // Classical white & blue-accented base building
+            drawMesh(MeshPrimitives.cube, mx, 4.2f, mz, 6.4f, 4.8f, 6.4f, Color.rgb(244, 242, 236))
+            drawMesh(MeshPrimitives.cube, mx, 6.7f, mz, 6.8f, 0.55f, 6.8f, Color.rgb(0, 91, 187))
+            // Tall soaring white marble Independence Column
+            drawMesh(MeshPrimitives.cylinder, mx, 17.5f, mz, 2.2f, 22.0f, 2.2f, Color.rgb(248, 248, 252), specular = 0.35f)
+            // Golden capital crown & Berehynia golden statue figure on top
+            drawMesh(MeshPrimitives.cylinder, mx, 28.8f, mz, 3.2f, 1.2f, 3.2f, Color.rgb(255, 214, 48), unlit = true)
+            drawMesh(MeshPrimitives.sphereLow, mx, 30.8f, mz, 1.8f, 2.8f, 1.8f, Color.rgb(255, 222, 72), unlit = true)
+            drawMesh(MeshPrimitives.cube, mx, 32.1f, mz, 3.6f, 0.35f, 0.45f, Color.rgb(255, 214, 42), unlit = true)
+            // Ukrainian flag flying beside Maidan Monument
+            drawMesh(MeshPrimitives.cylinder, mx + 9.5f, 7.0f, mz + 4f, 0.22f, 14f, 0.22f, Color.rgb(220, 224, 232))
+            drawMesh(MeshPrimitives.cube, mx + 11.4f, 12.6f, mz + 4f, 3.6f, 2.2f, 0.12f, Color.WHITE, textureId = textures.flagUa, unlit = true)
+        }
+
+        // Dry East Park lawn + flowerbed where the old lake used to be (no water!)
+        val lx = DymerkaWorldData.LAKE_X
+        val lz = DymerkaWorldData.LAKE_Z
+        if (!isVisible(lx, lz, 240f, 24f)) return
+        drawMesh(MeshPrimitives.flatQuad, lx, 0.03f, lz, 28f, 1f, 22f, Color.rgb(72, 152, 68))
+        drawMesh(MeshPrimitives.cylinder, lx, 0.32f, lz, 5.2f, 0.64f, 5.2f, Color.rgb(198, 192, 182))
+        drawMesh(MeshPrimitives.sphereLow, lx, 0.85f, lz, 3.6f, 1.1f, 3.6f, Color.rgb(255, 208, 48))
+        drawMesh(MeshPrimitives.sphereLow, lx - 1.2f, 0.92f, lz + 0.8f, 1.4f, 0.9f, 1.4f, Color.rgb(255, 92, 118))
     }
 
     private fun drawBusStops() {
@@ -571,32 +579,70 @@ class DymerkaRenderer(
                 pLocal(0f, 7.2f, 0.25f, 8.2f, 2.6f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = textures.signDymerka, unlit = true)
                 pLocal(0f, 7.2f, -0.25f, 8.2f, 2.6f, 1f, Color.WHITE, mesh = MeshPrimitives.frontFaceQuad, tex = textures.signDymerka, unlit = true, yawOff = 180f)
             }
+            PropKind.TRANSFORMER -> {
+                // Concrete pad + ribbed steel Ukrainian substation enclosure + ceramic insulators + caution stripe
+                pLocal(0f, 0.16f, 0f, 3.6f, 0.32f, 2.6f, Color.rgb(142, 148, 156))
+                pLocal(0f, 1.35f, 0f, 2.6f, 2.1f, 1.8f, Color.rgb(74, 88, 98))
+                pLocal(0f, 2.25f, 0f, 2.75f, 0.22f, 1.95f, Color.rgb(255, 204, 24), unlit = true)
+                pLocal(0f, 1.45f, 0.94f, 0.55f, 0.55f, 0.08f, Color.rgb(255, 204, 24), unlit = true)
+                // High-voltage cooling fins & insulators on top
+                pLocal(-0.85f, 2.78f, 0f, 0.22f, 0.72f, 0.22f, Color.rgb(184, 152, 118), mesh = MeshPrimitives.cylinder)
+                pLocal(0f, 2.78f, 0f, 0.22f, 0.72f, 0.22f, Color.rgb(184, 152, 118), mesh = MeshPrimitives.cylinder)
+                pLocal(0.85f, 2.78f, 0f, 0.22f, 0.72f, 0.22f, Color.rgb(184, 152, 118), mesh = MeshPrimitives.cylinder)
+                // Snow cap on transformer roof
+                pLocal(0f, 2.44f, 0f, 2.66f, 0.10f, 1.86f, Color.rgb(242, 248, 255))
+                // Periodic crisp cyan-yellow electric arc spark above insulators
+                val sparkPulse = sin(sim.worldTime * 11.5f + p.x * 0.13f)
+                if (sparkPulse > 0.86f) {
+                    pLocal(0f, 3.24f, 0f, 0.42f, 0.42f, 0.42f, Color.rgb(122, 224, 255), unlit = true)
+                    pLocal(-0.22f, 3.16f, 0.08f, 0.18f, 0.46f, 0.18f, Color.rgb(255, 244, 132), unlit = true)
+                }
+                // Feeder pole rising to power wire with cross-arm & black cables
+                pLocal(1.45f, 3.2f, -0.6f, 0.22f, 6.4f, 0.22f, Color.rgb(78, 84, 94), mesh = MeshPrimitives.cylinder)
+                pLocal(1.45f, 6.1f, -0.6f, 0.18f, 0.18f, 2.2f, Color.rgb(58, 64, 74))
+                pLocal(0.85f, 4.7f, -0.3f, 0.07f, 3.4f, 0.07f, Color.rgb(16, 18, 22), unlit = true)
+            }
         }
     }
 
     private fun drawRailwayTrackBedOnly() {
         val z = DymerkaWorldData.RAIL_Z
         if (abs(z - sim.camZ) > 260f) return
-        drawMesh(MeshPrimitives.flatQuad, sim.camX, 0.068f, z, 560f, 1f, 7f, Color.rgb(122, 118, 112))
+        drawMesh(MeshPrimitives.flatQuad, sim.camX, 0.068f, z, 560f, 1f, 7f, Color.rgb(138, 138, 142))
         drawMesh(MeshPrimitives.cube, sim.camX, 0.17f, z - 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
         drawMesh(MeshPrimitives.cube, sim.camX, 0.17f, z + 1.2f, 560f, 0.18f, 0.22f, Color.rgb(168, 174, 184), specular = 0.5f)
 
-        // Overhead catenary wire (провод) along RAIL_Z at y = 4.5f
-        drawMesh(MeshPrimitives.cube, sim.camX, 4.5f, z, 560f, 0.05f, 0.05f, Color.rgb(200, 208, 220), unlit = true)
+        val blackWire = Color.rgb(16, 18, 22)
+        // Overhead BLACK contact wire (провод) directly touching train pantograph at y = 4.5f
+        drawMesh(MeshPrimitives.cube, sim.camX, 4.50f, z, 560f, 0.09f, 0.09f, blackWire, unlit = true)
+        // Upper BLACK messenger/carrier wire at y = 5.20f
+        drawMesh(MeshPrimitives.cube, sim.camX, 5.20f, z, 560f, 0.07f, 0.07f, blackWire, unlit = true)
+        // Side feeder BLACK power lines connecting the railway poles
+        drawMesh(MeshPrimitives.cube, sim.camX, 5.55f, z - 3.6f, 560f, 0.065f, 0.065f, blackWire, unlit = true)
+        drawMesh(MeshPrimitives.cube, sim.camX, 5.55f, z + 3.6f, 560f, 0.065f, 0.065f, blackWire, unlit = true)
 
-        // Utility poles (стовби) and transformers along the track every 24 meters
+        // Utility poles (стовби), black cantilever brackets, droppers, and transformers every 24m
         val startX = (sim.camX - 250f).toInt()
         val endX = (sim.camX + 250f).toInt()
-        for (px in (startX - (startX % 24))..(endX) step 24) {
+        val alignedStart = startX - (startX % 24)
+        for (px in alignedStart..endX step 24) {
             val fx = px.toFloat()
-            // Pole north
-            drawMesh(MeshPrimitives.cylinder, fx, 2.2f, z - 3.8f, 0.22f, 4.5f, 0.22f, Color.rgb(88, 94, 102))
-            // Pole south
-            drawMesh(MeshPrimitives.cylinder, fx, 2.2f, z + 3.8f, 0.22f, 4.5f, 0.22f, Color.rgb(88, 94, 102))
-            // Transformer box on every 3rd pole
+            // Tall poles on both sides of the rail
+            drawMesh(MeshPrimitives.cylinder, fx, 3.0f, z - 3.8f, 0.26f, 6.0f, 0.26f, Color.rgb(88, 94, 102))
+            drawMesh(MeshPrimitives.cylinder, fx, 3.0f, z + 3.8f, 0.26f, 6.0f, 0.26f, Color.rgb(88, 94, 102))
+            // Overhead black cross-bridge arm holding both contact & messenger wires cleanly
+            drawMesh(MeshPrimitives.cube, fx, 5.26f, z, 0.16f, 0.16f, 7.8f, blackWire, unlit = true)
+            drawMesh(MeshPrimitives.cube, fx, 4.56f, z - 1.9f, 0.11f, 0.11f, 3.9f, blackWire, unlit = true)
+            // Vertical black insulators & droppers between poles
+            drawMesh(MeshPrimitives.cube, fx, 4.86f, z, 0.12f, 0.72f, 0.12f, blackWire, unlit = true)
+            drawMesh(MeshPrimitives.cube, fx + 8f, 4.85f, z, 0.05f, 0.70f, 0.05f, blackWire, unlit = true)
+            drawMesh(MeshPrimitives.cube, fx + 16f, 4.85f, z, 0.05f, 0.70f, 0.05f, blackWire, unlit = true)
+            // Transformer box on every 3rd pole with ceramic bushings + electric warning stripe
             if (px % 72 == 0) {
-                drawMesh(MeshPrimitives.cube, fx, 4.1f, z - 3.8f, 0.7f, 0.9f, 0.8f, Color.rgb(64, 72, 82))
-                drawMesh(MeshPrimitives.cylinder, fx + 0.35f, 4.6f, z - 3.8f, 0.18f, 0.5f, 0.18f, Color.rgb(240, 192, 32))
+                drawMesh(MeshPrimitives.cube, fx, 4.1f, z - 3.8f, 0.78f, 0.96f, 0.86f, Color.rgb(64, 72, 82))
+                drawMesh(MeshPrimitives.cube, fx, 4.52f, z - 3.8f, 0.82f, 0.12f, 0.90f, Color.rgb(255, 204, 24), unlit = true)
+                drawMesh(MeshPrimitives.cylinder, fx + 0.35f, 4.7f, z - 3.8f, 0.16f, 0.45f, 0.16f, Color.rgb(198, 162, 124))
+                drawMesh(MeshPrimitives.cube, fx, 5.05f, z - 3.7f, 0.06f, 0.95f, 0.06f, blackWire, unlit = true)
             }
         }
     }
@@ -608,23 +654,65 @@ class DymerkaRenderer(
 
         if (abs(sim.trainX - sim.camX) > 260f) return
         val doorShift = sim.trainDoorOpen * 1.15f
+        val seats = sim.trainPassengerSeats
+        val passengerColors = intArrayOf(
+            Color.rgb(218, 62, 72), Color.rgb(42, 134, 218), Color.rgb(232, 184, 46),
+            Color.rgb(52, 178, 112), Color.rgb(168, 88, 212), Color.rgb(232, 122, 48),
+        )
         for (i in 0 until 4) {
             val cx = sim.trainX - i * 15.5f
-            // Floor, roof, lower body & blue/yellow Ukrainian livery
+            // Bogies / steel wheels on rails
+            for (wxOff in listOf(-4.8f, 4.8f)) {
+                drawMesh(MeshPrimitives.cube, cx + wxOff, 0.42f, z, 2.2f, 0.42f, 2.6f, Color.rgb(38, 42, 48))
+                drawMesh(MeshPrimitives.cylinder, cx + wxOff - 0.7f, 0.36f, z - 1.2f, 0.65f, 0.22f, 0.65f, Color.rgb(54, 60, 68), pitch = 90f)
+                drawMesh(MeshPrimitives.cylinder, cx + wxOff + 0.7f, 0.36f, z - 1.2f, 0.65f, 0.22f, 0.65f, Color.rgb(54, 60, 68), pitch = 90f)
+                drawMesh(MeshPrimitives.cylinder, cx + wxOff - 0.7f, 0.36f, z + 1.2f, 0.65f, 0.22f, 0.65f, Color.rgb(54, 60, 68), pitch = 90f)
+                drawMesh(MeshPrimitives.cylinder, cx + wxOff + 0.7f, 0.36f, z + 1.2f, 0.65f, 0.22f, 0.65f, Color.rgb(54, 60, 68), pitch = 90f)
+            }
+            // Floor, roof, lower body & blue/yellow Ukrainian Railways livery
             drawMesh(MeshPrimitives.cube, cx, 0.92f, z, 14f, 1.15f, 3.1f, Color.rgb(222, 232, 244), shaderMode = 2f, specular = 0.45f)
-            drawMesh(MeshPrimitives.cube, cx, 1.55f, z, 14.08f, 0.35f, 3.16f, Color.rgb(22, 106, 198))
-            drawMesh(MeshPrimitives.cube, cx, 1.15f, z, 14.08f, 0.24f, 3.16f, Color.rgb(255, 204, 24))
+            drawMesh(MeshPrimitives.cube, cx, 1.55f, z, 14.08f, 0.35f, 3.16f, Color.rgb(0, 91, 187))
+            drawMesh(MeshPrimitives.cube, cx, 1.15f, z, 14.08f, 0.24f, 3.16f, Color.rgb(255, 213, 0))
             drawMesh(MeshPrimitives.cube, cx, 3.45f, z, 14.0f, 0.38f, 3.10f, Color.rgb(88, 96, 108))
+            // Crisp painted UZ livery side panels
+            if (textures.trainSideUz != 0) {
+                drawMesh(MeshPrimitives.frontFaceQuad, cx, 1.48f, z - 1.59f, 13.8f, 0.92f, 1f, Color.WHITE, yaw = 180f, textureId = textures.trainSideUz, shaderMode = 2f, specular = 0.35f)
+                drawMesh(MeshPrimitives.frontFaceQuad, cx, 1.48f, z + 1.59f, 13.8f, 0.92f, 1f, Color.WHITE, textureId = textures.trainSideUz, shaderMode = 2f, specular = 0.35f)
+            }
             // End bulkheads + upper window lintel
             drawMesh(MeshPrimitives.cube, cx - 6.85f, 2.38f, z, 0.32f, 1.9f, 3.08f, Color.rgb(212, 224, 238))
             drawMesh(MeshPrimitives.cube, cx + 6.85f, 2.38f, z, 0.32f, 1.9f, 3.08f, Color.rgb(212, 224, 238))
             drawMesh(MeshPrimitives.cube, cx, 3.18f, z, 13.8f, 0.32f, 3.08f, Color.rgb(218, 228, 242))
-            // Side window pillars + visible interior seats
-            for (px in -4..4 step 2) {
-                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 2.38f, z - 1.48f, 0.26f, 1.5f, 0.14f, Color.rgb(218, 228, 242))
-                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 2.38f, z + 1.48f, 0.26f, 1.5f, 0.14f, Color.rgb(218, 228, 242))
-                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 1.65f, z - 0.95f, 0.95f, 0.45f, 0.65f, Color.rgb(28, 96, 184))
-                drawMesh(MeshPrimitives.cube, cx + px * 1.1f, 1.65f, z + 0.95f, 0.95f, 0.45f, 0.65f, Color.rgb(28, 96, 184))
+            // Inter-car rubber gangway accordion connector
+            if (i < 3) {
+                drawMesh(MeshPrimitives.cube, cx - 7.75f, 2.1f, z, 1.5f, 2.1f, 2.1f, Color.rgb(42, 46, 52))
+            }
+            // Side window pillars + visible interior seats + random seated passengers
+            for (slotIdx in 0..4) {
+                val px = -4 + slotIdx * 2
+                val sx = cx + px * 1.1f
+                drawMesh(MeshPrimitives.cube, sx, 2.38f, z - 1.48f, 0.26f, 1.5f, 0.14f, Color.rgb(218, 228, 242))
+                drawMesh(MeshPrimitives.cube, sx, 2.38f, z + 1.48f, 0.26f, 1.5f, 0.14f, Color.rgb(218, 228, 242))
+                drawMesh(MeshPrimitives.cube, sx, 1.65f, z - 0.95f, 0.95f, 0.45f, 0.65f, Color.rgb(28, 96, 184))
+                drawMesh(MeshPrimitives.cube, sx, 1.65f, z + 0.95f, 0.95f, 0.45f, 0.65f, Color.rgb(28, 96, 184))
+                // Seated passenger figures visible through clear windows
+                val seatBase = (i * 8 + slotIdx) % seats.size
+                if (seats[seatBase]) {
+                    drawMesh(MeshPrimitives.cube, sx, 2.08f, z - 0.90f, 0.42f, 0.48f, 0.36f, passengerColors[(i + slotIdx) % passengerColors.size])
+                    drawMesh(MeshPrimitives.cube, sx, 2.50f, z - 0.90f, 0.32f, 0.32f, 0.32f, Color.rgb(234, 196, 170))
+                }
+                val seatOpp = (i * 8 + slotIdx + 3) % seats.size
+                if (seats[seatOpp]) {
+                    drawMesh(MeshPrimitives.cube, sx, 2.08f, z + 0.90f, 0.42f, 0.48f, 0.36f, passengerColors[(i + slotIdx + 2) % passengerColors.size])
+                    drawMesh(MeshPrimitives.cube, sx, 2.50f, z + 0.90f, 0.32f, 0.32f, 0.32f, Color.rgb(234, 196, 170))
+                }
+            }
+            // Roof pantograph touching the overhead catenary wire at y = 4.5f on motor cars (0 and 2)
+            if (i == 0 || i == 2) {
+                drawMesh(MeshPrimitives.cube, cx, 3.68f, z, 2.4f, 0.14f, 1.2f, Color.rgb(62, 68, 76))
+                drawMesh(MeshPrimitives.cube, cx - 0.55f, 4.08f, z, 0.10f, 0.85f, 0.10f, Color.rgb(218, 62, 52), roll = 32f)
+                drawMesh(MeshPrimitives.cube, cx + 0.55f, 4.08f, z, 0.10f, 0.85f, 0.10f, Color.rgb(218, 62, 52), roll = -32f)
+                drawMesh(MeshPrimitives.cube, cx, 4.46f, z, 1.8f, 0.08f, 1.45f, Color.rgb(245, 208, 42), unlit = true)
             }
             // Animated sliding passenger doors on both sides
             drawMesh(MeshPrimitives.cube, cx - 5.2f + doorShift, 2.15f, z - 1.56f, 1.05f, 2.15f, 0.14f, Color.rgb(255, 204, 24))
@@ -634,7 +722,7 @@ class DymerkaRenderer(
 
             // Front locomotive Driver's Cab (Car 0) with nose, console & machinist + clear windshield
             if (i == 0) {
-                drawMesh(MeshPrimitives.cube, cx + 7.12f, 1.52f, z, 0.45f, 0.85f, 2.95f, Color.rgb(22, 106, 198))
+                drawMesh(MeshPrimitives.cube, cx + 7.12f, 1.52f, z, 0.45f, 0.85f, 2.95f, Color.rgb(0, 91, 187))
                 drawMesh(MeshPrimitives.cube, cx + 7.36f, 1.42f, z, 0.18f, 0.52f, 1.0f, Color.rgb(255, 242, 172), unlit = true)
                 drawMesh(MeshPrimitives.cube, cx + 6.35f, 1.78f, z, 0.65f, 0.36f, 2.2f, Color.rgb(28, 32, 40))
                 // Machinist inside cab
@@ -756,6 +844,14 @@ class DymerkaRenderer(
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.6f, b.z, w + 1.0f, 3.2f, d + 1.0f, b.roofColor)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.9f, b.z - b.halfD - 0.18f, 8.5f, 2.6f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signCafe, unlit = true)
             }
+            BuildingKind.SHAWARMA -> {
+                drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.4f, b.z, w + 1.1f, 2.8f, d + 1.1f, b.roofColor)
+                // Snow cap on warm shawarma roof
+                drawMesh(MeshPrimitives.cube, b.x, b.height + 2.65f, b.z, w * 0.86f, 0.24f, d * 0.78f, Color.rgb(242, 248, 255))
+                // Warm orange-red glowing awning facing Central Square (-z)
+                drawMesh(MeshPrimitives.cube, b.x, 2.95f, b.z - b.halfD - 0.9f, w + 0.4f, 0.26f, 1.8f, Color.rgb(228, 78, 22), unlit = true)
+                drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.75f, b.z - b.halfD - 0.18f, 9.8f, 2.8f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signShawarma, unlit = true)
+            }
             BuildingKind.STATION -> {
                 drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.4f, b.z, w + 1.4f, 2.8f, d + 1.4f, b.roofColor)
                 drawMesh(MeshPrimitives.frontFaceQuad, b.x, b.height - 0.6f, b.z - b.halfD - 0.18f, 12f, 3.4f, 1f, Color.WHITE, yaw = 180f, textureId = textures.signStation, unlit = true)
@@ -806,8 +902,10 @@ class DymerkaRenderer(
             else -> {
                 if (b.hasGableRoof) {
                     drawMesh(MeshPrimitives.gableRoof, b.x, b.height + 1.6f, b.z, w + 0.9f, 3.2f, d + 0.9f, b.roofColor)
+                    drawMesh(MeshPrimitives.cube, b.x, b.height + 3.05f, b.z, w * 0.82f, 0.22f, d * 0.65f, Color.rgb(240, 246, 254))
                 } else {
                     drawMesh(MeshPrimitives.cube, b.x, b.height + 0.3f, b.z, w + 0.5f, 0.6f, d + 0.5f, b.roofColor)
+                    drawMesh(MeshPrimitives.cube, b.x, b.height + 0.68f, b.z, w + 0.42f, 0.18f, d + 0.42f, Color.rgb(242, 248, 255))
                 }
             }
         }
@@ -851,12 +949,15 @@ class DymerkaRenderer(
             val t = trees[i]
             if (!isVisible(t.x, t.z, 220f, 14f)) continue
             val s = t.scale
-            drawMesh(MeshPrimitives.cylinder, t.x, 1.8f * s, t.z, 0.55f * s, 3.6f * s, 0.55f * s, Color.rgb(106, 72, 46))
+            drawMesh(MeshPrimitives.cylinder, t.x, 1.8f * s, t.z, 0.55f * s, 3.6f * s, 0.55f * s, Color.rgb(92, 66, 48))
             if (t.isPine) {
-                drawMesh(MeshPrimitives.cone, t.x, 4.4f * s, t.z, 3.6f * s, 4.2f * s, 3.6f * s, Color.rgb(34, 98, 52))
-                drawMesh(MeshPrimitives.cone, t.x, 6.4f * s, t.z, 2.6f * s, 3.4f * s, 2.6f * s, Color.rgb(42, 118, 62))
+                drawMesh(MeshPrimitives.cone, t.x, 4.4f * s, t.z, 3.6f * s, 4.2f * s, 3.6f * s, Color.rgb(28, 86, 54))
+                drawMesh(MeshPrimitives.cone, t.x, 5.2f * s, t.z, 3.0f * s, 2.2f * s, 3.0f * s, Color.rgb(236, 244, 254))
+                drawMesh(MeshPrimitives.cone, t.x, 6.4f * s, t.z, 2.6f * s, 3.4f * s, 2.6f * s, Color.rgb(34, 102, 64))
+                drawMesh(MeshPrimitives.cone, t.x, 7.2f * s, t.z, 1.85f * s, 1.8f * s, 1.85f * s, Color.rgb(244, 249, 255))
             } else {
-                drawMesh(MeshPrimitives.sphereLow, t.x, 4.8f * s, t.z, 4.2f * s, 3.8f * s, 4.2f * s, Color.rgb(58, 138, 54))
+                drawMesh(MeshPrimitives.sphereLow, t.x, 4.8f * s, t.z, 4.2f * s, 3.6f * s, 4.2f * s, Color.rgb(218, 232, 246))
+                drawMesh(MeshPrimitives.sphereLow, t.x, 5.4f * s, t.z, 3.4f * s, 2.4f * s, 3.4f * s, Color.rgb(244, 249, 255))
             }
         }
     }
