@@ -645,8 +645,8 @@ object DymerkaWorldData {
     val trafficRoutes: List<List<Pair<Float, Float>>> = listOf(
         // Route 0: Outer Dymerka ring (-260..260)
         listOf(-260f to 0f, 260f to 0f, 260f to 260f, -260f to 260f),
-        // Route 1: Brovarska Avenue two-lane loop
-        listOf(-250f to 3.5f, 250f to 3.5f, 250f to -3.5f, -250f to -3.5f),
+        // Route 1: Brovarska Avenue wide smooth two-lane loop
+        listOf(-250f to 3.5f, 250f to 3.5f, 268f to 0f, 250f to -3.5f, -250f to -3.5f, -268f to 0f),
         // Route 2: Inner Dymerka square loop
         listOf(-68f to -56f, 68f to -56f, 68f to 64f, -68f to 64f),
         // Route 3: Soborna north-south corridor + north ring

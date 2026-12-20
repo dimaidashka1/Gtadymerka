@@ -2,6 +2,8 @@ package com.example.gl
 
 import android.graphics.Color
 import android.opengl.GLES20
+import com.example.game.AirAlertLevel
+import com.example.game.AirThreatKind
 import com.example.game.Building
 import com.example.game.BuildingKind
 import com.example.game.CameraMode
@@ -1172,6 +1174,94 @@ class DymerkaExtraRenderer(
                 loc(-0.42f, 0.72f, 0.08f, 0.14f, 0.32f, 0.30f, Color.rgb(168, 42, 92))
             }
             else -> {}
+        }
+    }
+
+    fun drawAirThreatsAndInterceptors(snap: GameSimulation.RenderFrameSnapshot) {
+        if (sim.currentInterior != null) return
+
+        // Sweeping ППО searchlight cones during Yellow or Red Air Alerts
+        if (sim.airAlertLevel != AirAlertLevel.NONE) {
+            val px = sim.activeHero.x
+            val pz = sim.activeHero.z
+            val beamCol = if (sim.airAlertLevel == AirAlertLevel.RED_MISSILE) {
+                Color.rgb(255, 195, 120)
+            } else {
+                Color.rgb(185, 228, 255)
+            }
+            for (b in 0 until 2) {
+                val offAng = b * 2.2f + 0.6f
+                val bx = px + cos(offAng) * 68f
+                val bz = pz + sin(offAng) * 68f
+                val sweepYaw = sin(sim.worldTime * (0.9f + b * 0.4f) + b) * 45f + b * 110f
+                val tilt = 22f + cos(sim.worldTime * 1.1f + b) * 10f
+                r.drawMesh(
+                    MeshPrimitives.cone,
+                    bx, 24f, bz,
+                    7.5f, 48f, 7.5f,
+                    beamCol,
+                    yaw = sweepYaw,
+                    pitch = tilt,
+                    alpha = 0.14f,
+                    unlit = true,
+                )
+            }
+        }
+
+        val threats = snap.airThreats
+        for (i in 0 until threats.size) {
+            val t = threats[i]
+            val rad = t.yaw * DymerkaRenderer.DEG_TO_RAD
+            val sinY = sin(rad)
+            val cosY = cos(rad)
+            if (t.kind == AirThreatKind.SHAHED) {
+                // Dark delta-wing Shahed UAV with buzzing rear prop & blinking strobe
+                r.drawMesh(MeshPrimitives.cube, t.x, t.y, t.z, 0.55f, 0.36f, 3.2f, Color.rgb(34, 38, 44), yaw = t.yaw, pitch = t.pitch)
+                r.drawMesh(MeshPrimitives.cube, t.x - sinY * 0.45f, t.y, t.z - cosY * 0.45f, 3.6f, 0.10f, 1.45f, Color.rgb(44, 48, 56), yaw = t.yaw)
+                // Tail fin
+                r.drawMesh(MeshPrimitives.cube, t.x - sinY * 1.25f, t.y + 0.32f, t.z - cosY * 1.25f, 0.10f, 0.55f, 0.65f, Color.rgb(30, 34, 40), yaw = t.yaw)
+                // Spinning pusher prop & warning orange/red strobe beacon
+                val propSpin = (sim.worldTime * 1800f) % 360f
+                r.drawMesh(MeshPrimitives.cube, t.x - sinY * 1.70f, t.y, t.z - cosY * 1.70f, 0.95f, 0.12f, 0.08f, Color.rgb(180, 190, 200), yaw = t.yaw, roll = propSpin)
+                val pulse = if (((sim.worldTime * 6f).toInt() % 2) == 0) Color.rgb(255, 88, 32) else Color.rgb(255, 210, 48)
+                r.drawMesh(MeshPrimitives.cube, t.x - sinY * 1.5f, t.y + 0.12f, t.z - cosY * 1.5f, 0.34f, 0.34f, 0.34f, pulse, unlit = true)
+            } else {
+                // Cruise / ballistic missile with bright fiery rocket exhaust plume
+                r.drawMesh(MeshPrimitives.cube, t.x, t.y, t.z, 0.56f, 0.56f, 5.2f, Color.rgb(225, 232, 240), yaw = t.yaw, pitch = t.pitch)
+                r.drawMesh(MeshPrimitives.cone, t.x + sinY * 2.9f, t.y, t.z + cosY * 2.9f, 0.58f, 1.35f, 0.58f, Color.rgb(224, 52, 42), yaw = t.yaw, pitch = 90f + t.pitch)
+                r.drawMesh(MeshPrimitives.cube, t.x - sinY * 1.8f, t.y, t.z - cosY * 1.8f, 1.9f, 0.09f, 0.85f, Color.rgb(180, 190, 204), yaw = t.yaw)
+                val flicker = 0.85f + sin(sim.worldTime * 42f + t.id) * 0.25f
+                r.drawMesh(MeshPrimitives.cone, t.x - sinY * 3.1f, t.y, t.z - cosY * 3.1f, 0.72f * flicker, 2.2f * flicker, 0.72f * flicker, Color.rgb(255, 168, 38), yaw = t.yaw, pitch = -90f + t.pitch, unlit = true)
+                r.drawMesh(MeshPrimitives.cube, t.x - sinY * 2.8f, t.y, t.z - cosY * 2.8f, 0.48f, 0.48f, 0.9f, Color.rgb(255, 240, 150), yaw = t.yaw, unlit = true)
+            }
+        }
+
+        // Fast climbing ППО surface-to-air interceptor rockets
+        val interceptors = snap.interceptors
+        for (i in 0 until interceptors.size) {
+            val m = interceptors[i]
+            val rad = m.yaw * DymerkaRenderer.DEG_TO_RAD
+            val sinY = sin(rad)
+            val cosY = cos(rad)
+            r.drawMesh(MeshPrimitives.cube, m.x, m.y, m.z, 0.34f, 0.34f, 3.0f, Color.rgb(240, 248, 255), yaw = m.yaw, pitch = m.pitch)
+            r.drawMesh(
+                MeshPrimitives.cube,
+                m.x - sinY * 1.6f, m.y - 0.8f, m.z - cosY * 1.6f,
+                0.55f, 0.55f, 1.4f,
+                Color.rgb(96, 232, 255),
+                yaw = m.yaw,
+                pitch = m.pitch,
+                unlit = true,
+            )
+            r.drawMesh(
+                MeshPrimitives.cube,
+                m.x - sinY * 2.1f, m.y - 1.1f, m.z - cosY * 2.1f,
+                0.42f, 0.42f, 0.9f,
+                Color.rgb(255, 224, 110),
+                yaw = m.yaw,
+                pitch = m.pitch,
+                unlit = true,
+            )
         }
     }
 }

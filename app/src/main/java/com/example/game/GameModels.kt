@@ -421,6 +421,11 @@ data class VehicleState(
     var busStopWaitTimer: Float = 0f,
     var busStopCooldown: Float = 0f,
     var lastBusStopIdx: Int = -1,
+    var stuckTimer: Float = 0f,
+    var reverseEscapeTimer: Float = 0f,
+    var reverseSteerDir: Float = 1f,
+    var prevCheckX: Float = x,
+    var prevCheckZ: Float = z,
 )
 
 data class Building(
@@ -588,6 +593,41 @@ enum class AirAlertLevel(val titleUk: String, val detailUk: String) {
     RED_MISSILE("ЧЕРВОНА ТРИВОГА", "Ракетна / Балістична загроза!"),
 }
 
+enum class AirThreatKind {
+    SHAHED,
+    MISSILE,
+}
+
+data class AirThreat(
+    val id: Int,
+    val kind: AirThreatKind,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var yaw: Float,
+    var pitch: Float = 0f,
+    var targetForPpo: Boolean = false,
+    var life: Float = 18f,
+    var age: Float = 0f,
+)
+
+data class InterceptorMissile(
+    val id: Int,
+    val targetId: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float = 0f,
+    var vy: Float = 0f,
+    var vz: Float = 0f,
+    var yaw: Float = 0f,
+    var pitch: Float = -60f,
+    var life: Float = 6.5f,
+)
+
 data class SaveSlotSummary(
     val slotId: Int,
     val exists: Boolean,
@@ -705,5 +745,8 @@ data class GameHudState(
     val airAlertLevel: AirAlertLevel = AirAlertLevel.NONE,
     val airAlertSecondsLeft: Int = 0,
     val airAlertSinceLabel: String = "13:00",
+    val isCurfew: Boolean = false,
+    val curfewSafeAtHome: Boolean = false,
+    val curfewGraceSec: Int = 0,
     val radarBlips: List<RadarBlip> = emptyList(),
 )

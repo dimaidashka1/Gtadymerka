@@ -156,6 +156,25 @@ class GameSimulation(
     private var airAlertTimer: Float = 75f
     private var airAlertSinceLabel: String = "13:00"
 
+    // Visible sky threats & ППО interceptions
+    val airThreats: MutableList<AirThreat> = mutableListOf()
+    val interceptors: MutableList<InterceptorMissile> = mutableListOf()
+    private var nextAirId: Int = 1
+    private var airSpawnTimer: Float = 1.6f
+    private var airSfxTimer: Float = 0f
+    private var ppoBannerCooldown: Float = 0f
+
+    // Curfew 01:00 - 05:00 state
+    private var wasCurfewActive: Boolean = false
+    private var curfewGraceTimer: Float = 0f
+    private var curfewWantedCooldown: Float = 0f
+    private var curfewWantedActive: Boolean = false
+
+    // Footsteps & vehicle SFX trackers
+    private var lastHeroStepHalf: Int = 0
+    private var engineSfxTimer: Float = 0f
+    private var driftSfxTimer: Float = 0f
+
     data class PlayerTransformSnapshot(
         val x: Float,
         val y: Float,
@@ -638,6 +657,11 @@ class GameSimulation(
         wantedStars = 0
         arrestProgress = 0f
         isBeingArrested = false
+        curfewWantedActive = false
+        wasCurfewActive = false
+        curfewGraceTimer = 0f
+        airThreats.clear()
+        interceptors.clear()
         endState = EndState.NONE
         showMap = false
         showGarage = false
@@ -767,12 +791,24 @@ class GameSimulation(
     }
 
     fun cycleTimeOfDay() = synchronized(lock) {
-        timeOfDay = when (timeOfDay) {
-            TimeOfDay.SUNSET -> TimeOfDay.DAY
-            TimeOfDay.DAY -> TimeOfDay.NIGHT
-            TimeOfDay.NIGHT -> TimeOfDay.SUNSET
+        when (timeOfDay) {
+            TimeOfDay.SUNSET -> {
+                gameMinuteOfDay = 780f // 13:00 DAY
+                timeOfDay = TimeOfDay.DAY
+            }
+            TimeOfDay.DAY -> {
+                gameMinuteOfDay = 45f // 00:45 NIGHT (right before 01:00 curfew)
+                timeOfDay = TimeOfDay.NIGHT
+            }
+            TimeOfDay.NIGHT -> {
+                gameMinuteOfDay = 1110f // 18:30 SUNSET
+                timeOfDay = TimeOfDay.SUNSET
+            }
         }
-        showBanner("Час доби: ${timeOfDay.labelUk}", 0xFF29A8FFL, 1.8f)
+        val totalMin = (gameMinuteOfDay.toInt() % 1440 + 1440) % 1440
+        val hh = (totalMin / 60).toString().padStart(2, '0')
+        val mm = (totalMin % 60).toString().padStart(2, '0')
+        showBanner("Час доби: ${timeOfDay.labelUk} ($hh:$mm)", 0xFF29A8FFL, 1.8f)
     }
 
     fun toggleSound() {
@@ -845,6 +881,7 @@ class GameSimulation(
         peakWantedReached = 0
         arrestProgress = 0f
         isBeingArrested = false
+        curfewWantedActive = false
         vehicles.removeAll { it.isChaseSpawn && it.id != activeHero.inVehicleId }
         officers.removeAll { it.fromVehicleId != null }
         for (v in vehicles) v.officersDeployed = false
@@ -904,6 +941,34 @@ class GameSimulation(
                 x = sx, y = 0f, z = sz,
                 yaw = Math.toDegrees(atan2((pos.first - sx).toDouble(), (pos.second - sz).toDouble())).toFloat(),
                 color = unitColor,
+                isChaseSpawn = true,
+            ),
+        )
+    }
+
+    private fun spawnCurfewPatrolNearPlayer() {
+        val pos = playerPosition()
+        val nearCount = vehicles.count {
+            (it.type == VehicleType.POLICE || it.type == VehicleType.SWAT) &&
+                it.id != activeHero.inVehicleId &&
+                hypot(it.x - pos.first, it.z - pos.second) < 70f
+        }
+        if (nearCount >= 2 || vehicles.count { it.isChaseSpawn } >= 4) return
+        val angle = (Math.random() * 2.0 * PI).toFloat()
+        val spawnDist = 42f + Math.random().toFloat() * 14f
+        var sx = (pos.first + cos(angle) * spawnDist).coerceIn(-DymerkaWorldData.WORLD_HALF + 30f, DymerkaWorldData.WORLD_HALF - 30f)
+        var sz = (pos.second + sin(angle) * spawnDist).coerceIn(-DymerkaWorldData.WORLD_HALF + 30f, DymerkaWorldData.WORLD_HALF - 30f)
+        if (collidesOutdoorWorld(sx, sz, 2.2f)) {
+            sx = (pos.first - cos(angle) * 38f).coerceIn(-DymerkaWorldData.WORLD_HALF + 30f, DymerkaWorldData.WORLD_HALF - 30f)
+            sz = (pos.second - sin(angle) * 38f).coerceIn(-DymerkaWorldData.WORLD_HALF + 30f, DymerkaWorldData.WORLD_HALF - 30f)
+        }
+        vehicles.add(
+            VehicleState(
+                id = nextVehicleId++,
+                type = VehicleType.POLICE,
+                x = sx, y = 0f, z = sz,
+                yaw = Math.toDegrees(atan2((pos.first - sx).toDouble(), (pos.second - sz).toDouble())).toFloat(),
+                color = Color.rgb(245, 248, 255),
                 isChaseSpawn = true,
             ),
         )
@@ -1519,7 +1584,22 @@ class GameSimulation(
                 interiorRoomHalfW = 8.8f
                 interiorRoomHalfD = 8.2f
                 health = 100f
-                showBanner("Дім героїв: Здоров'я 100%! Затишно і безпечно", 0xFF22E58BL, 2.4f)
+                if (curfewWantedActive && wantedStars > 0) {
+                    wantedStars = 0
+                    peakWantedReached = 0
+                    arrestProgress = 0f
+                    isBeingArrested = false
+                    curfewWantedActive = false
+                    vehicles.removeAll { it.isChaseSpawn && it.id != activeHero.inVehicleId }
+                    officers.removeAll { it.fromVehicleId != null }
+                    for (v in vehicles) v.officersDeployed = false
+                }
+                val bannerMsg = if (isCurfewWindow()) {
+                    "Дім героїв: Безпечно під час комендантської!"
+                } else {
+                    "Дім героїв: Здоров'я 100%! Затишно і безпечно"
+                }
+                showBanner(bannerMsg, 0xFF22E58BL, 2.6f)
             }
             BuildingKind.BANK -> {
                 interiorRoomHalfW = 11.5f
@@ -1881,6 +1961,7 @@ class GameSimulation(
             updateCats(dt)
             updateOfficers(dt)
             updatePoliceAI(dt)
+            separateOverlappingVehicles()
             updateBullets(dt)
             updateParticles(dt)
             return@synchronized
@@ -1902,7 +1983,9 @@ class GameSimulation(
             bannerTimer -= dt
             if (bannerTimer <= 0f) bannerText = null
         }
+        updateCurfew(dt)
         updateAirAlerts(dt)
+        updateAirThreats(dt)
         if (subtitleTimer > 0f) {
             subtitleTimer -= dt
             if (subtitleTimer <= 0f) {
@@ -1964,7 +2047,11 @@ class GameSimulation(
             if (veh != null && veh.type == VehicleType.TANK) {
                 fireTankCannon(veh)
             } else {
-                sound.playHorn()
+                if (veh != null && (veh.type == VehicleType.BICYCLE || veh.type == VehicleType.SCOOTER)) {
+                    sound.playBikeBell()
+                } else {
+                    sound.playHorn()
+                }
                 val pos = playerPosition()
                 spawnBurst(pos.first, 1.8f, pos.second, Color.rgb(255, 224, 62), 6)
                 for (npc in npcs) {
@@ -2014,6 +2101,7 @@ class GameSimulation(
             updateCats(dt)
             updateOfficers(dt)
             updatePoliceAI(dt)
+            separateOverlappingVehicles()
             updateEmergencyVehicle(dt)
             updatePickups(dt)
             updateDroppedLoot(dt)
@@ -2082,6 +2170,19 @@ class GameSimulation(
             }
             h.speed = speedMult * mag
             h.walkPhase += dt * (if (input.sprint) 14f else 9.5f) * mag
+            if (h.grounded) {
+                val halfStep = (h.walkPhase / PI.toFloat()).toInt()
+                if (halfStep != lastHeroStepHalf) {
+                    lastHeroStepHalf = halfStep
+                    val onRink = currentInterior == null &&
+                        hypot(h.x - DymerkaWorldData.RINK_X, h.z - DymerkaWorldData.RINK_Z) < 15.5f
+                    if (onRink) {
+                        sound.playIceGlide()
+                    } else {
+                        sound.playStep(onSnow = currentInterior == null, sprinting = input.sprint)
+                    }
+                }
+            }
         } else {
             h.speed *= 0.8f
             if (cameraMode == CameraMode.FIRST_PERSON) h.yaw = lookYaw
@@ -2098,12 +2199,14 @@ class GameSimulation(
             sound.playJump()
         }
         if (!h.grounded || h.y > groundY + 0.02f) {
+            val wasAirborne = !h.grounded
             h.vy -= 22f * dt
             h.y += h.vy * dt
             if (h.y <= groundY) {
                 h.y = groundY
                 h.vy = 0f
                 h.grounded = true
+                if (wasAirborne) sound.playLand()
             }
         } else if (h.y < groundY) {
             h.y = groundY
@@ -2902,6 +3005,69 @@ class GameSimulation(
         TownHangoutSpot(-8f, 10f, "На площі"),
     )
 
+    private fun isCurfewWindow(): Boolean {
+        val totalMin = (gameMinuteOfDay.toInt() % 1440 + 1440) % 1440
+        return totalMin in 60 until 300
+    }
+
+    private fun updateCurfew(dt: Float) {
+        val curfewNow = isCurfewWindow()
+        if (curfewNow) {
+            if (!wasCurfewActive) {
+                wasCurfewActive = true
+                curfewGraceTimer = 18f
+                curfewWantedCooldown = 0f
+                sound.playCurfewAlarm()
+                showBanner("КОМЕНДАНТСЬКА ГОДИНА (01:00–05:00)! Йди додому!", 0xFFFFB800L, 4.5f)
+                if (sound.enabled) {
+                    voice.speak(
+                        "Увага! Комендантська година з першої до п'ятої. Терміново повертайтеся додому!",
+                        VoiceRole.DISPATCH,
+                    )
+                }
+            }
+            val safeAtHome = currentInterior?.kind == BuildingKind.HOME
+            if (safeAtHome) {
+                if (curfewWantedActive && wantedStars > 0) {
+                    wantedStars = 0
+                    peakWantedReached = 0
+                    arrestProgress = 0f
+                    isBeingArrested = false
+                    vehicles.removeAll { it.isChaseSpawn && it.id != activeHero.inVehicleId }
+                    officers.removeAll { it.fromVehicleId != null }
+                    for (v in vehicles) v.officersDeployed = false
+                }
+                curfewWantedActive = false
+            } else {
+                if (curfewGraceTimer > 0f) {
+                    curfewGraceTimer = (curfewGraceTimer - dt).coerceAtLeast(0f)
+                }
+                if (curfewGraceTimer <= 0f && currentInterior == null && phase == GamePhase.PLAYING && endState == EndState.NONE) {
+                    curfewWantedCooldown -= dt
+                    if (curfewWantedCooldown <= 0f) {
+                        curfewWantedCooldown = 14f
+                        curfewWantedActive = true
+                        if (wantedStars < 2) {
+                            raiseWantedStar("Порушення комендантської години!")
+                        } else {
+                            wantedCooldown = wantedMaxCooldown
+                            sound.playSirenChirp()
+                        }
+                        spawnCurfewPatrolNearPlayer()
+                    }
+                }
+            }
+        } else if (wasCurfewActive) {
+            wasCurfewActive = false
+            curfewGraceTimer = 0f
+            if (curfewWantedActive) {
+                curfewWantedActive = false
+                if (wantedStars in 1..2) clearWantedStars()
+            }
+            showBanner("05:00 • Кінець комендантської години!", 0xFF22E58BL, 3.2f)
+        }
+    }
+
     private fun updateAirAlerts(dt: Float) {
         airAlertTimer -= dt
         if (airAlertTimer > 0f) return
@@ -2914,6 +3080,8 @@ class GameSimulation(
             val isRed = Math.random() < 0.40
             airAlertLevel = if (isRed) AirAlertLevel.RED_MISSILE else AirAlertLevel.YELLOW_SHAHED
             airAlertTimer = 32f + Math.random().toFloat() * 14f
+            airSpawnTimer = 1.1f
+            airSfxTimer = 0.8f
             if (isRed) {
                 sound.playRedAlertSiren()
                 showBanner("ЧЕРВОНА ТРИВОГА! Ракетна / Балістична загроза!", 0xFFFF4757L, 5.2f)
@@ -2926,6 +3094,168 @@ class GameSimulation(
             airAlertTimer = 95f + Math.random().toFloat() * 50f
             sound.playAlertClearChime()
             showBanner("ВІДБІЙ ТРИВОГИ — Небо чисте!", 0xFF22E58BL, 3.8f)
+        }
+    }
+
+    private fun updateAirThreats(dt: Float) {
+        if (ppoBannerCooldown > 0f) ppoBannerCooldown = (ppoBannerCooldown - dt).coerceAtLeast(0f)
+        val pos = outdoorPlayerPosition()
+
+        if (airAlertLevel != AirAlertLevel.NONE && currentInterior == null && phase == GamePhase.PLAYING) {
+            airSpawnTimer -= dt
+            if (airSpawnTimer <= 0f && airThreats.size < 3) {
+                val isMissile = airAlertLevel == AirAlertLevel.RED_MISSILE
+                val angle = (Math.random() * 2.0 * PI).toFloat()
+                val spawnR = if (isMissile) 152f else 108f
+                val sx = pos.first + cos(angle) * spawnR
+                val sz = pos.second + sin(angle) * spawnR
+                val sy = if (isMissile) 46f + Math.random().toFloat() * 14f else 34f + Math.random().toFloat() * 12f
+                val passOffset = (Math.random().toFloat() - 0.5f) * 28f
+                val tx = pos.first - sin(angle) * passOffset
+                val tz = pos.second + cos(angle) * passOffset
+                val dx = tx - sx
+                val dz = tz - sz
+                val d = hypot(dx, dz).coerceAtLeast(1f)
+                val spd = if (isMissile) 42f else 20.5f
+                val yaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                airThreats.add(
+                    AirThreat(
+                        id = nextAirId++,
+                        kind = if (isMissile) AirThreatKind.MISSILE else AirThreatKind.SHAHED,
+                        x = sx, y = sy, z = sz,
+                        vx = (dx / d) * spd,
+                        vy = if (isMissile) -0.45f else 0f,
+                        vz = (dz / d) * spd,
+                        yaw = yaw,
+                        pitch = if (isMissile) 3f else 0f,
+                        life = if (isMissile) 10f else 16f,
+                    ),
+                )
+                airSpawnTimer = if (isMissile) 4.4f + Math.random().toFloat() * 2.4f else 4.8f + Math.random().toFloat() * 2.6f
+                if (isMissile) sound.playMissileRoar() else sound.playShahedBuzz()
+                airSfxTimer = 1.6f
+            }
+
+            airSfxTimer -= dt
+            if (airSfxTimer <= 0f && airThreats.isNotEmpty()) {
+                val nearest = airThreats.minByOrNull { hypot(it.x - pos.first, it.z - pos.second) }
+                if (nearest != null && hypot(nearest.x - pos.first, nearest.z - pos.second) < 205f) {
+                    if (nearest.kind == AirThreatKind.MISSILE) {
+                        sound.playMissileRoar()
+                        airSfxTimer = 1.75f
+                    } else {
+                        sound.playShahedBuzz()
+                        airSfxTimer = 1.6f
+                    }
+                } else {
+                    airSfxTimer = 0.8f
+                }
+            }
+        }
+
+        val threatIt = airThreats.iterator()
+        while (threatIt.hasNext()) {
+            val t = threatIt.next()
+            t.age += dt
+            t.life -= dt
+            t.x += t.vx * dt
+            t.y += t.vy * dt
+            t.z += t.vz * dt
+
+            if (particles.size < 82) {
+                if (t.kind == AirThreatKind.MISSILE && Math.random() < 0.72) {
+                    particles.add(
+                        Particle(
+                            t.x, t.y, t.z,
+                            -t.vx * 0.08f, 0.6f, -t.vz * 0.08f,
+                            0.55f, 0.55f, 0.95f,
+                            if (Math.random() < 0.6) Color.rgb(255, 168, 42) else Color.rgb(245, 248, 255),
+                        ),
+                    )
+                } else if (t.kind == AirThreatKind.SHAHED && Math.random() < 0.24) {
+                    particles.add(
+                        Particle(
+                            t.x, t.y, t.z,
+                            0f, 0.4f, 0f,
+                            0.45f, 0.45f, 0.55f,
+                            Color.rgb(180, 192, 208),
+                        ),
+                    )
+                }
+            }
+
+            if (!t.targetForPpo && t.age >= (if (t.kind == AirThreatKind.MISSILE) 1.45f else 2.35f)) {
+                t.targetForPpo = true
+                val launchAng = (Math.random() * 2.0 * PI).toFloat()
+                val launchR = 55f + Math.random().toFloat() * 45f
+                val lx = pos.first + cos(launchAng) * launchR
+                val lz = pos.second + sin(launchAng) * launchR
+                interceptors.add(
+                    InterceptorMissile(
+                        id = nextAirId++,
+                        targetId = t.id,
+                        x = lx, y = 2.6f, z = lz,
+                    ),
+                )
+                spawnBurst(lx, 3.2f, lz, Color.rgb(230, 245, 255), 7)
+                if (currentInterior == null) sound.playAirDefenseLaunch()
+            }
+
+            if (t.life <= 0f || t.y < 2f) {
+                threatIt.remove()
+            }
+        }
+
+        val intIt = interceptors.iterator()
+        while (intIt.hasNext()) {
+            val m = intIt.next()
+            m.life -= dt
+            val target = airThreats.firstOrNull { it.id == m.targetId }
+            if (target == null || m.life <= 0f) {
+                intIt.remove()
+                continue
+            }
+            val dx = target.x - m.x
+            val dy = target.y - m.y
+            val dz = target.z - m.z
+            val d3 = hypot(hypot(dx, dz), dy).coerceAtLeast(0.1f)
+            val spd = 76f
+            m.vx = (dx / d3) * spd
+            m.vy = (dy / d3) * spd
+            m.vz = (dz / d3) * spd
+            m.x += m.vx * dt
+            m.y += m.vy * dt
+            m.z += m.vz * dt
+            m.yaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+            val horiz = hypot(dx, dz).coerceAtLeast(0.1f)
+            m.pitch = -Math.toDegrees(atan2(dy.toDouble(), horiz.toDouble())).toFloat()
+
+            if (particles.size < 84 && Math.random() < 0.7) {
+                particles.add(
+                    Particle(
+                        m.x, m.y, m.z,
+                        0f, 0.2f, 0f,
+                        0.45f, 0.45f, 0.65f,
+                        if (Math.random() < 0.5) Color.rgb(120, 232, 255) else Color.rgb(255, 224, 130),
+                    ),
+                )
+            }
+
+            if (d3 < 6.8f) {
+                airThreats.removeAll { it.id == target.id }
+                intIt.remove()
+                spawnBurst(target.x, target.y, target.z, Color.rgb(255, 198, 46), 16)
+                spawnBurst(target.x, target.y + 0.8f, target.z, Color.rgb(255, 86, 42), 10)
+                if (currentInterior == null) sound.playSkyInterceptBoom()
+                if (ppoBannerCooldown <= 0f && currentInterior == null && phase == GamePhase.PLAYING) {
+                    ppoBannerCooldown = 3.0f
+                    showBanner(
+                        if (target.kind == AirThreatKind.SHAHED) "ППО ЗБИЛА ШАХЕД У НЕБІ!" else "ППО ПЕРЕХОПИЛА РАКЕТУ!",
+                        0xFF22E58BL,
+                        2.5f,
+                    )
+                }
+            }
         }
     }
 
@@ -2970,6 +3300,27 @@ class GameSimulation(
                     pickHeroHangout(h)
                     continue
                 }
+                if (veh.reverseEscapeTimer > 0f) {
+                    veh.reverseEscapeTimer = (veh.reverseEscapeTimer - dt).coerceAtLeast(0f)
+                    veh.yaw += veh.reverseSteerDir * 68f * dt
+                    val rRad = Math.toRadians(veh.yaw.toDouble()).toFloat()
+                    val backSpd = -5.4f
+                    val bx = veh.x + sin(rRad) * backSpd * dt
+                    val bz = veh.z + cos(rRad) * backSpd * dt
+                    val colR = veh.type.halfWidth + 0.50f
+                    if (!collidesOutdoorWorld(bx, bz, colR)) {
+                        veh.x = bx
+                        veh.z = bz
+                    }
+                    veh.speed = backSpd
+                    veh.wheelSpin += backSpd * dt * 135f
+                    veh.stuckTimer = 0f
+                    veh.prevCheckX = veh.x
+                    veh.prevCheckZ = veh.z
+                    h.x = veh.x; h.y = veh.y; h.z = veh.z; h.yaw = veh.yaw; h.speed = backSpd
+                    continue
+                }
+
                 val (tx, tz) = waypoints[h.aiWaypointIdx % waypoints.size]
                 val dx = tx - veh.x
                 val dz = tz - veh.z
@@ -2980,22 +3331,32 @@ class GameSimulation(
                 val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
                 val yawDiff = ((targetYaw - veh.yaw + 540f) % 360f) - 180f
                 veh.steerAngle += ((-yawDiff).coerceIn(-24f, 24f) - veh.steerAngle) * (dt * 6f).coerceAtMost(1f)
-                veh.yaw = lerpAngle(veh.yaw, targetYaw, (dt * 3.0f).coerceAtMost(1f))
+                veh.yaw = lerpAngle(veh.yaw, targetYaw, (dt * 3.4f).coerceAtMost(1f))
                 val baseSpd = if (veh.type == VehicleType.BICYCLE || veh.type == VehicleType.SCOOTER) 9.2f else 12.2f
                 val rad = Math.toRadians(veh.yaw.toDouble()).toFloat()
                 val fx = sin(rad)
                 val fz = cos(rad)
-                // Brake safely for other vehicles or heroes in front
+                // Smart obstacle avoidance: follow moving cars, steer around stopped/oncoming ones
                 var speedMult = 1f
+                var avoidSteer = 0f
                 for (other in vehicles) {
                     if (other.id == veh.id) continue
                     val ox = other.x - veh.x
                     val oz = other.z - veh.z
                     if (abs(ox) > 12f || abs(oz) > 12f) continue
                     val od = hypot(ox, oz)
-                    if (od < 10.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.60f) {
-                        speedMult = if (od < 5.8f) 0f else 0.35f
-                        break
+                    if (od < 11.2f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.50f) {
+                        val oRad = Math.toRadians(other.yaw.toDouble()).toFloat()
+                        val sameDir = (sin(oRad) * fx + cos(oRad) * fz) > 0.55f
+                        val cross = fx * oz - fz * ox
+                        val steerDir = if (cross >= 0f) 1f else -1f
+                        if (other.isTrafficAi && sameDir && abs(other.speed) > 2.2f) {
+                            speedMult = if (od < 5.2f) 0f else minOf(speedMult, 0.42f)
+                            if (od < 6.4f) avoidSteer += steerDir * 0.45f
+                        } else {
+                            avoidSteer += steerDir * 1.15f
+                            speedMult = minOf(speedMult, if (od < 3.4f) 0.18f else 0.55f)
+                        }
                     }
                 }
                 if (speedMult > 0f) {
@@ -3005,26 +3366,54 @@ class GameSimulation(
                         val oz = otherH.z - veh.z
                         val od = hypot(ox, oz)
                         if (od < 7.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.65f) {
-                            speedMult = if (od < 4.5f) 0f else 0.35f
+                            speedMult = if (od < 4.2f) 0f else 0.38f
                             break
                         }
                     }
                 }
+                if (abs(avoidSteer) > 0.01f) {
+                    veh.yaw += avoidSteer.coerceIn(-1.4f, 1.4f) * 68f * dt
+                }
+                val aRad = Math.toRadians(veh.yaw.toDouble()).toFloat()
+                val afx = sin(aRad)
+                val afz = cos(aRad)
                 val spd = baseSpd * speedMult
-                val nx = veh.x + fx * spd * dt
-                val nz = veh.z + fz * spd * dt
-                val colR = veh.type.halfWidth + 0.55f
+                val nx = veh.x + afx * spd * dt
+                val nz = veh.z + afz * spd * dt
+                val colR = veh.type.halfWidth + 0.50f
                 if (!collidesOutdoorWorld(nx, nz, colR)) {
                     veh.x = nx
                     veh.z = nz
                 } else {
-                    // Steer smoothly around corners instead of wedging into walls
-                    val altYaw = veh.yaw + 38f
-                    val ar = Math.toRadians(altYaw.toDouble()).toFloat()
-                    if (!collidesOutdoorWorld(veh.x + sin(ar) * spd * dt, veh.z + cos(ar) * spd * dt, colR)) {
-                        veh.yaw = altYaw
+                    val altYaw1 = veh.yaw + 42f
+                    val ar1 = Math.toRadians(altYaw1.toDouble()).toFloat()
+                    val altYaw2 = veh.yaw - 42f
+                    val ar2 = Math.toRadians(altYaw2.toDouble()).toFloat()
+                    val stepDist = maxOf(spd * dt, 3.2f * dt)
+                    if (!collidesOutdoorWorld(veh.x + sin(ar1) * stepDist, veh.z + cos(ar1) * stepDist, colR)) {
+                        veh.yaw = altYaw1
+                        veh.x += sin(ar1) * stepDist
+                        veh.z += cos(ar1) * stepDist
+                    } else if (!collidesOutdoorWorld(veh.x + sin(ar2) * stepDist, veh.z + cos(ar2) * stepDist, colR)) {
+                        veh.yaw = altYaw2
+                        veh.x += sin(ar2) * stepDist
+                        veh.z += cos(ar2) * stepDist
                     } else {
-                        veh.yaw -= 38f
+                        veh.reverseEscapeTimer = 1.1f
+                        veh.reverseSteerDir = if ((h.id % 2) == 0) 1f else -1f
+                    }
+                }
+                val moved = hypot(veh.x - veh.prevCheckX, veh.z - veh.prevCheckZ)
+                if (moved > 0.65f) {
+                    veh.prevCheckX = veh.x
+                    veh.prevCheckZ = veh.z
+                    veh.stuckTimer = 0f
+                } else {
+                    veh.stuckTimer += dt
+                    if (veh.stuckTimer > 1.7f) {
+                        veh.stuckTimer = 0f
+                        veh.reverseEscapeTimer = 1.25f
+                        veh.reverseSteerDir = if (((veh.id + h.id) % 2) == 0) 1f else -1f
                     }
                 }
                 veh.wheelSpin += spd * dt * 135f
@@ -3330,6 +3719,7 @@ class GameSimulation(
                 v.y = rampH
                 v.vy = 0f
                 v.grounded = true
+                if (v.airTime > 0.25f) sound.playLand()
                 v.airTime = 0f
                 v.pitch = -v.wheelieAngle
             }
@@ -3341,10 +3731,29 @@ class GameSimulation(
 
         v.wheelSpin += v.speed * dt * 160f
         v.driftSmokeTimer -= dt
-        if (input.handbrake && abs(v.speed) > 9f && v.grounded && v.driftSmokeTimer <= 0f) {
-            spawnDriftSmoke(v)
-            v.driftSmokeTimer = 0.055f
-            if (abs(input.steer) > 0.4f) score += 2
+        if (driftSfxTimer > 0f) driftSfxTimer = (driftSfxTimer - dt).coerceAtLeast(0f)
+        if (!isTwoWheeler && (abs(v.speed) > 1.2f || input.throttle > 0.08f)) {
+            engineSfxTimer -= dt
+            if (engineSfxTimer <= 0f) {
+                engineSfxTimer = 0.25f
+                val ratio = (abs(v.speed) / maxSpd.coerceAtLeast(1f)).coerceIn(0.08f, 1f)
+                sound.playEnginePurr(
+                    speedRatio = ratio,
+                    isSport = v.type == VehicleType.SPORT,
+                    isHeavy = v.type == VehicleType.TANK || v.type == VehicleType.APC || v.type == VehicleType.MINIBUS || v.type == VehicleType.FIRE_TRUCK,
+                )
+            }
+        }
+        if (input.handbrake && abs(v.speed) > 7f && v.grounded) {
+            if (driftSfxTimer <= 0f) {
+                sound.playTireScreech()
+                driftSfxTimer = 0.30f
+            }
+            if (v.driftSmokeTimer <= 0f && abs(v.speed) > 9f) {
+                spawnDriftSmoke(v)
+                v.driftSmokeTimer = 0.055f
+                if (abs(input.steer) > 0.4f) score += 2
+            }
         }
 
         for (other in vehicles) {
@@ -4002,12 +4411,32 @@ class GameSimulation(
                 }
             }
 
+            // Reverse escape maneuver whenever an AI driver got blocked or wedged
+            if (v.reverseEscapeTimer > 0f) {
+                v.reverseEscapeTimer = (v.reverseEscapeTimer - dt).coerceAtLeast(0f)
+                v.yaw += v.reverseSteerDir * 68f * dt
+                val rRad = Math.toRadians(v.yaw.toDouble()).toFloat()
+                val backSpd = -5.6f
+                val bx = v.x + sin(rRad) * backSpd * dt
+                val bz = v.z + cos(rRad) * backSpd * dt
+                if (!collidesWorld(bx, bz, 1.55f)) {
+                    v.x = bx
+                    v.z = bz
+                }
+                v.speed = backSpd
+                v.wheelSpin += backSpd * dt * 130f
+                v.stuckTimer = 0f
+                v.prevCheckX = v.x
+                v.prevCheckZ = v.z
+                continue
+            }
+
             val waypoints = routes[v.aiRouteId % routes.size]
             val (tx, tz) = waypoints[v.aiTargetIndex % waypoints.size]
             val dx = tx - v.x
             val dz = tz - v.z
             val dist = hypot(dx, dz)
-            if (dist < 10f) {
+            if (dist < 10.5f) {
                 v.aiTargetIndex = (v.aiTargetIndex + 1) % waypoints.size
             }
             val baseSpd = when (v.type) {
@@ -4018,7 +4447,7 @@ class GameSimulation(
             val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
             val yawDiff = ((targetYaw - v.yaw + 540f) % 360f) - 180f
             v.steerAngle += ((-yawDiff).coerceIn(-24f, 24f) - v.steerAngle) * (dt * 6f).coerceAtMost(1f)
-            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.6f).coerceAtMost(1f))
+            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.8f).coerceAtMost(1f))
             val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
             val fx = sin(rad)
             val fz = cos(rad)
@@ -4044,17 +4473,29 @@ class GameSimulation(
                 }
             }
 
-            // Safe following distance for other vehicles AND pedestrians/heroes so drivers don't crash!
-            var speedMult = if (abs(yawDiff) > 45f) 0.62f else 1f
+            // Smart avoidance: follow same-direction moving cars, steer around stopped/parked/oncoming blockers!
+            var speedMult = if (abs(yawDiff) > 45f) 0.65f else 1f
+            var avoidSteer = 0f
             for (other in vehicles) {
                 if (other.id == v.id) continue
                 val ox = other.x - v.x
                 val oz = other.z - v.z
-                if (abs(ox) > 12f || abs(oz) > 12f) continue
+                if (abs(ox) > 13f || abs(oz) > 13f) continue
                 val od = hypot(ox, oz)
-                if (od < 10.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.62f) {
-                    speedMult = if (od < 5.6f) 0f else minOf(speedMult, 0.34f)
-                    break
+                val minSep = v.type.halfWidth + other.type.halfWidth + 0.6f
+                if (od < 11.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.48f) {
+                    val oRad = Math.toRadians(other.yaw.toDouble()).toFloat()
+                    val sameDir = (sin(oRad) * fx + cos(oRad) * fz) > 0.55f
+                    val cross = fx * oz - fz * ox
+                    val steerDir = if (cross >= 0f) 1f else -1f
+                    if (other.isTrafficAi && sameDir && abs(other.speed) > 2.2f && other.busStopWaitTimer <= 0f) {
+                        speedMult = if (od < minSep + 2.2f) 0f else minOf(speedMult, 0.40f)
+                        if (od < 6.4f) avoidSteer += steerDir * 0.4f
+                    } else {
+                        // Stopped car, bus at stop, parked car, or oncoming lane -> steer around!
+                        avoidSteer += steerDir * 1.15f
+                        speedMult = minOf(speedMult, if (od < minSep + 0.8f) 0.18f else 0.54f)
+                    }
                 }
             }
             if (speedMult > 0f) {
@@ -4065,33 +4506,89 @@ class GameSimulation(
                     if (abs(ox) > 9f || abs(oz) > 9f) continue
                     val od = hypot(ox, oz)
                     if (od < 7.8f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.66f) {
-                        speedMult = if (od < 4.6f) 0f else minOf(speedMult, 0.30f)
+                        speedMult = if (od < 4.4f) 0f else minOf(speedMult, 0.34f)
                         break
                     }
                 }
             }
+            if (abs(avoidSteer) > 0.01f) {
+                v.yaw += avoidSteer.coerceIn(-1.4f, 1.4f) * 72f * dt
+            }
+            val aRad = Math.toRadians(v.yaw.toDouble()).toFloat()
+            val afx = sin(aRad)
+            val afz = cos(aRad)
 
             val targetSpd = baseSpd * speedMult
-            v.speed += (targetSpd - v.speed) * (dt * 4.5f).coerceAtMost(1f)
+            v.speed += (targetSpd - v.speed) * (dt * 4.8f).coerceAtMost(1f)
             val spd = v.speed
-            val nx = v.x + fx * spd * dt
-            val nz = v.z + fz * spd * dt
-            if (!collidesWorld(nx, nz, 1.6f)) {
+            val nx = v.x + afx * spd * dt
+            val nz = v.z + afz * spd * dt
+            if (!collidesWorld(nx, nz, 1.55f)) {
                 v.x = nx
                 v.z = nz
             } else {
-                // Smooth angled wall avoidance so traffic never gets stuck on curbs or corners
-                val leftRad = Math.toRadians((v.yaw + 32f).toDouble()).toFloat()
-                val rightRad = Math.toRadians((v.yaw - 32f).toDouble()).toFloat()
-                if (!collidesWorld(v.x + sin(leftRad) * 1.4f, v.z + cos(leftRad) * 1.4f, 1.6f)) {
-                    v.yaw += 36f * dt * 2.5f
-                } else if (!collidesWorld(v.x + sin(rightRad) * 1.4f, v.z + cos(rightRad) * 1.4f, 1.6f)) {
-                    v.yaw -= 36f * dt * 2.5f
+                val leftRad = Math.toRadians((v.yaw + 38f).toDouble()).toFloat()
+                val rightRad = Math.toRadians((v.yaw - 38f).toDouble()).toFloat()
+                val nudge = maxOf(abs(spd) * dt, 3.2f * dt)
+                if (!collidesWorld(v.x + sin(leftRad) * nudge, v.z + cos(leftRad) * nudge, 1.55f)) {
+                    v.yaw += 42f
+                    v.x += sin(leftRad) * nudge
+                    v.z += cos(leftRad) * nudge
+                } else if (!collidesWorld(v.x + sin(rightRad) * nudge, v.z + cos(rightRad) * nudge, 1.55f)) {
+                    v.yaw -= 42f
+                    v.x += sin(rightRad) * nudge
+                    v.z += cos(rightRad) * nudge
                 } else {
-                    v.speed = 0f
+                    v.reverseEscapeTimer = 1.2f
+                    v.reverseSteerDir = if ((v.id % 2) == 0) 1f else -1f
+                }
+            }
+            val moved = hypot(v.x - v.prevCheckX, v.z - v.prevCheckZ)
+            if (moved > 0.7f) {
+                v.prevCheckX = v.x
+                v.prevCheckZ = v.z
+                v.stuckTimer = 0f
+            } else {
+                v.stuckTimer += dt
+                if (v.stuckTimer > 1.75f) {
+                    v.stuckTimer = 0f
+                    v.reverseEscapeTimer = 1.25f
+                    v.reverseSteerDir = if (((v.id + v.aiTargetIndex) % 2) == 0) 1f else -1f
                 }
             }
             v.wheelSpin += spd * dt * 130f
+        }
+    }
+
+    private fun separateOverlappingVehicles() {
+        val count = vehicles.size
+        for (i in 0 until count) {
+            val a = vehicles[i]
+            if (a.y > 2.2f) continue
+            for (j in i + 1 until count) {
+                val b = vehicles[j]
+                if (b.y > 2.2f) continue
+                val dx = b.x - a.x
+                val dz = b.z - a.z
+                if (abs(dx) > 7f || abs(dz) > 7f) continue
+                val d = hypot(dx, dz)
+                val minD = a.type.halfWidth + b.type.halfWidth + 0.45f
+                if (d < minD) {
+                    val nx = if (d > 0.01f) dx / d else if ((i % 2) == 0) 1f else 0f
+                    val nz = if (d > 0.01f) dz / d else if ((i % 2) == 0) 0f else 1f
+                    val push = (minD - d) * 0.52f
+                    val aIsPlayer = a.id == activeHero.inVehicleId
+                    val bIsPlayer = b.id == activeHero.inVehicleId
+                    if (!aIsPlayer && !collidesWorld(a.x - nx * push, a.z - nz * push, 1.4f)) {
+                        a.x -= nx * push
+                        a.z -= nz * push
+                    }
+                    if (!bIsPlayer && !collidesWorld(b.x + nx * push, b.z + nz * push, 1.4f)) {
+                        b.x += nx * push
+                        b.z += nz * push
+                    }
+                }
+            }
         }
     }
 
@@ -4111,6 +4608,7 @@ class GameSimulation(
                 wantedMaxCooldown = 16f
                 wantedCooldown = wantedMaxCooldown
                 if (wantedStars == 0) {
+                    curfewWantedActive = false
                     val reward = peakWantedReached * 180
                     cash += reward
                     score += reward
@@ -4126,6 +4624,23 @@ class GameSimulation(
             val isEnforcer = v.type == VehicleType.POLICE || v.type == VehicleType.SWAT || v.type == VehicleType.APC
             if (!isEnforcer || v.id == activeHero.inVehicleId) continue
             v.sirenPhase += dt * (if (wantedStars > 0) 9f + wantedStars else 3f)
+
+            if (v.reverseEscapeTimer > 0f) {
+                v.reverseEscapeTimer = (v.reverseEscapeTimer - dt).coerceAtLeast(0f)
+                v.yaw += v.reverseSteerDir * 72f * dt
+                val rRad = Math.toRadians(v.yaw.toDouble()).toFloat()
+                val bx = v.x - sin(rRad) * 6.2f * dt
+                val bz = v.z - cos(rRad) * 6.2f * dt
+                if (!collidesWorld(bx, bz, 1.5f)) {
+                    v.x = bx
+                    v.z = bz
+                }
+                v.wheelSpin -= 6.2f * dt * 150f
+                v.stuckTimer = 0f
+                v.prevCheckX = v.x
+                v.prevCheckZ = v.z
+                continue
+            }
 
             val (tx, tz) = if (wantedStars > 0 && phase == GamePhase.PLAYING) {
                 pos.first to pos.second
@@ -4147,12 +4662,45 @@ class GameSimulation(
                 else -> 11.5f
             }
             val targetYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
-            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.4f).coerceAtMost(1f))
+            v.yaw = lerpAngle(v.yaw, targetYaw, (dt * 3.8f).coerceAtMost(1f))
             val rad = Math.toRadians(v.yaw.toDouble()).toFloat()
-            val nx = v.x + sin(rad) * desiredSpeed * dt
-            val nz = v.z + cos(rad) * desiredSpeed * dt
-            if (!collidesWorld(nx, v.z, 1.5f)) v.x = nx
-            if (!collidesWorld(v.x, nz, 1.5f)) v.z = nz
+            val fx = sin(rad)
+            val fz = cos(rad)
+            var avoidSteer = 0f
+            for (other in vehicles) {
+                if (other.id == v.id || other.id == activeHero.inVehicleId) continue
+                val ox = other.x - v.x
+                val oz = other.z - v.z
+                if (abs(ox) > 10f || abs(oz) > 10f) continue
+                val od = hypot(ox, oz)
+                if (od < 8.5f && od > 0.1f && ((ox / od) * fx + (oz / od) * fz) > 0.45f) {
+                    val cross = fx * oz - fz * ox
+                    avoidSteer += if (cross >= 0f) 1.1f else -1.1f
+                }
+            }
+            if (abs(avoidSteer) > 0.01f) {
+                v.yaw += avoidSteer.coerceIn(-1.4f, 1.4f) * 76f * dt
+            }
+            val aRad = Math.toRadians(v.yaw.toDouble()).toFloat()
+            val nx = v.x + sin(aRad) * desiredSpeed * dt
+            val nz = v.z + cos(aRad) * desiredSpeed * dt
+            if (desiredSpeed > 0.1f) {
+                if (!collidesWorld(nx, v.z, 1.5f)) v.x = nx
+                if (!collidesWorld(v.x, nz, 1.5f)) v.z = nz
+                val moved = hypot(v.x - v.prevCheckX, v.z - v.prevCheckZ)
+                if (moved > 0.6f) {
+                    v.prevCheckX = v.x
+                    v.prevCheckZ = v.z
+                    v.stuckTimer = 0f
+                } else {
+                    v.stuckTimer += dt
+                    if (v.stuckTimer > 1.6f) {
+                        v.stuckTimer = 0f
+                        v.reverseEscapeTimer = 1.15f
+                        v.reverseSteerDir = if ((v.id % 2) == 0) 1f else -1f
+                    }
+                }
+            }
             v.wheelSpin += desiredSpeed * dt * 150f
 
             // Officers exit patrol cars on foot when close to a wanted player!
@@ -4541,6 +5089,13 @@ class GameSimulation(
         peakWantedReached = 0
         arrestProgress = 0f
         isBeingArrested = false
+        curfewWantedActive = false
+        if (wasArrested && isCurfewWindow()) {
+            // Release in the morning at 05:05 after curfew violation arrest
+            gameMinuteOfDay = 305f
+            wasCurfewActive = false
+            curfewGraceTimer = 0f
+        }
         bullets.clear()
         vehicles.removeAll { it.isChaseSpawn }
         officers.removeAll { it.fromVehicleId != null }
@@ -5266,6 +5821,9 @@ class GameSimulation(
             airAlertLevel = airAlertLevel,
             airAlertSecondsLeft = airAlertTimer.toInt().coerceAtLeast(0),
             airAlertSinceLabel = airAlertSinceLabel,
+            isCurfew = isCurfewWindow(),
+            curfewSafeAtHome = currentInterior?.kind == BuildingKind.HOME,
+            curfewGraceSec = curfewGraceTimer.toInt().coerceAtLeast(0),
             radarBlips = blips,
         )
     }
@@ -5284,6 +5842,8 @@ class GameSimulation(
         val bullets = ArrayList<BulletTracer>(32)
         val coins = ArrayList<CoinProp>(48)
         val bribeStars = ArrayList<PoliceBribeStar>(6)
+        val airThreats = ArrayList<AirThreat>(8)
+        val interceptors = ArrayList<InterceptorMissile>(8)
     }
 
     fun fillRenderSnapshot(out: RenderFrameSnapshot, camX: Float, camZ: Float) = synchronized(lock) {
@@ -5343,6 +5903,14 @@ class GameSimulation(
         out.bribeStars.clear()
         for (bs in bribeStars) {
             if (bs.active && abs(bs.x - camX) <= 220f && abs(bs.z - camZ) <= 220f) out.bribeStars.add(bs.copy())
+        }
+        out.airThreats.clear()
+        for (t in airThreats) {
+            if (abs(t.x - camX) <= 320f && abs(t.z - camZ) <= 320f) out.airThreats.add(t.copy())
+        }
+        out.interceptors.clear()
+        for (m in interceptors) {
+            if (abs(m.x - camX) <= 320f && abs(m.z - camZ) <= 320f) out.interceptors.add(m.copy())
         }
     }
 

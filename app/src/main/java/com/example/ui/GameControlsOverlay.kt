@@ -282,6 +282,23 @@ fun GameControlsOverlay(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                 )
                             }
+                            if (hud.isCurfew) {
+                                val curfewText = when {
+                                    hud.curfewSafeAtHome -> "01:00–05:00 • ВДОМА (БЕЗПЕЧНО)"
+                                    hud.curfewGraceSec > 0 -> "КОМЕНДАНТСЬКА • ДОДОМУ (${hud.curfewGraceSec}с)"
+                                    else -> "ПОРУШЕННЯ КОМЕНДАНТСЬКОЇ!"
+                                }
+                                val curfewCol = when {
+                                    hud.curfewSafeAtHome -> RadarMint
+                                    hud.curfewGraceSec > 0 -> SunsetGold
+                                    else -> ActionCrimson
+                                }
+                                Text(
+                                    text = curfewText,
+                                    color = if (hud.curfewSafeAtHome) curfewCol else curfewCol.copy(alpha = 0.7f + sirenPulse * 0.3f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                )
+                            }
                         }
                     }
 

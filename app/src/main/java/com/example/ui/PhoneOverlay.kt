@@ -776,6 +776,23 @@ private fun PhoneCityStatusView(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
+                val curfewStatusText = when {
+                    !hud.isCurfew -> "Комендантська година (01:00–05:00): Не активна"
+                    hud.curfewSafeAtHome -> "Комендантська година: Вдома (безпечно)"
+                    hud.curfewGraceSec > 0 -> "Комендантська година! Йди додому (${hud.curfewGraceSec}с)"
+                    else -> "Комендантська година: Порушення! Поліція шукає"
+                }
+                val curfewColor = when {
+                    !hud.isCurfew || hud.curfewSafeAtHome -> RadarMint
+                    hud.curfewGraceSec > 0 -> SunsetGold
+                    else -> ActionCrimson
+                }
+                Text(
+                    text = curfewStatusText,
+                    color = curfewColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
         Button(

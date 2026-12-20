@@ -264,6 +264,7 @@ class DymerkaRenderer(
             drawHeroes()
             extraRenderer.drawFirstPersonHandheld()
             drawBullets()
+            extraRenderer.drawAirThreatsAndInterceptors(frameSnap)
             drawParticles()
             extraRenderer.drawSnowfall()
         } catch (t: Throwable) {
