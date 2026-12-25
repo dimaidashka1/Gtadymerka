@@ -785,10 +785,14 @@ class LanMultiplayerManager(private val appContext: Context) {
         if (parts.size < 8) return
         val cid = parts[1]
         if (cid != sender.clientId) return
-        val x = parts[3].toFloatOrNull() ?: return
-        val y = parts[4].toFloatOrNull() ?: return
-        val z = parts[5].toFloatOrNull() ?: return
-        val yaw = parts[6].toFloatOrNull() ?: return
+        val x = parts[3].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val y = parts[4].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val z = parts[5].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val yaw = parts[6].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val limit = DymerkaWorldData.WORLD_HALF - 5f
+        val safeX = x.coerceIn(-limit, limit)
+        val safeY = y.coerceIn(-10f, 900f)
+        val safeZ = z.coerceIn(-limit, limit)
         val inVeh = parts[7] == "1"
 
         val heroId: Int
@@ -797,15 +801,30 @@ class LanMultiplayerManager(private val appContext: Context) {
             val idx = hostMembers.indexOfFirst { it.clientId == cid }
             if (idx < 0) return
             heroId = hostMembers[idx].assignedHeroId
-            hostMembers[idx] = hostMembers[idx].copy(x = x, y = y, z = z, yaw = yaw, inVehicle = inVeh, hasTransform = true)
+            hostMembers[idx] = hostMembers[idx].copy(x = safeX, y = safeY, z = safeZ, yaw = yaw, inVehicle = inVeh, hasTransform = true)
             remoteSnapshot = hostMembers.filter { it.clientId != myClientId && it.hasTransform }
         }
         onRemotePositionsUpdated?.invoke(remoteSnapshot)
 
-        val relay = formatPosMessage(cid, heroId, x, y, z, yaw, if (inVeh) 1 else 0)
+        val relay = formatPosMessage(cid, heroId, safeX, safeY, safeZ, yaw, if (inVeh) 1 else 0)
+        val deadClients = mutableListOf<ClientConnection>()
         for (client in hostClients) {
             if (client.clientId != cid) {
-                writeClientLine(client.writer, client.writeLock, relay)
+                if (!writeClientLine(client.writer, client.writeLock, relay)) {
+                    deadClients.add(client)
+                }
+            }
+        }
+        if (deadClients.isNotEmpty()) {
+            val droppedIds = deadClients.mapNotNull { c ->
+                try { c.socket.close() } catch (_: Throwable) {}
+                hostClients.remove(c)
+                c.clientId.takeIf { it.isNotEmpty() }
+            }
+            if (droppedIds.isNotEmpty() && running.get()) {
+                synchronized(hostMembersLock) { hostMembers.removeAll { it.clientId in droppedIds } }
+                broadcastHostRoster()
+                updateHostStateUi(isBusy = false, infoMessage = null)
             }
         }
     }
@@ -915,18 +934,19 @@ class LanMultiplayerManager(private val appContext: Context) {
         val cid = parts[1]
         if (cid == myClientId) return
         val heroId = parts[2].toIntOrNull()?.coerceIn(0, 3) ?: return
-        val x = parts[3].toFloatOrNull() ?: return
-        val y = parts[4].toFloatOrNull() ?: return
-        val z = parts[5].toFloatOrNull() ?: return
-        val yaw = parts[6].toFloatOrNull() ?: return
+        val x = parts[3].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val y = parts[4].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val z = parts[5].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val yaw = parts[6].toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+        val limit = DymerkaWorldData.WORLD_HALF - 5f
         val inVeh = parts[7] == "1"
 
         val base = remotePositions[cid] ?: _state.value.members.firstOrNull { it.clientId == cid } ?: return
         val updated = base.copy(
             assignedHeroId = heroId,
-            x = x,
-            y = y,
-            z = z,
+            x = x.coerceIn(-limit, limit),
+            y = y.coerceIn(-10f, 900f),
+            z = z.coerceIn(-limit, limit),
             yaw = yaw,
             inVehicle = inVeh,
             hasTransform = true,

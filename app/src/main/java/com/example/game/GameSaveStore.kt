@@ -75,7 +75,7 @@ class GameSaveStore(context: Context) {
             .putString("hero_0_$s", data.heroNames.getOrElse(0) { "Діма" })
             .putString("hero_1_$s", data.heroNames.getOrElse(1) { "Артем" })
             .putString("hero_2_$s", data.heroNames.getOrElse(2) { "Каріна" })
-            .putString("hero_3_$s", data.heroNames.getOrElse(3) { "Макс" })
+            .putString("hero_3_$s", data.heroNames.getOrElse(3) { "Марко" })
             .putFloat("px_$s", data.playerX)
             .putFloat("pz_$s", data.playerZ)
             .putInt("speed_lvl_$s", data.speedUpgradeLevel.coerceIn(1, 5))
@@ -131,7 +131,9 @@ class GameSaveStore(context: Context) {
                 prefs.getString("hero_0_$s", "Діма") ?: "Діма",
                 prefs.getString("hero_1_$s", "Артем") ?: "Артем",
                 prefs.getString("hero_2_$s", "Каріна") ?: "Каріна",
-                prefs.getString("hero_3_$s", "Макс") ?: "Макс",
+                prefs.getString("hero_3_$s", "Марко")
+                    ?.takeIf { it.isNotBlank() && it != "Макс" }
+                    ?: "Марко",
             ),
             playerX = prefs.getFloat("px_$s", DymerkaWorldData.HOME_SPAWN_X),
             playerZ = prefs.getFloat("pz_$s", DymerkaWorldData.HOME_SPAWN_Z),

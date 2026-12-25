@@ -52,7 +52,7 @@ class GameSimulation(
             aiGoalX = 24f, aiGoalZ = 12f, aiTimer = 5f, activityLabel = "Прямує в Кафе",
         ),
         HeroState(
-            id = 3, name = "Макс",
+            id = 3, name = "Марко",
             shirtColor = Color.rgb(42, 186, 118),
             sleeveColor = Color.rgb(30, 148, 94),
             pantsColor = Color.rgb(38, 46, 62),
@@ -260,12 +260,18 @@ class GameSimulation(
             }
         }
         remoteControlledHeroIds = remoteIds
+        val worldLimit = DymerkaWorldData.WORLD_HALF - 5f
         for ((heroId, pos) in remoteTransforms) {
-            if (heroId in heroes.indices && heroId != activeHeroId) {
-                heroes[heroId].x = pos.first
-                heroes[heroId].y = pos.second
-                heroes[heroId].z = pos.third
-                remoteYaws[heroId]?.let { heroes[heroId].yaw = it }
+            if (heroId in heroes.indices && heroId != activeHeroId &&
+                pos.first.isFinite() && pos.second.isFinite() && pos.third.isFinite()
+            ) {
+                val h = heroes[heroId]
+                h.inVehicleId = null
+                h.atHome = false
+                h.x = pos.first.coerceIn(-worldLimit, worldLimit)
+                h.y = pos.second.coerceIn(-10f, 900f)
+                h.z = pos.third.coerceIn(-worldLimit, worldLimit)
+                remoteYaws[heroId]?.takeIf { it.isFinite() }?.let { h.yaw = it }
             }
         }
         isOnlineMode = roomCode != null
@@ -273,18 +279,24 @@ class GameSimulation(
 
     fun updateRemoteLanPositions(remoteMembers: List<LanMember>) = synchronized(lock) {
         if (multiplayerRoomCode == null) return@synchronized
-        val remoteIds = mutableSetOf<Int>()
+        val worldLimit = DymerkaWorldData.WORLD_HALF - 5f
+        val updatedIds = remoteControlledHeroIds.toMutableSet()
         for (m in remoteMembers) {
+            if (!m.hasTransform) continue
+            if (!m.x.isFinite() || !m.y.isFinite() || !m.z.isFinite() || !m.yaw.isFinite()) continue
             val heroId = m.assignedHeroId.coerceIn(0, 3)
             if (heroId == activeHeroId) continue
-            remoteIds.add(heroId)
+            updatedIds.add(heroId)
             val h = heroes[heroId]
-            h.x = m.x
-            h.y = m.y
-            h.z = m.z
+            h.inVehicleId = null
+            h.atHome = false
+            h.x = m.x.coerceIn(-worldLimit, worldLimit)
+            h.y = m.y.coerceIn(-10f, 900f)
+            h.z = m.z.coerceIn(-worldLimit, worldLimit)
             h.yaw = m.yaw
         }
-        remoteControlledHeroIds = remoteIds
+        updatedIds.remove(activeHeroId)
+        remoteControlledHeroIds = updatedIds
     }
 
     fun clearMultiplayerRoom() = synchronized(lock) {
@@ -718,6 +730,12 @@ class GameSimulation(
         skyFlashIntensity = 0f
         blastShakeTimer = 0f
         blastShakeStrength = 0f
+        driftComboCash = 0
+        driftComboTimer = 0f
+        driftIdleTimer = 0f
+        driftComboMultiplier = 1
+        goldenAirdrop = null
+        airdropSpawnTimer = 18f
         endState = EndState.NONE
         showMap = false
         showGarage = false
@@ -1081,6 +1099,10 @@ class GameSimulation(
         trainCarMode = TrainCarMode.NONE
         showTrainDestinations = false
         carjackState = null
+        driftComboCash = 0
+        driftComboTimer = 0f
+        driftIdleTimer = 0f
+        driftComboMultiplier = 1
         activeHeroId = nextId
         thirdPersonYawOffset = 0f
         val veh = activeVehicle()
@@ -1098,12 +1120,14 @@ class GameSimulation(
         }
         snapCompanionCatsToOwners()
         sound.playSwitchHero()
-        val petName = if (nextId == 0) "Мажор" else "Фелікс"
+        val isMajor = nextId == 0 || nextId == 3
+        val petName = if (isMajor) "Мажор" else "Фелікс"
         showBanner("Герой: ${activeHero.name} (${activeHero.activityLabel}) • Кіт $petName", heroAccentHex(activeHeroId), 2.1f)
         if (phase == GamePhase.PLAYING && sound.enabled) {
             val greet = when (nextId) {
                 0 -> "${activeHero.name} на зв'язку! Мажор поруч."
                 1 -> "${activeHero.name} готовий! Погнали."
+                3 -> "${activeHero.name} на місці! Мажор зі мною."
                 else -> "${activeHero.name} тут! Фелікс зі мною."
             }
             voice.speak(greet, voiceRoleForSpeaker(activeHero.name))
@@ -1111,24 +1135,25 @@ class GameSimulation(
     }
 
     fun petActiveCat() = synchronized(lock) {
-        val cat = if (activeHeroId == 0) {
+        val isMajor = activeHeroId == 0 || activeHeroId == 3
+        val cat = if (isMajor) {
             cats.find { it.ownerHeroId == 0 }
         } else {
             cats.find { it.ownerHeroId == 1 }
         }
         sound.playMeow()
         if (cat != null) {
-            val burstCol = if (activeHeroId == 0) Color.rgb(255, 168, 56) else Color.rgb(210, 224, 248)
+            val burstCol = if (isMajor) Color.rgb(255, 168, 56) else Color.rgb(210, 224, 248)
             spawnBurst(cat.x, 0.55f, cat.z, burstCol, 8)
             cat.meowCooldown = 8f
         }
         score += 10
-        val label = if (activeHeroId == 0) {
+        val label = if (isMajor) {
             "Мажор (рижий кіт): Мур-мяу! (+10 очок)"
         } else {
             "Фелікс (чорний кіт): Мур-мяу! (+10 очок)"
         }
-        showBanner(label, if (activeHeroId == 0) 0xFFFF9F43L else 0xFFD0D8E8L, 2.0f)
+        showBanner(label, if (isMajor) 0xFFFF9F43L else 0xFFD0D8E8L, 2.0f)
     }
 
     fun renameHero(heroId: Int, newName: String) = synchronized(lock) {
@@ -1169,6 +1194,12 @@ class GameSimulation(
             } else {
                 sound.playEnterCar()
             }
+            wheelieComboCash = 0
+            wheelieBonusTimer = 0f
+            driftComboCash = 0
+            driftComboTimer = 0f
+            driftIdleTimer = 0f
+            driftComboMultiplier = 1
             resetInput()
             return@synchronized
         }
@@ -1359,7 +1390,7 @@ class GameSimulation(
         heroes[0].name, "Діма" -> 0xFFFFB800L
         heroes[1].name, "Артем" -> 0xFFFF5E6CL
         heroes[2].name, "Каріна" -> 0xFFFF7EB6L
-        heroes[3].name, "Макс" -> 0xFF2ED573L
+        heroes[3].name, "Марко" -> 0xFF2ED573L
         else -> 0xFF29A8FFL
     }
 
@@ -1367,7 +1398,7 @@ class GameSimulation(
         heroes[0].name, "Діма" -> VoiceRole.HERO_MALE
         heroes[1].name, "Артем" -> VoiceRole.HERO_MALE
         heroes[2].name, "Каріна" -> VoiceRole.HERO_FEMALE
-        heroes[3].name, "Макс" -> VoiceRole.HERO_MALE
+        heroes[3].name, "Марко" -> VoiceRole.HERO_MALE
         "Бабка" -> VoiceRole.BABKA
         "Тьотка" -> VoiceRole.AUNT
         "Синок" -> VoiceRole.SON
@@ -6304,13 +6335,21 @@ class GameSimulation(
             airdropSpawnTimer -= dt
             if (airdropSpawnTimer <= 0f) {
                 airdropSpawnTimer = 95f
-                val spot = airdropSpots[(nextAirdropId * 7 + cash) % airdropSpots.size]
-                val floorY = DymerkaWorldData.platformHeightAt(spot.first, spot.second)
+                val startIdx = ((nextAirdropId * 7 + cash).coerceAtLeast(0)) % airdropSpots.size
+                var chosen = Pair(2f, -14f)
+                for (offset in airdropSpots.indices) {
+                    val candidate = airdropSpots[(startIdx + offset) % airdropSpots.size]
+                    if (!collidesOutdoorWorld(candidate.first, candidate.second, 2.2f)) {
+                        chosen = candidate
+                        break
+                    }
+                }
+                val floorY = DymerkaWorldData.platformHeightAt(chosen.first, chosen.second)
                 goldenAirdrop = GoldenAirdrop(
                     id = nextAirdropId++,
-                    x = spot.first,
+                    x = chosen.first,
                     y = floorY + 58f,
-                    z = spot.second,
+                    z = chosen.second,
                     landed = false,
                     life = 95f,
                     rewardCash = 750,

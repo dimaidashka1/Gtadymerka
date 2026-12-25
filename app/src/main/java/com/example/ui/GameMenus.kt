@@ -282,7 +282,7 @@ fun TitleScreenOverlay(
                 }
             }
 
-            // Right Column: Four Real Hero Portrait Cards in a clean 2x2 grid (Діма, Артем, Каріна, Макс)
+            // Right Column: Four Real Hero Portrait Cards in a clean 2x2 grid (Діма, Артем, Каріна, Марко)
             Column(
                 modifier = Modifier.widthIn(max = 310.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -720,7 +720,7 @@ data class GameHudState(
     val hero1Name: String = "Діма",
     val hero2Name: String = "Артем",
     val hero3Name: String = "Каріна",
-    val hero4Name: String = "Макс",
+    val hero4Name: String = "Марко",
     val activePetName: String = "Мажор",
     val activePetIsBlack: Boolean = false,
     val cash: Int = 500,
