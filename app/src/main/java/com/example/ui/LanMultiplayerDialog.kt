@@ -234,12 +234,20 @@ fun LanMultiplayerDialog(
                     OutlinedButton(
                         onClick = {
                             val cleanNick = nickInput.trim()
+                            val cleanManualIp = manualIpInput
+                                .filter { it.isDigit() || it == '.' || it == ':' }
+                                .trim()
+                                .takeIf { showManualIp && it.isNotEmpty() }
+                            val manualHostOnly = cleanManualIp?.substringBefore(':')
                             when {
                                 cleanNick.isEmpty() -> localError = "Введіть ім'я гравця!"
                                 codeInput.length != 4 -> localError = "Введіть рівно 4 цифри коду!"
+                                manualHostOnly != null && lanState.localIp.isNotEmpty() && manualHostOnly == lanState.localIp ->
+                                    localError = "Ти ввів свій власний IP (${lanState.localIp}). Введи IP телефона-хоста."
                                 else -> {
                                     localError = null
-                                    onJoinRoom(codeInput, cleanNick, manualIpInput.takeIf { showManualIp && it.isNotBlank() })
+                                    onClearMessages()
+                                    onJoinRoom(codeInput, cleanNick, cleanManualIp)
                                 }
                             }
                         },
@@ -321,6 +329,7 @@ fun LanMultiplayerDialog(
                                                 codeInput = room.code
                                                 manualIpInput = room.hostIp
                                                 localError = null
+                                                onClearMessages()
                                             }
                                             .testTag("lan_discovered_room_${room.code}"),
                                     ) {
@@ -337,7 +346,7 @@ fun LanMultiplayerDialog(
                                                     fontWeight = FontWeight.Bold,
                                                 )
                                                 Text(
-                                                    text = "Гравці: ${room.memberNames.joinToString(", ")}",
+                                                    text = "IP: ${room.hostIp} • ${room.memberNames.joinToString(", ")}",
                                                     color = TextMuted,
                                                     fontSize = 10.sp,
                                                     maxLines = 1,
@@ -370,9 +379,24 @@ fun LanMultiplayerDialog(
                     if (showManualIp) {
                         OutlinedTextField(
                             value = manualIpInput,
-                            onValueChange = { manualIpInput = it.trim().take(24) },
-                            label = { Text("IP хоста (напр. 192.168.1.42)") },
+                            onValueChange = {
+                                manualIpInput = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ':' }.take(21)
+                                localError = null
+                                onClearMessages()
+                            },
+                            label = { Text("IP хоста (не твій!)") },
+                            placeholder = { Text("Напр. 192.168.0.106") },
+                            supportingText = if (lanState.localIp.isNotEmpty()) {
+                                {
+                                    Text(
+                                        text = "Твій IP: ${lanState.localIp} — вводь IP створювача",
+                                        color = TextMuted,
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            } else null,
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth().testTag("lan_manual_ip_input"),
                         )
                     }

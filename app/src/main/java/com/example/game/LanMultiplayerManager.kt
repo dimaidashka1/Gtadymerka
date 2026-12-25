@@ -1,6 +1,8 @@
 package com.example.game
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,15 +12,18 @@ import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.net.ConnectException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.NoRouteToHostException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -297,18 +302,18 @@ class LanMultiplayerManager(private val appContext: Context) {
             val srv = try {
                 ServerSocket().apply {
                     reuseAddress = true
-                    bind(InetSocketAddress(DEFAULT_TCP_PORT))
+                    bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), DEFAULT_TCP_PORT))
                 }
             } catch (_: Throwable) {
                 try {
                     ServerSocket().apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(0))
+                        bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), 0))
                     }
                 } catch (e: Throwable) {
                     _state.value = _state.value.copy(
                         isBusy = false,
-                        errorMessage = "Не вдалося відкрити LAN-сервер: ${e.message ?: "порт зайнятий"}",
+                        errorMessage = "Не вдалося відкрити LAN-сервер. Перевірте Wi-Fi або точку доступу.",
                     )
                     return@execute
                 }
@@ -369,8 +374,12 @@ class LanMultiplayerManager(private val appContext: Context) {
                 sendDiscoverProbe()
             }
 
-            var targetIp: String? = manualHostIp?.trim()?.takeIf { it.isNotEmpty() }
+            var targetIp: String? = manualHostIp
+                ?.filter { it.isDigit() || it == '.' || it == ':' }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
             var targetPort: Int = DEFAULT_TCP_PORT
+            val usedManualIp = targetIp != null
 
             if (targetIp == null) {
                 // Check already discovered rooms first; otherwise probe up to ~2.4 seconds
@@ -396,7 +405,7 @@ class LanMultiplayerManager(private val appContext: Context) {
             } else if (targetIp.contains(":")) {
                 val parts = targetIp.split(":")
                 targetIp = parts[0].trim()
-                targetPort = parts.getOrNull(1)?.toIntOrNull() ?: DEFAULT_TCP_PORT
+                targetPort = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 65535) ?: DEFAULT_TCP_PORT
             }
 
             if (targetIp.isNullOrEmpty()) {
@@ -408,11 +417,64 @@ class LanMultiplayerManager(private val appContext: Context) {
                 return@execute
             }
 
+            val myIp = findLocalIpv4()
+            if (!myIp.isNullOrEmpty() && targetIp == myIp) {
+                _state.value = _state.value.copy(
+                    isBusy = false,
+                    errorMessage = "Ти ввів свій власний IP ($targetIp). Введи IP телефона-хоста.",
+                    infoMessage = null,
+                )
+                return@execute
+            }
+
             var sock: Socket? = null
+            var lastError: Throwable? = null
             try {
-                sock = Socket()
-                sock.tcpNoDelay = true
-                sock.connect(InetSocketAddress(targetIp, targetPort), 3500)
+                val connectResult = tryConnectWithFallback(targetIp, targetPort)
+                sock = connectResult.first
+                lastError = connectResult.second
+
+                // If unreachable/timed out, clear stale beacon and try rediscovering host IP once
+                if (sock == null && (lastError is NoRouteToHostException || lastError is SocketTimeoutException || lastError is ConnectException)) {
+                    val staleIp = targetIp
+                    discoveredMap.entries.removeIf { it.value.code == code && it.value.hostIp == staleIp }
+                    publishDiscoveredRooms()
+
+                    if (!usedManualIp) {
+                        _state.value = _state.value.copy(
+                            infoMessage = "Повторний пошук кімнати #$code у мережі LAN...",
+                        )
+                    }
+                    sendDiscoverProbe()
+                    val retryDeadline = System.currentTimeMillis() + 1800L
+                    var rediscovered: LanRoomListing? = null
+                    while (rediscovered == null && System.currentTimeMillis() < retryDeadline) {
+                        val candidate = discoveredMap.values.firstOrNull {
+                            it.code == code && (it.hostIp != staleIp || it.tcpPort != targetPort)
+                        }
+                        if (candidate != null) {
+                            rediscovered = candidate
+                            break
+                        }
+                        try {
+                            Thread.sleep(120L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                    if (rediscovered != null && rediscovered.hostIp != myIp) {
+                        targetIp = rediscovered.hostIp
+                        targetPort = rediscovered.tcpPort
+                        val retryResult = tryConnectWithFallback(targetIp, targetPort)
+                        sock = retryResult.first
+                        lastError = retryResult.second
+                    }
+                }
+
+                if (sock == null) {
+                    throw lastError ?: NoRouteToHostException("unreachable")
+                }
+
                 sock.soTimeout = 0
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
                 val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
@@ -479,11 +541,71 @@ class LanMultiplayerManager(private val appContext: Context) {
                 try { sock?.close() } catch (_: Throwable) {}
                 _state.value = _state.value.copy(
                     isBusy = false,
-                    errorMessage = t.message?.takeIf { it.isNotBlank() }
-                        ?: "Не вдалося підключитись до $targetIp:$targetPort",
+                    errorMessage = formatLanError(t, targetIp, targetPort, code),
                     infoMessage = null,
                 )
             }
+        }
+    }
+
+    private fun tryConnectWithFallback(ip: String, port: Int): Pair<Socket?, Throwable?> {
+        var lastError: Throwable? = null
+        // Attempt 1: prefer explicit Wi-Fi network socket (bypasses mobile data/VPN)
+        // Attempt 2: after short pause (Wi-Fi power-save wake), try default socket (supports hotspot/AP)
+        for (attempt in 0..1) {
+            var candidate: Socket? = null
+            try {
+                candidate = if (attempt == 0) createWifiBoundSocket() else Socket()
+                candidate.tcpNoDelay = true
+                candidate.connect(InetSocketAddress(ip, port), 4000)
+                return candidate to null
+            } catch (t: Throwable) {
+                lastError = t
+                try { candidate?.close() } catch (_: Throwable) {}
+                if (t is UnknownHostException) break
+                if (attempt == 0) {
+                    try { Thread.sleep(350L) } catch (_: InterruptedException) { break }
+                }
+            }
+        }
+        return null to lastError
+    }
+
+    private fun createWifiBoundSocket(): Socket {
+        try {
+            val cm = appContext.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null) {
+                @Suppress("DEPRECATION")
+                val networks = cm.allNetworks
+                for (net in networks) {
+                    val caps = cm.getNetworkCapabilities(net) ?: continue
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                        !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    ) {
+                        return net.socketFactory.createSocket()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return Socket()
+    }
+
+    private fun formatLanError(t: Throwable, ip: String, port: Int, code: String): String {
+        val msg = t.message.orEmpty()
+        return when {
+            t is NoRouteToHostException || msg.contains("EHOSTUNREACH", ignoreCase = true) ->
+                "Немає доступу до хоста $ip (кімната #$code). Переконайтесь, що обидва телефони в одному Wi-Fi / точці доступу та вимкнено VPN."
+            t is UnknownHostException ->
+                "Невірна IP-адреса хоста ($ip). Введіть IP з екрана створювача."
+            t is ConnectException || msg.contains("ECONNREFUSED", ignoreCase = true) ->
+                "Кімнату #$code на $ip:$port не знайдено. Можливо, хост її вже закрив."
+            t is SocketTimeoutException || msg.contains("timed out", ignoreCase = true) ->
+                "Час очікування підключення до $ip вийшов. Перевірте спільну мережу Wi-Fi або точку доступу."
+            t is IllegalStateException && msg.isNotBlank() && !msg.contains("failed to connect", ignoreCase = true) ->
+                msg
+            else ->
+                "Не вдалося підключитись до $ip:$port. Перевірте спільний Wi-Fi або точку доступу."
         }
     }
 
@@ -1185,6 +1307,7 @@ class LanMultiplayerManager(private val appContext: Context) {
             val iface = interfaces.nextElement()
             if (!iface.isUp || iface.isLoopback) continue
             val name = iface.name.lowercase()
+            if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("dummy")) continue
             val isWifiOrHotspot = name.contains("wlan") || name.contains("ap") || name.contains("swlan") || name.contains("eth")
             val addrs = iface.inetAddresses
             while (addrs.hasMoreElements()) {
