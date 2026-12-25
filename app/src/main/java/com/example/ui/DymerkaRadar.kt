@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,16 @@ fun DymerkaRadar(
 
             fun mapX(wx: Float): Float = cx + (wx - hud.playerX) * scale
             fun mapY(wz: Float): Float = cy + (wz - hud.playerZ) * scale
+
+            // Subtle tactical radar ring & crosshairs
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f),
+                radius = this.size.width * 0.34f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1f),
+            )
+            drawLine(Color.White.copy(alpha = 0.06f), Offset(0f, cy), Offset(this.size.width, cy), strokeWidth = 1f)
+            drawLine(Color.White.copy(alpha = 0.06f), Offset(cx, 0f), Offset(cx, this.size.height), strokeWidth = 1f)
 
             // Wheat fields tint on radar
             for (wf in DymerkaWorldData.wheatFields) {
@@ -148,6 +159,11 @@ fun DymerkaRadar(
                     BlipKind.GIFT -> {
                         drawRect(Color(0xFF34E8A2), topLeft = Offset(bx - 4.2f, by - 4.2f), size = Size(8.4f, 8.4f))
                         drawCircle(SunsetGold, radius = 2.0f, center = Offset(bx, by))
+                    }
+                    BlipKind.AIRDROP -> {
+                        drawCircle(SunsetGold.copy(alpha = 0.36f), radius = 9.0f, center = Offset(bx, by))
+                        drawCircle(SunsetGold, radius = 5.4f, center = Offset(bx, by))
+                        drawCircle(Color(0xFF2ED573), radius = 2.5f, center = Offset(bx, by))
                     }
                     BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {

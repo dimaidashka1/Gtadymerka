@@ -71,10 +71,11 @@ class GameSaveStore(context: Context) {
             .putInt("score_$s", data.score)
             .putFloat("health_$s", data.health)
             .putFloat("armor_$s", data.armor)
-            .putInt("active_hero_id_$s", data.activeHeroId.coerceIn(0, 2))
+            .putInt("active_hero_id_$s", data.activeHeroId.coerceIn(0, 3))
             .putString("hero_0_$s", data.heroNames.getOrElse(0) { "Діма" })
             .putString("hero_1_$s", data.heroNames.getOrElse(1) { "Артем" })
             .putString("hero_2_$s", data.heroNames.getOrElse(2) { "Каріна" })
+            .putString("hero_3_$s", data.heroNames.getOrElse(3) { "Макс" })
             .putFloat("px_$s", data.playerX)
             .putFloat("pz_$s", data.playerZ)
             .putInt("speed_lvl_$s", data.speedUpgradeLevel.coerceIn(1, 5))
@@ -125,11 +126,12 @@ class GameSaveStore(context: Context) {
             score = prefs.getInt("score_$s", 0).coerceAtLeast(0),
             health = prefs.getFloat("health_$s", 100f).coerceIn(20f, 100f),
             armor = prefs.getFloat("armor_$s", 0f).coerceIn(0f, 100f),
-            activeHeroId = prefs.getInt("active_hero_id_$s", 0).coerceIn(0, 2),
+            activeHeroId = prefs.getInt("active_hero_id_$s", 0).coerceIn(0, 3),
             heroNames = listOf(
                 prefs.getString("hero_0_$s", "Діма") ?: "Діма",
                 prefs.getString("hero_1_$s", "Артем") ?: "Артем",
                 prefs.getString("hero_2_$s", "Каріна") ?: "Каріна",
+                prefs.getString("hero_3_$s", "Макс") ?: "Макс",
             ),
             playerX = prefs.getFloat("px_$s", DymerkaWorldData.HOME_SPAWN_X),
             playerZ = prefs.getFloat("pz_$s", DymerkaWorldData.HOME_SPAWN_Z),

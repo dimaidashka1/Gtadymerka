@@ -74,6 +74,7 @@ import com.example.ui.theme.AsphaltDark
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.HeroOneAccent
 import com.example.ui.theme.HeroThreeAccent
+import com.example.ui.theme.HeroFourAccent
 import com.example.ui.theme.HeroTwoAccent
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
@@ -271,9 +272,9 @@ fun TitleScreenOverlay(
                 ) {
                     Text(
                         text = if (lanState.roomCode != null) {
-                            "LAN КІМНАТА #${lanState.roomCode} (${lanState.members.size}/3)"
+                            "LAN КІМНАТА #${lanState.roomCode} (${lanState.members.size}/4)"
                         } else {
-                            "LAN-КІМНАТА (до 3 гравців)"
+                            "LAN-КІМНАТА (до 4 гравців)"
                         },
                         color = if (lanState.isConnected) RadarMint else SkyBlue,
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
@@ -281,14 +282,14 @@ fun TitleScreenOverlay(
                 }
             }
 
-            // Right Column: Three Real Hero Portrait Cards side-by-side (Діма, Артем, Каріна)
+            // Right Column: Four Real Hero Portrait Cards in a clean 2x2 grid (Діма, Артем, Каріна, Макс)
             Column(
-                modifier = Modifier.widthIn(max = 390.dp),
+                modifier = Modifier.widthIn(max = 310.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "ГОЛОВНІ ГЕРОЇ",
+                    text = "ГОЛОВНІ ГЕРОЇ (4)",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
                 )
@@ -308,7 +309,7 @@ fun TitleScreenOverlay(
                             editingHeroId = 0
                             draftName = hud.hero1Name
                         },
-                        modifier = Modifier.width(122.dp).testTag("select_hero_1_card"),
+                        modifier = Modifier.width(142.dp).testTag("select_hero_1_card"),
                     )
                     HeroCard(
                         name = hud.hero2Name,
@@ -323,8 +324,12 @@ fun TitleScreenOverlay(
                             editingHeroId = 1
                             draftName = hud.hero2Name
                         },
-                        modifier = Modifier.width(122.dp).testTag("select_hero_2_card"),
+                        modifier = Modifier.width(142.dp).testTag("select_hero_2_card"),
                     )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     HeroCard(
                         name = hud.hero3Name,
                         badge = "ГЕРОЙ 3",
@@ -338,7 +343,22 @@ fun TitleScreenOverlay(
                             editingHeroId = 2
                             draftName = hud.hero3Name
                         },
-                        modifier = Modifier.width(122.dp).testTag("select_hero_3_card"),
+                        modifier = Modifier.width(142.dp).testTag("select_hero_3_card"),
+                    )
+                    HeroCard(
+                        name = hud.hero4Name,
+                        badge = "ГЕРОЙ 4",
+                        petLabel = "Мажор • рижий",
+                        petDotColor = Color(0xFFEC7C22),
+                        resId = R.drawable.hero_4_portrait,
+                        accent = HeroFourAccent,
+                        selected = hud.activeHeroId == 3,
+                        onClick = { onSelectHero(3) },
+                        onEdit = {
+                            editingHeroId = 3
+                            draftName = hud.hero4Name
+                        },
+                        modifier = Modifier.width(142.dp).testTag("select_hero_4_card"),
                     )
                 }
             }
@@ -477,24 +497,24 @@ private fun HeroCard(
     ) {
         Box {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Image(
                     painter = painterResource(id = resId),
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(66.dp)
+                        .size(50.dp)
                         .clip(CircleShape)
                         .border(2.5.dp, accent, CircleShape),
                 )
-                Text(badge, color = accent, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                Text(badge, color = accent, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
                 Text(
                     text = name,
                     color = Color.White,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
                     maxLines = 1,
                 )
                 Row(

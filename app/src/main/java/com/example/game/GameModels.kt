@@ -621,7 +621,19 @@ enum class BlipKind {
     CAT,
     BRIBE_STAR,
     GIFT,
+    AIRDROP,
 }
+
+data class GoldenAirdrop(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var landed: Boolean = false,
+    var life: Float = 95f,
+    var rewardCash: Int = 750,
+    var pulsePhase: Float = 0f,
+)
 
 data class MultiplayerMemberSnapshot(
     val id: Int,
@@ -708,6 +720,7 @@ data class GameHudState(
     val hero1Name: String = "Діма",
     val hero2Name: String = "Артем",
     val hero3Name: String = "Каріна",
+    val hero4Name: String = "Макс",
     val activePetName: String = "Мажор",
     val activePetIsBlack: Boolean = false,
     val cash: Int = 500,
@@ -817,5 +830,9 @@ data class GameHudState(
     val collectedGiftsCount: Int = 0,
     val totalGiftsCount: Int = 0,
     val fireworkCooldownSec: Int = 0,
+    val driftComboMultiplier: Int = 1,
+    val driftComboCash: Int = 0,
+    val airdropActive: Boolean = false,
+    val airdropDistanceM: Int = 0,
     val radarBlips: List<RadarBlip> = emptyList(),
 )

@@ -406,6 +406,11 @@ fun FullMapOverlay(
                                         drawCircle(Color(0xFF34E8A2), radius = if (isOverview) 4.8f else 6.0f, center = pt)
                                         drawCircle(SunsetGold, radius = if (isOverview) 2.2f else 2.8f, center = pt)
                                     }
+                                    BlipKind.AIRDROP -> {
+                                        drawCircle(SunsetGold.copy(alpha = 0.36f), radius = if (isOverview) 11f else 15f, center = pt)
+                                        drawCircle(SunsetGold, radius = if (isOverview) 6.5f else 8.2f, center = pt)
+                                        drawCircle(Color(0xFF2ED573), radius = if (isOverview) 3.0f else 3.8f, center = pt)
+                                    }
                                     BlipKind.NPC -> {}
                                 }
                             }
@@ -493,7 +498,7 @@ fun FullMapOverlay(
                         )
                         LegendRow(Icons.Filled.LocalPolice, Color(0xFF3A8BFF), "Поліція", "Відділок і патрулі")
                         LegendRow(Icons.Filled.AttachMoney, SunsetGold, "Гроші", "БАНК (сейф) і монети")
-                        LegendRow(Icons.Filled.Home, RadarMint, "Дім", "База всіх 3 героїв")
+                        LegendRow(Icons.Filled.Home, RadarMint, "Дім", "База всіх 4 героїв")
                         LegendRow(Icons.Filled.Save, Color(0xFF34E0FF), "Збереження", "10 слотів запису")
                         LegendRow(Icons.Filled.LocalHospital, ActionCrimson, "Лікарня", "Аптечки та респавн")
                         LegendRow(Icons.Filled.Train, Color(0xFFB4E4FF), "Електричка УЗ", "Платформи, пасажири, рейс у Київ")
@@ -501,6 +506,8 @@ fun FullMapOverlay(
                         LegendRow(Icons.Filled.Security, Color(0xFF7EC84E), "Військова база", "Танк, вертоліт, літак")
                         LegendRow(Icons.Filled.Pets, Color(0xFFFFB448), "Коти", "Мажор, Фелікс та дворові")
                         LegendRow(Icons.Filled.Star, SunsetGold, "Зірки хабара (6)", "Мінус 1 ★ розшуку")
+                        LegendRow(Icons.Filled.Star, Color(0xFF2ED573), "Золотий айрдроп", "Парашут зі скарбом • для 4 гравців")
+                        LegendRow(Icons.Filled.Star, Color(0xFF34E8A2), "Подарунки", "Бонусні коробки по місту")
 
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(

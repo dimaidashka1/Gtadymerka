@@ -184,13 +184,13 @@ class MultiplayerRepository(context: Context) {
             saveUserProfile(cleanNick, code)
             return@runCatching room
         }
-        if (room.memberUids.size >= 3) {
-            throw IllegalStateException("Кімната вже заповнена (максимум 3 гравці).")
+        if (room.memberUids.size >= 4) {
+            throw IllegalStateException("Кімната вже заповнена (максимум 4 гравці).")
         }
 
         val membersSnap = roomRef.collection("members")
         // Do not read members before joining (blocked by security rules). Pick default slot by index.
-        val assignedHero = room.memberUids.size.coerceIn(0, 2)
+        val assignedHero = room.memberUids.size.coerceIn(0, 3)
         val newMembers = room.memberUids + uid
 
         val batch = db.batch()
@@ -233,7 +233,7 @@ class MultiplayerRepository(context: Context) {
             .document(targetUid)
             .update(
                 mapOf(
-                    "assignedHeroId" to heroId.coerceIn(0, 2),
+                    "assignedHeroId" to heroId.coerceIn(0, 3),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             )

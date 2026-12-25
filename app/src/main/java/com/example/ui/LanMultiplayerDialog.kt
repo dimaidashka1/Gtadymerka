@@ -63,6 +63,7 @@ import com.example.ui.theme.AsphaltDark
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.HeroOneAccent
 import com.example.ui.theme.HeroThreeAccent
+import com.example.ui.theme.HeroFourAccent
 import com.example.ui.theme.HeroTwoAccent
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
@@ -102,11 +103,12 @@ fun LanMultiplayerDialog(
         onStartDiscovery()
     }
 
-    val heroChoices = remember(hud.hero1Name, hud.hero2Name, hud.hero3Name) {
+    val heroChoices = remember(hud.hero1Name, hud.hero2Name, hud.hero3Name, hud.hero4Name) {
         listOf(
             HeroChoiceUi(0, hud.hero1Name, R.drawable.hero_1_portrait, HeroOneAccent),
             HeroChoiceUi(1, hud.hero2Name, R.drawable.hero_2_portrait, HeroTwoAccent),
             HeroChoiceUi(2, hud.hero3Name, R.drawable.hero_3_portrait, HeroThreeAccent),
+            HeroChoiceUi(3, hud.hero4Name, R.drawable.hero_4_portrait, HeroFourAccent),
         )
     }
 
@@ -342,7 +344,7 @@ fun LanMultiplayerDialog(
                                                 )
                                             }
                                             Text(
-                                                text = if (isFull) "3/3" else "${room.playerCount}/${room.maxPlayers}",
+                                                text = "${room.playerCount}/${room.maxPlayers}",
                                                 color = if (isFull) ActionCrimson else RadarMint,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp,
@@ -419,7 +421,7 @@ fun LanMultiplayerDialog(
 
                     Text(
                         text = if (lanState.isHost) {
-                            "Обери головного героя для кожного гравця (макс. 3):"
+                            "Обери головного героя для кожного гравця (макс. 4):"
                         } else {
                             "Гравці в кімнаті (героїв обирає створювач):"
                         },
@@ -483,47 +485,54 @@ fun LanMultiplayerDialog(
                                 }
 
                                 if (lanState.isHost) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        heroChoices.forEach { hero ->
-                                            val selected = member.assignedHeroId == hero.id
-                                            Surface(
-                                                color = if (selected) hero.accent else Color(0xFF0E1524),
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(
-                                                    1.4.dp,
-                                                    if (selected) hero.accent else Color.White.copy(alpha = 0.22f),
-                                                ),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(48.dp)
-                                                    .clickable { onAssignRole(member.clientId, hero.id) }
-                                                    .testTag("lan_assign_${member.clientId}_${hero.id}"),
+                                        heroChoices.chunked(2).forEach { pair ->
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.Center,
-                                                ) {
-                                                    Image(
-                                                        painter = painterResource(id = hero.portraitRes),
-                                                        contentDescription = null,
-                                                        contentScale = ContentScale.Crop,
+                                                pair.forEach { hero ->
+                                                    val selected = member.assignedHeroId == hero.id
+                                                    Surface(
+                                                        color = if (selected) hero.accent else Color(0xFF0E1524),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        border = BorderStroke(
+                                                            1.4.dp,
+                                                            if (selected) hero.accent else Color.White.copy(alpha = 0.22f),
+                                                        ),
                                                         modifier = Modifier
-                                                            .size(22.dp)
-                                                            .clip(CircleShape)
-                                                            .border(1.dp, if (selected) DeepNight else hero.accent, CircleShape),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = hero.name,
-                                                        color = if (selected) DeepNight else Color.White,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                    )
+                                                            .weight(1f)
+                                                            .height(48.dp)
+                                                            .clickable { onAssignRole(member.clientId, hero.id) }
+                                                            .testTag("lan_assign_${member.clientId}_${hero.id}"),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.Center,
+                                                        ) {
+                                                            Image(
+                                                                painter = painterResource(id = hero.portraitRes),
+                                                                contentDescription = null,
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier
+                                                                    .size(22.dp)
+                                                                    .clip(CircleShape)
+                                                                    .border(1.dp, if (selected) DeepNight else hero.accent, CircleShape),
+                                                            )
+                                                            Spacer(modifier = Modifier.width(5.dp))
+                                                            Text(
+                                                                text = hero.name,
+                                                                color = if (selected) DeepNight else Color.White,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

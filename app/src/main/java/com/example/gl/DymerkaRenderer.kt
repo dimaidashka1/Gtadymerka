@@ -268,6 +268,7 @@ class DymerkaRenderer(
             extraRenderer.drawDroppedLoot(frameSnap)
             drawCoins()
             extraRenderer.drawWinterGiftsAndFireworks(frameSnap)
+            extraRenderer.drawGoldenAirdrop(frameSnap)
             drawMissionBeacons()
             drawNpcs()
             extraRenderer.drawCats(frameSnap)
@@ -1525,7 +1526,8 @@ class DymerkaRenderer(
         val faceTex = when (h.id) {
             0 -> textures.hero1Face
             1 -> textures.hero2Face
-            else -> textures.hero3Face
+            2 -> textures.hero3Face
+            else -> textures.hero4Face
         }
         fun loc(ox: Float, oy: Float, oz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, pitch: Float = 0f, tex: Int = 0, unlit: Boolean = false) {
             val ax = lx + ox
@@ -1554,7 +1556,8 @@ class DymerkaRenderer(
             val markerColor = when (h.id) {
                 0 -> Color.rgb(255, 196, 24)
                 1 -> Color.rgb(255, 94, 108)
-                else -> Color.rgb(255, 126, 182)
+                2 -> Color.rgb(255, 126, 182)
+                else -> Color.rgb(46, 213, 115)
             }
             loc(0f, 1.48f + bob, 0f, 0.36f, 0.26f, 0.36f, markerColor, mesh = MeshPrimitives.cone, pitch = 180f, unlit = true)
         }
@@ -1606,7 +1609,8 @@ class DymerkaRenderer(
         val faceTex = when (h.id) {
             0 -> textures.hero1Face
             1 -> textures.hero2Face
-            else -> textures.hero3Face
+            2 -> textures.hero3Face
+            else -> textures.hero4Face
         }
         val cosP = cos(pitchRad)
         val sinP = sin(pitchRad)
@@ -1969,17 +1973,20 @@ class DymerkaRenderer(
                     val hx = when (h.id) {
                         0 -> -2.1f
                         1 -> 2.1f
-                        else -> -0.3f
+                        2 -> -0.3f
+                        else -> 2.4f
                     }
                     val hz = when (h.id) {
                         0 -> -1.8f
                         1 -> -2.1f
-                        else -> -4.1f
+                        2 -> -4.1f
+                        else -> -4.0f
                     }
                     val hYaw = when (h.id) {
                         0 -> 62f
                         1 -> -55f
-                        else -> 18f
+                        2 -> 18f
+                        else -> -18f
                     }
                     drawHero(h, hx, 0f, hz, hYaw)
                 }
@@ -2001,7 +2008,8 @@ class DymerkaRenderer(
         val faceTex = when (h.id) {
             0 -> textures.hero1Face
             1 -> textures.hero2Face
-            else -> textures.hero3Face
+            2 -> textures.hero3Face
+            else -> textures.hero4Face
         }
         val isSittingInside = sim.currentInterior?.kind == BuildingKind.HOME && h.id != sim.activeHeroId && h.atHome
         val swing = if (!isSittingInside && h.speed > 0.4f) sin(h.walkPhase) * 32f else 0f
@@ -2054,7 +2062,8 @@ class DymerkaRenderer(
             val markerColor = when (h.id) {
                 0 -> Color.rgb(255, 196, 24)
                 1 -> Color.rgb(255, 94, 108)
-                else -> Color.rgb(255, 126, 182)
+                2 -> Color.rgb(255, 126, 182)
+                else -> Color.rgb(46, 213, 115)
             }
             drawLocal(0f, 2.65f + bob, 0f, 0.42f, 0.32f, 0.42f, markerColor, mesh = MeshPrimitives.cone, pitch = 180f, unlit = true)
         }

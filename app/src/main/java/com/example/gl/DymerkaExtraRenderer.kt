@@ -1461,4 +1461,65 @@ class DymerkaExtraRenderer(
             r.drawMesh(MeshPrimitives.sphereLow, fw.x, fw.y - 0.55f, fw.z, 0.36f, 0.36f, 0.36f, Color.rgb(255, 198, 72), alpha = 0.85f, unlit = true)
         }
     }
+
+    /**
+     * Golden Parachute Airdrop: tall sky beacon beam, glowing gold/cyan supply crate,
+     * and open parachute canopy + rigging while descending.
+     */
+    fun drawGoldenAirdrop(snap: GameSimulation.RenderFrameSnapshot) {
+        val drop = snap.goldenAirdrop ?: return
+        val floorY = DymerkaWorldData.platformHeightAt(drop.x, drop.z)
+        val t = sim.worldTime
+        val pulse = 0.72f + sin(t * 5.2f) * 0.28f
+        val spin = if (drop.landed) t * 46f else t * 22f
+
+        // Tall vertical golden sky beacon visible across the city
+        r.drawMesh(
+            MeshPrimitives.openCylinder,
+            drop.x, floorY + 26f, drop.z,
+            1.55f + (1f - pulse) * 0.65f, 52f, 1.55f + (1f - pulse) * 0.65f,
+            Color.rgb(255, 208, 42),
+            alpha = 0.16f + pulse * 0.10f,
+            unlit = true,
+        )
+        r.drawMesh(
+            MeshPrimitives.openCylinder,
+            drop.x, floorY + 0.12f, drop.z,
+            3.4f + sin(t * 4f) * 0.45f, 0.24f, 3.4f + sin(t * 4f) * 0.45f,
+            Color.rgb(255, 208, 42),
+            alpha = 0.45f,
+            unlit = true,
+        )
+
+        val cy = drop.y
+        // Crate body (rich gold + dark tactical bands)
+        r.drawMesh(MeshPrimitives.cube, drop.x, cy, drop.z, 1.75f, 1.45f, 1.75f, Color.rgb(246, 192, 34), yaw = spin, shaderMode = 2f, specular = 0.75f)
+        r.drawMesh(MeshPrimitives.cube, drop.x, cy, drop.z, 1.84f, 0.24f, 1.84f, Color.rgb(28, 36, 52), yaw = spin)
+        r.drawMesh(MeshPrimitives.cube, drop.x, cy + 0.10f, drop.z, 0.36f, 1.52f, 1.86f, Color.rgb(46, 213, 115), yaw = spin, unlit = true)
+        r.drawMesh(MeshPrimitives.cube, drop.x, cy + 0.10f, drop.z, 1.86f, 1.52f, 0.36f, Color.rgb(46, 213, 115), yaw = spin, unlit = true)
+        r.drawMesh(MeshPrimitives.sphereLow, drop.x, cy + 0.96f, drop.z, 0.44f, 0.44f, 0.44f, Color.rgb(255, 240, 128), unlit = true)
+
+        if (!drop.landed) {
+            val chuteY = cy + 4.9f
+            // Parachute canopy (blue & gold Ukrainian-themed dome)
+            r.drawMesh(MeshPrimitives.sphereLow, drop.x, chuteY, drop.z, 5.4f, 2.2f, 5.4f, Color.rgb(41, 168, 255), yaw = spin)
+            r.drawMesh(MeshPrimitives.sphereLow, drop.x, chuteY + 0.65f, drop.z, 4.1f, 1.45f, 4.1f, Color.rgb(255, 214, 48), yaw = spin)
+            // Four suspension cords
+            for (sx in -1..1 step 2) {
+                for (sz in -1..1 step 2) {
+                    val cordX = drop.x + sx * 1.15f
+                    val cordZ = drop.z + sz * 1.15f
+                    r.drawMesh(
+                        MeshPrimitives.cylinder,
+                        cordX, cy + 2.45f, cordZ,
+                        0.06f, 4.1f, 0.06f,
+                        Color.rgb(232, 238, 244),
+                        pitch = sz * 22f,
+                        roll = -sx * 22f,
+                        unlit = true,
+                    )
+                }
+            }
+        }
+    }
 }

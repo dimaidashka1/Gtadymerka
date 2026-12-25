@@ -111,6 +111,7 @@ import com.example.ui.theme.AsphaltCard
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.HeroOneAccent
 import com.example.ui.theme.HeroThreeAccent
+import com.example.ui.theme.HeroFourAccent
 import com.example.ui.theme.HeroTwoAccent
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
@@ -207,106 +208,111 @@ fun GameControlsOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            // Left: Radar + Cash + Landmark/District + 6-Star Wanted Bar
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
+            // Left Column: Radar + Status Info + Balanced Left-Side Utility Bar (Карта, Гараж, Телефон, Час)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                DymerkaRadar(
-                    hud = hud,
-                    size = 94.dp,
-                    onClick = onOpenMap,
-                    modifier = Modifier.testTag("radar_map_button"),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(
-                        color = AsphaltCard,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, RadarMint.copy(alpha = 0.6f)),
-                    ) {
-                        Text(
-                            text = "${hud.cash} ₴",
-                            color = RadarMint,
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                        )
-                    }
-                    // Health & Armor bars
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xBB101828))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        Icon(Icons.Filled.LocalHospital, contentDescription = "Здоров'я", tint = if (hud.health < 35) ActionCrimson else RadarMint, modifier = Modifier.size(12.dp))
-                        LinearProgressIndicator(
-                            progress = { (hud.health / 100f).coerceIn(0f, 1f) },
-                            color = if (hud.health < 35) ActionCrimson else RadarMint,
-                            trackColor = Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier.width(44.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
-                        )
-                        Icon(Icons.Filled.Shield, contentDescription = "Броня", tint = SkyBlue, modifier = Modifier.size(12.dp))
-                        LinearProgressIndicator(
-                            progress = { (hud.armor / 100f).coerceIn(0f, 1f) },
-                            color = SkyBlue,
-                            trackColor = Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier.width(34.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
-                        )
-                    }
-                    Surface(
-                        color = AsphaltCard,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    DymerkaRadar(
+                        hud = hud,
+                        size = 98.dp,
+                        onClick = onOpenMap,
+                        modifier = Modifier.testTag("radar_map_button"),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Surface(
+                            color = AsphaltCard,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, RadarMint.copy(alpha = 0.6f)),
+                        ) {
                             Text(
-                                text = hud.nearestLandmark,
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "${hud.cash} ₴",
+                                color = RadarMint,
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
                             )
-                            Text(
-                                text = hud.districtLabel,
-                                color = SunsetGold.copy(alpha = 0.85f),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        }
+                        // Health & Armor bars
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xBB101828))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        ) {
+                            Icon(Icons.Filled.LocalHospital, contentDescription = "Здоров'я", tint = if (hud.health < 35) ActionCrimson else RadarMint, modifier = Modifier.size(12.dp))
+                            LinearProgressIndicator(
+                                progress = { (hud.health / 100f).coerceIn(0f, 1f) },
+                                color = if (hud.health < 35) ActionCrimson else RadarMint,
+                                trackColor = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier.width(42.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
                             )
-                            if (hud.multiplayerRoomCode != null) {
+                            Icon(Icons.Filled.Shield, contentDescription = "Броня", tint = SkyBlue, modifier = Modifier.size(12.dp))
+                            LinearProgressIndicator(
+                                progress = { (hud.armor / 100f).coerceIn(0f, 1f) },
+                                color = SkyBlue,
+                                trackColor = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier.width(32.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                        Surface(
+                            color = AsphaltCard,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
                                 Text(
-                                    text = "LAN #${hud.multiplayerRoomCode} • ${hud.multiplayerMembers.size}/3",
-                                    color = RadarMint,
+                                    text = hud.nearestLandmark,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = hud.districtLabel,
+                                    color = SunsetGold.copy(alpha = 0.85f),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    maxLines = 1,
                                 )
-                            }
-                            if (hud.airAlertLevel != com.example.game.AirAlertLevel.NONE) {
-                                val aCol = if (hud.airAlertLevel == com.example.game.AirAlertLevel.RED_MISSILE) ActionCrimson else Color(0xFFFACC15)
-                                Text(
-                                    text = hud.airAlertLevel.titleUk,
-                                    color = aCol.copy(alpha = 0.65f + sirenPulse * 0.35f),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                )
-                            }
-                            if (hud.isCurfew) {
-                                val curfewText = when {
-                                    hud.curfewSafeAtHome -> if (hud.allHeroesHome) "01:00–05:00 • ВСІ 3 ГЕРОЇ ВДОМА" else "01:00–05:00 • ВДОМА (БЕЗПЕЧНО)"
-                                    hud.curfewGraceSec > 0 -> "КОМЕНДАНТСЬКА • ДОДОМУ (${hud.curfewGraceSec}с)"
-                                    else -> "ПОРУШЕННЯ КОМЕНДАНТСЬКОЇ!"
+                                if (hud.multiplayerRoomCode != null) {
+                                    Text(
+                                        text = "LAN #${hud.multiplayerRoomCode} • ${hud.multiplayerMembers.size}/4",
+                                        color = RadarMint,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    )
                                 }
-                                val curfewCol = when {
-                                    hud.curfewSafeAtHome -> RadarMint
-                                    hud.curfewGraceSec > 0 -> SunsetGold
-                                    else -> ActionCrimson
+                                if (hud.airAlertLevel != com.example.game.AirAlertLevel.NONE) {
+                                    val aCol = if (hud.airAlertLevel == com.example.game.AirAlertLevel.RED_MISSILE) ActionCrimson else Color(0xFFFACC15)
+                                    Text(
+                                        text = hud.airAlertLevel.titleUk,
+                                        color = aCol.copy(alpha = 0.65f + sirenPulse * 0.35f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    )
                                 }
-                                Text(
-                                    text = curfewText,
-                                    color = if (hud.curfewSafeAtHome) curfewCol else curfewCol.copy(alpha = 0.7f + sirenPulse * 0.3f),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                )
+                                if (hud.isCurfew) {
+                                    val curfewText = when {
+                                        hud.curfewSafeAtHome -> if (hud.allHeroesHome) "01:00–05:00 • ВСІ 4 ГЕРОЇ ВДОМА" else "01:00–05:00 • ВДОМА (БЕЗПЕЧНО)"
+                                        hud.curfewGraceSec > 0 -> "КОМЕНДАНТСЬКА • ДОДОМУ (${hud.curfewGraceSec}с)"
+                                        else -> "ПОРУШЕННЯ КОМЕНДАНТСЬКОЇ!"
+                                    }
+                                    val curfewCol = when {
+                                        hud.curfewSafeAtHome -> RadarMint
+                                        hud.curfewGraceSec > 0 -> SunsetGold
+                                        else -> ActionCrimson
+                                    }
+                                    Text(
+                                        text = curfewText,
+                                        color = if (hud.curfewSafeAtHome) curfewCol else curfewCol.copy(alpha = 0.7f + sirenPulse * 0.3f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    // GTA III / V style 6-star wanted system indicator
-                    val wantedActive = hud.wantedStars > 0
+                        // GTA III / V style 6-star wanted system indicator
+                        val wantedActive = hud.wantedStars > 0
                     val borderCol = if (wantedActive) {
                         if (sirenPulse > 0.5f) ActionCrimson else SkyBlue
                     } else {
@@ -366,13 +372,80 @@ fun GameControlsOverlay(
                         }
                     }
                 }
+                }
+
+                // Clean Left-Side Utility Bar placed directly below the radar/stats row
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD20F1728))
+                        .border(1.dp, SunsetGold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                ) {
+                    IconButton(onClick = onOpenMap, modifier = Modifier.testTag("map_button")) {
+                        Icon(Icons.Filled.Map, contentDescription = "Карта", tint = SunsetGold)
+                    }
+                    IconButton(onClick = onOpenGarage, modifier = Modifier.testTag("garage_button")) {
+                        Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SkyBlue)
+                    }
+                    val phoneTint = when {
+                        hud.isPhoneCharging -> RadarMint
+                        hud.phoneDead -> ActionCrimson
+                        hud.phoneBattery <= 20 -> SunsetGold
+                        hud.showPhone -> RadarMint
+                        else -> SkyBlue
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .testTag("phone_button")
+                            .height(48.dp)
+                            .clickable(onClick = onOpenPhone)
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.PhoneAndroid,
+                            contentDescription = "Телефон ${hud.phoneBattery}%",
+                            tint = phoneTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (hud.isPhoneCharging) "⚡${hud.phoneBattery}%" else "${hud.phoneBattery}%",
+                            color = phoneTint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .testTag("time_toggle_button")
+                            .height(48.dp)
+                            .clickable(onClick = onCycleTime)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SunsetGold, modifier = Modifier.size(16.dp))
+                        val speedSuffix = if (hud.isCurfew && hud.curfewSpeedScale > 1.1f) {
+                            val label = if (hud.curfewSpeedScale >= 7.5f) "8×" else "4.5×"
+                            " $label"
+                        } else ""
+                        Text(
+                            text = "${hud.timeFormatted}$speedSuffix",
+                            color = SunsetGold,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
             }
 
-            // Center: Mission pill + Toast banner
+            // Center: Mission pill + Airdrop / Drift Combo + Toast banner
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
             ) {
                 if (hud.activeMissionTitle != null) {
                     Surface(
@@ -527,6 +600,36 @@ fun GameControlsOverlay(
                     }
                 }
 
+                AnimatedVisibility(visible = hud.airdropActive, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(
+                        color = Color(0xDD221B0A),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.5.dp, SunsetGold),
+                    ) {
+                        Text(
+                            text = "ЗОЛОТИЙ АЙРДРОП • ${hud.airdropDistanceM} м",
+                            color = SunsetGold,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = hud.driftComboCash > 0, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(
+                        color = Color(0xE0161028),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.5.dp, HeroFourAccent),
+                    ) {
+                        Text(
+                            text = "ДРИФТ x${hud.driftComboMultiplier} • +${hud.driftComboCash} ₴",
+                            color = HeroFourAccent,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
                 AnimatedVisibility(visible = hud.bannerText != null, enter = fadeIn(), exit = fadeOut()) {
                     hud.bannerText?.let { msg ->
                         Surface(
@@ -545,10 +648,10 @@ fun GameControlsOverlay(
                 }
             }
 
-            // Right: Hero Switcher + Companion Cat Badge + Camera Mode Toggle + Compact Icon Row
+            // Right Column: Companion Cat + 4-Hero Switcher, and clean minimal Camera/Sound/Pause strip
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -566,13 +669,13 @@ fun GameControlsOverlay(
                             .clickable(onClick = onPetCat),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(12.dp)
+                                    .size(11.dp)
                                     .clip(CircleShape)
                                     .background(catDot)
                                     .border(1.2.dp, Color.White.copy(alpha = 0.75f), CircleShape),
@@ -581,104 +684,65 @@ fun GameControlsOverlay(
                                 imageVector = Icons.Filled.Pets,
                                 contentDescription = "Погладити кота ${hud.activePetName}",
                                 tint = if (hud.activePetIsBlack) Color.White else Color(0xFFFF9F43),
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = hud.activePetName,
                                 color = Color.White,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
                             )
                         }
                     }
                     HeroSwitcherPill(hud = hud, onSwitch = onSwitchHero)
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(AsphaltCard),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, RadarMint.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .testTag("camera_toggle_button")
                             .height(48.dp)
-                            .clickable(onClick = onToggleCamera)
-                            .padding(horizontal = 10.dp),
+                            .clickable(onClick = onToggleCamera),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Videocam,
-                            contentDescription = "Перемкнути камеру",
-                            tint = RadarMint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = if (hud.cameraMode == CameraMode.FIRST_PERSON) "1-ША" else "3-ТЯ",
-                            color = RadarMint,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .testTag("phone_button")
-                            .height(48.dp)
-                            .clickable(onClick = onOpenPhone)
-                            .padding(horizontal = 8.dp),
-                    ) {
-                        val phoneTint = when {
-                            hud.isPhoneCharging -> RadarMint
-                            hud.phoneDead -> ActionCrimson
-                            hud.phoneBattery <= 20 -> SunsetGold
-                            hud.showPhone -> RadarMint
-                            else -> SkyBlue
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Videocam,
+                                contentDescription = "Перемкнути камеру",
+                                tint = RadarMint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (hud.cameraMode == CameraMode.FIRST_PERSON) "1-ША" else "3-ТЯ",
+                                color = RadarMint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            )
                         }
-                        Icon(
-                            Icons.Filled.PhoneAndroid,
-                            contentDescription = "Телефон ${hud.phoneBattery}%",
-                            tint = phoneTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = if (hud.isPhoneCharging) "⚡${hud.phoneBattery}%" else "${hud.phoneBattery}%",
-                            color = phoneTint,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        )
                     }
-                    IconButton(onClick = onOpenMap, modifier = Modifier.testTag("map_button")) {
-                        Icon(Icons.Filled.Map, contentDescription = "Карта", tint = SunsetGold)
-                    }
-                    IconButton(onClick = onOpenGarage, modifier = Modifier.testTag("garage_button")) {
-                        Icon(Icons.Filled.Garage, contentDescription = "Гараж", tint = SkyBlue)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(AsphaltCard)
-                            .clickable(onClick = onCycleTime)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("time_toggle_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        color = AsphaltCard,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                     ) {
-                        Icon(Icons.Filled.WbSunny, contentDescription = "Час доби", tint = SunsetGold, modifier = Modifier.size(18.dp))
-                        val speedSuffix = if (hud.isCurfew && hud.curfewSpeedScale > 1.1f) {
-                            val label = if (hud.curfewSpeedScale >= 7.5f) "8×" else "4.5×"
-                            " ⏩$label"
-                        } else ""
-                        Text(text = "${hud.timeFormatted}$speedSuffix", color = SunsetGold, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                    }
-                    IconButton(onClick = onToggleSound, modifier = Modifier.testTag("sound_toggle_button")) {
-                        Icon(
-                            if (hud.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = "Звук",
-                            tint = Color.White,
-                        )
-                    }
-                    IconButton(onClick = onPause, modifier = Modifier.testTag("pause_button")) {
-                        Icon(Icons.Filled.Pause, contentDescription = "Пауза", tint = Color.White)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onToggleSound, modifier = Modifier.testTag("sound_toggle_button")) {
+                                Icon(
+                                    if (hud.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                    contentDescription = "Звук",
+                                    tint = Color.White,
+                                )
+                            }
+                            IconButton(onClick = onPause, modifier = Modifier.testTag("pause_button")) {
+                                Icon(Icons.Filled.Pause, contentDescription = "Пауза", tint = Color.White)
+                            }
+                        }
                     }
                 }
             }
@@ -1442,12 +1506,14 @@ private fun HeroSwitcherPill(hud: GameHudState, onSwitch: () -> Unit) {
     val activeAccent = when (hud.activeHeroId) {
         0 -> HeroOneAccent
         1 -> HeroTwoAccent
-        else -> HeroThreeAccent
+        2 -> HeroThreeAccent
+        else -> HeroFourAccent
     }
     val activeName = when (hud.activeHeroId) {
         0 -> hud.hero1Name
         1 -> hud.hero2Name
-        else -> hud.hero3Name
+        2 -> hud.hero3Name
+        else -> hud.hero4Name
     }
     Surface(
         color = AsphaltCard,
@@ -1459,13 +1525,14 @@ private fun HeroSwitcherPill(hud: GameHudState, onSwitch: () -> Unit) {
             .clickable(onClick = onSwitch),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             HeroAvatarThumb(resId = R.drawable.hero_1_portrait, selected = hud.activeHeroId == 0, accent = HeroOneAccent)
             HeroAvatarThumb(resId = R.drawable.hero_2_portrait, selected = hud.activeHeroId == 1, accent = HeroTwoAccent)
             HeroAvatarThumb(resId = R.drawable.hero_3_portrait, selected = hud.activeHeroId == 2, accent = HeroThreeAccent)
+            HeroAvatarThumb(resId = R.drawable.hero_4_portrait, selected = hud.activeHeroId == 3, accent = HeroFourAccent)
             Column(modifier = Modifier.padding(start = 3.dp, end = 2.dp)) {
                 Text(
                     text = activeName,

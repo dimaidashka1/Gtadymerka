@@ -62,6 +62,7 @@ import com.example.ui.theme.AsphaltDark
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.HeroOneAccent
 import com.example.ui.theme.HeroThreeAccent
+import com.example.ui.theme.HeroFourAccent
 import com.example.ui.theme.HeroTwoAccent
 import com.example.ui.theme.RadarMint
 import com.example.ui.theme.SkyBlue
@@ -221,8 +222,8 @@ fun ShopOverlay(
 
                 when (shopKind) {
                     ShopKind.SENSEI -> {
-                        val heroNames = listOf(hud.hero1Name, hud.hero2Name, hud.hero3Name)
-                        val heroAccents = listOf(HeroOneAccent, HeroTwoAccent, HeroThreeAccent)
+                        val heroNames = listOf(hud.hero1Name, hud.hero2Name, hud.hero3Name, hud.hero4Name)
+                        val heroAccents = listOf(HeroOneAccent, HeroTwoAccent, HeroThreeAccent, HeroFourAccent)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

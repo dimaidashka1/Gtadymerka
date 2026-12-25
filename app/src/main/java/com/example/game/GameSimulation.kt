@@ -51,6 +51,16 @@ class GameSimulation(
             x = 0.0f, y = 0f, z = 16.5f, yaw = 180f,
             aiGoalX = 24f, aiGoalZ = 12f, aiTimer = 5f, activityLabel = "Прямує в Кафе",
         ),
+        HeroState(
+            id = 3, name = "Макс",
+            shirtColor = Color.rgb(42, 186, 118),
+            sleeveColor = Color.rgb(30, 148, 94),
+            pantsColor = Color.rgb(38, 46, 62),
+            shoeColor = Color.rgb(242, 244, 248),
+            hairColor = Color.rgb(112, 82, 54),
+            x = 5.4f, y = 0f, z = 14.2f, yaw = 180f,
+            aiGoalX = -18f, aiGoalZ = 22f, aiTimer = 7f, activityLabel = "Гуляє парком",
+        ),
     )
 
     // Precomputed static radar blips so HUD never rebuilds world-fixed markers 15x/sec
@@ -233,7 +243,7 @@ class GameSimulation(
         multiplayerPlayers.clear()
         val remoteIds = mutableSetOf<Int>()
         for (m in members) {
-            val clampedHero = m.assignedHeroId.coerceIn(0, 2)
+            val clampedHero = m.assignedHeroId.coerceIn(0, 3)
             multiplayerPlayers.add(
                 MultiplayerPlayerModel(
                     id = m.id,
@@ -265,7 +275,7 @@ class GameSimulation(
         if (multiplayerRoomCode == null) return@synchronized
         val remoteIds = mutableSetOf<Int>()
         for (m in remoteMembers) {
-            val heroId = m.assignedHeroId.coerceIn(0, 2)
+            val heroId = m.assignedHeroId.coerceIn(0, 3)
             if (heroId == activeHeroId) continue
             remoteIds.add(heroId)
             val h = heroes[heroId]
@@ -306,14 +316,11 @@ class GameSimulation(
             multiplayerJoinError = "Кімнату з таким кодом не знайдено!"
             return@synchronized false
         }
-        if (multiplayerPlayers.size >= 3) {
-            multiplayerJoinError = "Кімната вже заповнена (максимум 3 гравці)!"
+        if (multiplayerPlayers.size >= 4) {
+            multiplayerJoinError = "Кімната вже заповнена (максимум 4 гравці)!"
             return@synchronized false
         }
-        val assignedHero = when (multiplayerPlayers.size) {
-            1 -> 1
-            else -> 2
-        }
+        val assignedHero = multiplayerPlayers.size.coerceIn(0, 3)
         multiplayerPlayers.add(MultiplayerPlayerModel(multiplayerPlayers.size + 1, guestNickname, assignedHero, isHost = false))
         multiplayerJoinError = null
         multiplayerIsHost = false
@@ -324,7 +331,7 @@ class GameSimulation(
         if (!multiplayerIsHost) return@synchronized
         val p = multiplayerPlayers.find { it.id == playerId }
         if (p != null) {
-            p.assignedHeroId = heroId.coerceIn(0, 2)
+            p.assignedHeroId = heroId.coerceIn(0, 3)
         }
     }
 
@@ -415,6 +422,15 @@ class GameSimulation(
     private var trainAlertTriggered: Boolean = false
     private var wheelieBonusTimer: Float = 0f
     private var wheelieComboCash: Int = 0
+    // Drift Combo bonus state
+    private var driftComboTimer: Float = 0f
+    private var driftIdleTimer: Float = 0f
+    private var driftComboMultiplier: Int = 1
+    private var driftComboCash: Int = 0
+    // Golden Parachute Airdrop state
+    private var goldenAirdrop: GoldenAirdrop? = null
+    private var airdropSpawnTimer: Float = 18f
+    private var nextAirdropId: Int = 1
     private var lastPunchHitTimer: Float = 0f
     private var arrestProgress: Float = 0f
     private var isBeingArrested: Boolean = false
@@ -778,7 +794,7 @@ class GameSimulation(
         showGarage = false
         lookYaw = activeHero.yaw
         lookPitch = 2f
-        showBanner("Велика Димерка 20×20 км • 3 герої • Місії • 6★", 0xFFFFB800L, 2.8f)
+        showBanner("Велика Димерка 20×20 км • 4 герої • Айрдроп • Дрифт", 0xFFFFB800L, 3.0f)
         showSubtitle(
             speaker = heroes[2].name,
             to = heroes[0].name,
@@ -1194,6 +1210,10 @@ class GameSimulation(
         activeHero.y = nearest.y
         wheelieComboCash = 0
         wheelieBonusTimer = 0f
+        driftComboCash = 0
+        driftComboTimer = 0f
+        driftIdleTimer = 0f
+        driftComboMultiplier = 1
         thirdPersonYawOffset = 0f
         resetInput()
         sound.playEnterCar()
@@ -1331,13 +1351,15 @@ class GameSimulation(
     private fun heroAccentHex(heroId: Int): Long = when (heroId) {
         0 -> 0xFFFFB800L
         1 -> 0xFFFF5E6CL
-        else -> 0xFFFF7EB6L
+        2 -> 0xFFFF7EB6L
+        else -> 0xFF2ED573L
     }
 
     private fun speakerAccentHex(speaker: String): Long = when (speaker) {
         heroes[0].name, "Діма" -> 0xFFFFB800L
         heroes[1].name, "Артем" -> 0xFFFF5E6CL
         heroes[2].name, "Каріна" -> 0xFFFF7EB6L
+        heroes[3].name, "Макс" -> 0xFF2ED573L
         else -> 0xFF29A8FFL
     }
 
@@ -1345,6 +1367,7 @@ class GameSimulation(
         heroes[0].name, "Діма" -> VoiceRole.HERO_MALE
         heroes[1].name, "Артем" -> VoiceRole.HERO_MALE
         heroes[2].name, "Каріна" -> VoiceRole.HERO_FEMALE
+        heroes[3].name, "Макс" -> VoiceRole.HERO_MALE
         "Бабка" -> VoiceRole.BABKA
         "Тьотка" -> VoiceRole.AUNT
         "Синок" -> VoiceRole.SON
@@ -2295,6 +2318,7 @@ class GameSimulation(
             updateBankRobbery(dt)
             updateCoins(dt)
             updateWinterGifts(dt)
+            updateGoldenAirdrop(dt)
             updateBribeStars(dt)
             updateMission(dt)
             updateGasPad()
@@ -3127,6 +3151,10 @@ class GameSimulation(
                 lookYaw = veh.yaw
                 wheelieComboCash = 0
                 wheelieBonusTimer = 0f
+                driftComboCash = 0
+                driftComboTimer = 0f
+                driftIdleTimer = 0f
+                driftComboMultiplier = 1
                 sound.playEnterCar()
             }
             val closeT = ((seq.timer - 0.95f) / 0.45f).coerceIn(0f, 1f)
@@ -4225,7 +4253,8 @@ class GameSimulation(
                 )
             }
         }
-        if (input.handbrake && abs(v.speed) > 7f && v.grounded) {
+        val isDriftingNow = !isTwoWheeler && input.handbrake && abs(v.speed) > 7f && v.grounded
+        if (isDriftingNow) {
             if (driftSfxTimer <= 0f) {
                 sound.playTireScreech()
                 driftSfxTimer = 0.30f
@@ -4233,7 +4262,40 @@ class GameSimulation(
             if (v.driftSmokeTimer <= 0f && abs(v.speed) > 9f) {
                 spawnDriftSmoke(v)
                 v.driftSmokeTimer = 0.055f
-                if (abs(input.steer) > 0.4f) score += 2
+                if (abs(input.steer) > 0.35f) score += 2
+            }
+            if (abs(input.steer) > 0.30f) {
+                driftIdleTimer = 0f
+                driftComboTimer += dt
+                driftComboMultiplier = (1 + (driftComboTimer / 1.4f).toInt()).coerceIn(1, 5)
+                val add = (dt * 28f * driftComboMultiplier).toInt().coerceAtLeast(1)
+                driftComboCash = (driftComboCash + add).coerceAtMost(900)
+                if (bumped && driftComboCash > 0) {
+                    driftComboCash = 0
+                    driftComboTimer = 0f
+                    driftComboMultiplier = 1
+                }
+            }
+        } else if (driftComboCash > 0) {
+            driftIdleTimer += dt
+            if (bumped) {
+                driftComboCash = 0
+                driftComboTimer = 0f
+                driftComboMultiplier = 1
+                driftIdleTimer = 0f
+            } else if (driftIdleTimer >= 1.35f) {
+                if (driftComboCash >= 25) {
+                    val payout = driftComboCash
+                    cash += payout
+                    score += payout
+                    sound.playCoin()
+                    spawnBurst(v.x, v.y + 0.6f, v.z, Color.rgb(46, 213, 115), 10)
+                    showBanner("ДРИФТ x$driftComboMultiplier ЗАРАХОВАНО! +$payout ₴", 0xFF2ED573L, 2.2f)
+                }
+                driftComboCash = 0
+                driftComboTimer = 0f
+                driftComboMultiplier = 1
+                driftIdleTimer = 0f
             }
         }
 
@@ -4366,7 +4428,7 @@ class GameSimulation(
     }
 
     private fun companionOwnerFor(cat: CatEntity): HeroState? = when (cat.ownerHeroId) {
-        0 -> heroes[0]
+        0 -> if (activeHeroId == 3) heroes[3] else heroes[0]
         1 -> if (activeHeroId == 2) heroes[2] else heroes[1]
         else -> null
     }
@@ -6227,6 +6289,82 @@ class GameSimulation(
         }
     }
 
+    private val airdropSpots = listOf(
+        Pair(-38f, -14f),
+        Pair(42f, 18f),
+        Pair(18f, -54f),
+        Pair(-46f, 48f),
+        Pair(58f, -44f),
+        Pair(-12f, 64f),
+    )
+
+    private fun updateGoldenAirdrop(dt: Float) {
+        val current = goldenAirdrop
+        if (current == null) {
+            airdropSpawnTimer -= dt
+            if (airdropSpawnTimer <= 0f) {
+                airdropSpawnTimer = 95f
+                val spot = airdropSpots[(nextAirdropId * 7 + cash) % airdropSpots.size]
+                val floorY = DymerkaWorldData.platformHeightAt(spot.first, spot.second)
+                goldenAirdrop = GoldenAirdrop(
+                    id = nextAirdropId++,
+                    x = spot.first,
+                    y = floorY + 58f,
+                    z = spot.second,
+                    landed = false,
+                    life = 95f,
+                    rewardCash = 750,
+                )
+                showBanner("ЗОЛОТИЙ АЙРДРОП НА ПАРАШУТІ! Встигни першим!", 0xFFFFD42AL, 3.6f)
+                sound.playCoin()
+            }
+            return
+        }
+
+        current.pulsePhase += dt * 4f
+        val floorY = DymerkaWorldData.platformHeightAt(current.x, current.z)
+        if (!current.landed) {
+            current.y = (current.y - 6.8f * dt).coerceAtLeast(floorY + 0.85f)
+            if (current.y <= floorY + 0.88f) {
+                current.landed = true
+                current.y = floorY + 0.85f
+                spawnBurst(current.x, floorY + 0.9f, current.z, Color.rgb(255, 214, 48), 18)
+                spawnBurst(current.x, floorY + 1.1f, current.z, Color.rgb(46, 213, 115), 12)
+                sound.playLand()
+            }
+        } else {
+            current.y = floorY + 0.85f + sin(current.pulsePhase) * 0.14f
+        }
+
+        current.life -= dt
+        val pos = playerPosition()
+        val pickR = if (activeVehicle() != null) 4.8f else 3.6f
+        if (current.landed && hypot(current.x - pos.first, current.z - pos.second) <= pickR) {
+            cash += current.rewardCash
+            score += 450
+            armor = (armor + 60f).coerceAtMost(100f)
+            health = 100f
+            powerBankCount += 1
+            phoneBattery = 100f
+            lowBatteryWarned = false
+            deadBatteryWarned = false
+            ammo += 25
+            spawnBurst(current.x, floorY + 1.0f, current.z, Color.rgb(255, 214, 48), 24)
+            spawnBurst(current.x, floorY + 1.2f, current.z, Color.rgb(46, 213, 115), 18)
+            sound.playGiftUnwrap()
+            launchFestiveFireworks(current.x, current.z)
+            showBanner("АЙРДРОП ЗАБРАНО! +${current.rewardCash} ₴, Броня, Павербанк і Салют!", 0xFF2ED573L, 4.0f)
+            goldenAirdrop = null
+            airdropSpawnTimer = 85f
+            return
+        }
+
+        if (current.life <= 0f) {
+            goldenAirdrop = null
+            airdropSpawnTimer = 70f
+        }
+    }
+
     fun launchFestiveFireworks(originX: Float? = null, originZ: Float? = null) = synchronized(lock) {
         if (fireworkCooldown > 0f && originX == null) {
             showBanner("Салют готується... (${fireworkCooldown.toInt()} с)", 0xFFFFB800L, 1.5f)
@@ -6413,6 +6551,9 @@ class GameSimulation(
                     add(RadarBlip(gift.x, gift.z, BlipKind.GIFT, Color.rgb(52, 232, 162)))
                 }
             }
+            goldenAirdrop?.let { drop ->
+                add(RadarBlip(drop.x, drop.z, BlipKind.AIRDROP, Color.rgb(255, 214, 48)))
+            }
             for (star in bribeStars) {
                 if (star.active) {
                     add(RadarBlip(star.x, star.z, BlipKind.BRIBE_STAR, Color.rgb(255, 232, 64)))
@@ -6477,8 +6618,9 @@ class GameSimulation(
             hero1Name = heroes[0].name,
             hero2Name = heroes[1].name,
             hero3Name = heroes[2].name,
-            activePetName = if (activeHeroId == 0) "Мажор" else "Фелікс",
-            activePetIsBlack = activeHeroId != 0,
+            hero4Name = heroes[3].name,
+            activePetName = if (activeHeroId == 0 || activeHeroId == 3) "Мажор" else "Фелікс",
+            activePetIsBlack = activeHeroId == 1 || activeHeroId == 2,
             cash = cash,
             score = score,
             health = health.toInt().coerceIn(0, 100),
@@ -6591,6 +6733,10 @@ class GameSimulation(
             collectedGiftsCount = winterGifts.count { it.collected },
             totalGiftsCount = winterGifts.size,
             fireworkCooldownSec = fireworkCooldown.toInt().coerceAtLeast(0),
+            driftComboMultiplier = driftComboMultiplier,
+            driftComboCash = driftComboCash,
+            airdropActive = goldenAirdrop != null,
+            airdropDistanceM = goldenAirdrop?.let { hypot(it.x - pos.first, it.z - pos.second).toInt() } ?: 0,
             allHeroesHome = everyHeroHome,
             radarBlips = blips,
         )
@@ -6611,6 +6757,7 @@ class GameSimulation(
         val coins = ArrayList<CoinProp>(48)
         val winterGifts = ArrayList<WinterGiftProp>(24)
         val fireworkRockets = ArrayList<FireworkRocket>(12)
+        var goldenAirdrop: GoldenAirdrop? = null
         val bribeStars = ArrayList<PoliceBribeStar>(6)
         val airThreats = ArrayList<AirThreat>(8)
         val interceptors = ArrayList<InterceptorMissile>(8)
@@ -6685,6 +6832,7 @@ class GameSimulation(
         for (fw in fireworkRockets) {
             if (abs(fw.x - camX) <= 320f && abs(fw.z - camZ) <= 320f) out.fireworkRockets.add(fw.copy())
         }
+        out.goldenAirdrop = goldenAirdrop?.copy()
         out.bribeStars.clear()
         for (bs in bribeStars) {
             if (bs.active && abs(bs.x - camX) <= 220f && abs(bs.z - camZ) <= 220f) out.bribeStars.add(bs.copy())

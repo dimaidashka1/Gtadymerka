@@ -323,10 +323,10 @@ private fun DymerkaGameRoot(
                 )
             }
             val remoteTransforms = lanState.members
-                .filter { it.clientId != lanState.myClientId }
+                .filter { it.clientId != lanState.myClientId && it.hasTransform }
                 .map { m -> m.assignedHeroId to Triple(m.x, m.y, m.z) }
             val remoteYaws = lanState.members
-                .filter { it.clientId != lanState.myClientId }
+                .filter { it.clientId != lanState.myClientId && it.hasTransform }
                 .associate { m -> m.assignedHeroId to m.yaw }
             sim.applyRemoteRoomState(
                 roomCode = code,
@@ -793,6 +793,7 @@ private fun DymerkaGameRoot(
             val activeHeroName = when (hud.activeHeroId) {
                 1 -> hud.hero2Name
                 2 -> hud.hero3Name
+                3 -> hud.hero4Name
                 else -> hud.hero1Name
             }
             LoadingScreenOverlay(

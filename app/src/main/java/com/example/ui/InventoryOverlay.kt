@@ -65,6 +65,7 @@ fun InventoryOverlay(
     val activeHeroName = when (hud.activeHeroId) {
         1 -> hud.hero2Name
         2 -> hud.hero3Name
+        3 -> hud.hero4Name
         else -> hud.hero1Name
     }
 

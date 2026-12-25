@@ -19,6 +19,7 @@ class TextureFactory(private val context: Context) {
     var hero1Face = 0
     var hero2Face = 0
     var hero3Face = 0
+    var hero4Face = 0
     var npcFaceMale = 0
     var npcFaceFemale = 0
     var npcFaceBabka = 0
@@ -64,6 +65,7 @@ class TextureFactory(private val context: Context) {
         hero1Face = loadDrawable(R.drawable.hero_1_face, Color.rgb(180, 150, 130))
         hero2Face = loadDrawable(R.drawable.hero_2_face, Color.rgb(190, 145, 130))
         hero3Face = loadDrawable(R.drawable.hero_3_face, Color.rgb(224, 184, 166))
+        hero4Face = loadDrawable(R.drawable.hero_4_face, Color.rgb(220, 184, 158))
         npcFaceMale = uploadAndRecycle(makeFaceTexture(kind = 0), repeat = false)
         npcFaceFemale = uploadAndRecycle(makeFaceTexture(kind = 1), repeat = false)
         npcFaceBabka = uploadAndRecycle(makeFaceTexture(kind = 2), repeat = false)

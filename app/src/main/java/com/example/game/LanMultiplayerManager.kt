@@ -25,6 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 data class LanRoomListing(
     val code: String,
@@ -48,6 +49,7 @@ data class LanMember(
     val z: Float = 0f,
     val yaw: Float = 0f,
     val inVehicle: Boolean = false,
+    val hasTransform: Boolean = false,
 )
 
 data class LanUiState(
@@ -79,7 +81,7 @@ class LanMultiplayerManager(private val appContext: Context) {
         private const val TAG = "LanMultiplayer"
         const val DEFAULT_TCP_PORT = 45678
         const val DISCOVERY_UDP_PORT = 45679
-        const val MAX_PLAYERS = 3
+        const val MAX_PLAYERS = 4
         private const val BEACON_PREFIX = "DYMERKA_LAN_BEACON"
         private const val DISCOVER_MSG = "DYMERKA_LAN_DISCOVER"
         private const val ROOM_EXPIRE_MS = 4500L
@@ -98,6 +100,12 @@ class LanMultiplayerManager(private val appContext: Context) {
     private val ioExecutor = Executors.newCachedThreadPool { r ->
         Thread(r, "lan-mp-worker").apply { isDaemon = true }
     }
+    // Single-threaded latest-only sender prevents unbounded thread spawning on slow Wi-Fi
+    private val posSendExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "lan-mp-pos-tx").apply { isDaemon = true }
+    }
+    private val pendingGuestPos = AtomicReference<String?>(null)
+    private val posSendScheduled = AtomicBoolean(false)
 
     private var multicastLock: WifiManager.MulticastLock? = null
     private var serverSocket: ServerSocket? = null
@@ -107,6 +115,8 @@ class LanMultiplayerManager(private val appContext: Context) {
     private var discoveryListenThread: Thread? = null
 
     private val discoveredMap = ConcurrentHashMap<String, LanRoomListing>()
+    // Live remote transforms kept outside Compose StateFlow to avoid 36Hz recomposition storms
+    private val remotePositions = ConcurrentHashMap<String, LanMember>()
 
     // Host state
     private val hostMembersLock = Any()
@@ -437,7 +447,7 @@ class LanMultiplayerManager(private val appContext: Context) {
 
                 val parts = response.split("|")
                 val confirmedCode = parts.getOrNull(2) ?: code
-                val assignedHeroId = parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 2) ?: 1
+                val assignedHeroId = parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 3) ?: 1
 
                 guestSocket = sock
                 guestWriter = writer
@@ -482,7 +492,7 @@ class LanMultiplayerManager(private val appContext: Context) {
      * Automatically swaps heroes if another player already has the target hero.
      */
     fun assignRole(targetClientId: String, heroId: Int) {
-        val cleanHero = heroId.coerceIn(0, 2)
+        val cleanHero = heroId.coerceIn(0, 3)
         if (!running.get() || !_state.value.isHost) return
         synchronized(hostMembersLock) {
             val targetIdx = hostMembers.indexOfFirst { it.clientId == targetClientId }
@@ -525,22 +535,51 @@ class LanMultiplayerManager(private val appContext: Context) {
                 val idx = hostMembers.indexOfFirst { it.clientId == myClientId }
                 if (idx >= 0) {
                     hostMembers[idx] = hostMembers[idx].copy(
-                        assignedHeroId = heroId.coerceIn(0, 2),
+                        assignedHeroId = heroId.coerceIn(0, 3),
                         x = x,
                         y = y,
                         z = z,
                         yaw = yaw,
                         inVehicle = inVehicle,
+                        hasTransform = true,
                     )
                 }
                 snapshot = hostMembers.toList()
             }
-            broadcastToAllClients(formatPosMessage(myClientId, heroId, x, y, z, yaw, vehFlag))
-            onRemotePositionsUpdated?.invoke(snapshot.filter { it.clientId != myClientId })
+            broadcastToAllClients(formatPosMessage(myClientId, heroId.coerceIn(0, 3), x, y, z, yaw, vehFlag))
+            onRemotePositionsUpdated?.invoke(snapshot.filter { it.clientId != myClientId && it.hasTransform })
         } else {
-            val msg = formatPosMessage(myClientId, heroId, x, y, z, yaw, vehFlag)
-            ioExecutor.execute {
-                writeGuestLine(msg)
+            val msg = formatPosMessage(myClientId, heroId.coerceIn(0, 3), x, y, z, yaw, vehFlag)
+            pendingGuestPos.set(msg)
+            if (posSendScheduled.compareAndSet(false, true)) {
+                try {
+                    posSendExecutor.execute {
+                        try {
+                            while (running.get()) {
+                                val next = pendingGuestPos.getAndSet(null) ?: break
+                                writeGuestLine(next)
+                            }
+                        } finally {
+                            posSendScheduled.set(false)
+                            if (running.get() && pendingGuestPos.get() != null && posSendScheduled.compareAndSet(false, true)) {
+                                try {
+                                    posSendExecutor.execute {
+                                        try {
+                                            val trailing = pendingGuestPos.getAndSet(null)
+                                            if (trailing != null && running.get()) writeGuestLine(trailing)
+                                        } finally {
+                                            posSendScheduled.set(false)
+                                        }
+                                    }
+                                } catch (_: Throwable) {
+                                    posSendScheduled.set(false)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    posSendScheduled.set(false)
+                }
             }
         }
     }
@@ -560,6 +599,10 @@ class LanMultiplayerManager(private val appContext: Context) {
         }
         discoverySocket = null
         releaseMulticastLock()
+        try {
+            posSendExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
         try {
             ioExecutor.shutdownNow()
         } catch (_: Throwable) {
@@ -583,6 +626,8 @@ class LanMultiplayerManager(private val appContext: Context) {
             try { c.socket.close() } catch (_: Throwable) {}
         }
         hostClients.clear()
+        remotePositions.clear()
+        pendingGuestPos.set(null)
         synchronized(hostMembersLock) { hostMembers.clear() }
 
         try { serverSocket?.close() } catch (_: Throwable) {}
@@ -662,15 +707,26 @@ class LanMultiplayerManager(private val appContext: Context) {
             val assignedHero: Int
             val errReason: String?
             synchronized(hostMembersLock) {
-                if (hostMembers.size >= MAX_PLAYERS) {
+                val existingIdx = hostMembers.indexOfFirst { it.clientId == cid }
+                if (existingIdx >= 0) {
+                    // Clean reconnect from the same clientId: keep their assigned hero slot
+                    val prev = hostMembers[existingIdx]
+                    assignedHero = prev.assignedHeroId.coerceIn(0, 3)
+                    hostMembers[existingIdx] = prev.copy(nickname = nick)
+                    hostClients.filter { it.clientId == cid }.forEach { old ->
+                        try { old.socket.close() } catch (_: Throwable) {}
+                        hostClients.remove(old)
+                    }
+                    errReason = null
+                } else if (hostMembers.size >= MAX_PLAYERS) {
                     assignedHero = -1
-                    errReason = "Кімната вже заповнена (макс. 3 гравці)!"
+                    errReason = "Кімната вже заповнена (макс. $MAX_PLAYERS гравці)!"
                 } else if (hostMembers.any { it.nickname.equals(nick, ignoreCase = true) }) {
                     assignedHero = -1
                     errReason = "Ім'я «$nick» вже зайняте в цій кімнаті! Оберіть інше."
                 } else {
                     val usedHeroes = hostMembers.map { it.assignedHeroId }.toSet()
-                    assignedHero = listOf(0, 1, 2).firstOrNull { it !in usedHeroes } ?: hostMembers.size.coerceAtMost(2)
+                    assignedHero = listOf(0, 1, 2, 3).firstOrNull { it !in usedHeroes } ?: hostMembers.size.coerceAtMost(3)
                     hostMembers.add(
                         LanMember(
                             clientId = cid,
@@ -741,8 +797,8 @@ class LanMultiplayerManager(private val appContext: Context) {
             val idx = hostMembers.indexOfFirst { it.clientId == cid }
             if (idx < 0) return
             heroId = hostMembers[idx].assignedHeroId
-            hostMembers[idx] = hostMembers[idx].copy(x = x, y = y, z = z, yaw = yaw, inVehicle = inVeh)
-            remoteSnapshot = hostMembers.filter { it.clientId != myClientId }
+            hostMembers[idx] = hostMembers[idx].copy(x = x, y = y, z = z, yaw = yaw, inVehicle = inVeh, hasTransform = true)
+            remoteSnapshot = hostMembers.filter { it.clientId != myClientId && it.hasTransform }
         }
         onRemotePositionsUpdated?.invoke(remoteSnapshot)
 
@@ -812,14 +868,31 @@ class LanMultiplayerManager(private val appContext: Context) {
             LanMember(
                 clientId = cid,
                 nickname = fields[1],
-                assignedHeroId = fields[2].toIntOrNull()?.coerceIn(0, 2) ?: 0,
+                assignedHeroId = fields[2].toIntOrNull()?.coerceIn(0, 3) ?: 0,
                 isHost = fields[3] == "1",
                 x = prev?.x ?: 0f,
                 y = prev?.y ?: 0f,
                 z = prev?.z ?: 0f,
                 yaw = prev?.yaw ?: 0f,
                 inVehicle = prev?.inVehicle ?: false,
+                hasTransform = prev?.hasTransform ?: false,
             )
+        }
+        val validIds = parsed.map { it.clientId }.toSet()
+        remotePositions.keys.removeAll { it !in validIds }
+        for (m in parsed) {
+            if (m.clientId != myClientId) {
+                val live = remotePositions[m.clientId]
+                if (live != null) {
+                    remotePositions[m.clientId] = live.copy(
+                        nickname = m.nickname,
+                        assignedHeroId = m.assignedHeroId,
+                        isHost = m.isHost,
+                    )
+                } else {
+                    remotePositions[m.clientId] = m
+                }
+            }
         }
         val prevStatus = _state.value.status
         val nextSig = if (status == "playing" && prevStatus != "playing") {
@@ -841,27 +914,26 @@ class LanMultiplayerManager(private val appContext: Context) {
         if (parts.size < 8) return
         val cid = parts[1]
         if (cid == myClientId) return
-        val heroId = parts[2].toIntOrNull()?.coerceIn(0, 2) ?: return
+        val heroId = parts[2].toIntOrNull()?.coerceIn(0, 3) ?: return
         val x = parts[3].toFloatOrNull() ?: return
         val y = parts[4].toFloatOrNull() ?: return
         val z = parts[5].toFloatOrNull() ?: return
         val yaw = parts[6].toFloatOrNull() ?: return
         val inVeh = parts[7] == "1"
 
-        val current = _state.value.members
-        var changed = false
-        val updated = current.map { m ->
-            if (m.clientId == cid) {
-                changed = true
-                m.copy(assignedHeroId = heroId, x = x, y = y, z = z, yaw = yaw, inVehicle = inVeh)
-            } else {
-                m
-            }
-        }
-        if (changed) {
-            _state.value = _state.value.copy(members = updated)
-            onRemotePositionsUpdated?.invoke(updated.filter { it.clientId != myClientId })
-        }
+        val base = remotePositions[cid] ?: _state.value.members.firstOrNull { it.clientId == cid } ?: return
+        val updated = base.copy(
+            assignedHeroId = heroId,
+            x = x,
+            y = y,
+            z = z,
+            yaw = yaw,
+            inVehicle = inVeh,
+            hasTransform = true,
+        )
+        remotePositions[cid] = updated
+        // Push directly to simulation without triggering Compose _state churn at 36Hz
+        onRemotePositionsUpdated?.invoke(remotePositions.values.filter { it.clientId != myClientId && it.hasTransform })
     }
 
     private fun startHostBeaconLoop() {
@@ -998,10 +1070,32 @@ class LanMultiplayerManager(private val appContext: Context) {
     }
 
     private fun broadcastToAllClients(message: String) {
+        val droppedIds = mutableListOf<String>()
         for (client in hostClients) {
             if (!writeClientLine(client.writer, client.writeLock, message)) {
                 try { client.socket.close() } catch (_: Throwable) {}
                 hostClients.remove(client)
+                if (client.clientId.isNotEmpty()) {
+                    droppedIds.add(client.clientId)
+                }
+            }
+        }
+        if (droppedIds.isNotEmpty()) {
+            var changed = false
+            synchronized(hostMembersLock) {
+                changed = hostMembers.removeAll { it.clientId in droppedIds }
+            }
+            if (changed && running.get()) {
+                val code = hostRoomCode ?: return
+                val membersSnapshot = synchronized(hostMembersLock) { hostMembers.toList() }
+                val encoded = membersSnapshot.joinToString(";") { m ->
+                    "${m.clientId}:${sanitizeNickname(m.nickname)}:${m.assignedHeroId}:${if (m.isHost) 1 else 0}"
+                }
+                val rosterMsg = "ROSTER|$code|$hostStatus|$encoded"
+                for (c in hostClients) {
+                    writeClientLine(c.writer, c.writeLock, rosterMsg)
+                }
+                updateHostStateUi(isBusy = false, infoMessage = null)
             }
         }
     }
