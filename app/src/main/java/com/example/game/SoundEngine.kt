@@ -363,6 +363,43 @@ class SoundEngine {
         playSweep(190f, 60f, 0.11f, 0.3f)
     }
 
+    fun playCarHit() {
+        playGoogleClip("crash_metal", volume = 0.62f, rate = 1.18f + rng.nextFloat() * 0.18f, minCooldownMs = 140L, maxDurationMs = 360L)
+        submit {
+            val dur = 0.16f
+            val count = (dur * sampleRate).toInt()
+            val pcm = ShortArray(count)
+            var ph = 0.0
+            for (i in 0 until count) {
+                val t = i.toFloat() / sampleRate
+                ph += 2.0 * PI * (155f * exp(-t * 14f) + 58f) / sampleRate
+                val env = exp(-t * 20f)
+                val clank = (sin(ph) * 0.68 + sin(ph * 2.9) * 0.25 + (rng.nextFloat() * 2f - 1f) * 0.32) * env * 0.34
+                pcm[i] = (clank * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            writePcm(pcm)
+        }
+    }
+
+    fun playGolfSwing() = submit {
+        val dur = 0.19f
+        val count = (dur * sampleRate).toInt()
+        val pcm = ShortArray(count)
+        var ph = 0.0
+        for (i in 0 until count) {
+            val p = i.toFloat() / count
+            val t = i.toFloat() / sampleRate
+            // Sharp metallic whoosh then club ping
+            val whoosh = (rng.nextFloat() * 2f - 1f) * sin(PI * p).toFloat() * 0.22f
+            val pingEnv = if (p > 0.35f) exp(-(t - 0.066f) * 26f) else 0f
+            ph += 2.0 * PI * 940.0 / sampleRate
+            val ping = (sin(ph) * 0.55 + sin(ph * 1.9) * 0.30) * pingEnv * 0.30
+            val s = (whoosh + ping).toDouble()
+            pcm[i] = (s * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        writePcm(pcm)
+    }
+
     fun playTrainGrab() = playToneSeq(listOf(220f to 0.05f, 340f to 0.08f), 0.22f)
 
     fun playWheelie() = playToneSeq(listOf(520f to 0.05f, 780f to 0.08f), 0.16f)

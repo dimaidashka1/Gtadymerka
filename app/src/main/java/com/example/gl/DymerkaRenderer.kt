@@ -176,6 +176,7 @@ class DymerkaRenderer(
                 shader.set1f(shader.uFogEnd, 180f)
                 shader.set1f(shader.uTime, sim.worldTime)
                 shader.set1f(shader.uNightFactor, 0.05f)
+                shader.set1f(shader.uUltraMode, if (sim.ultraGraphicsEnabled) 1f else 0f)
                 shader.set3f(shader.uLightDir, 0.35f, 0.9f, 0.25f)
                 shader.set3f(shader.uSkyAmbient, 0.64f, 0.64f, 0.68f)
                 shader.set3f(shader.uGroundAmbient, 0.42f, 0.40f, 0.38f)
@@ -209,6 +210,7 @@ class DymerkaRenderer(
             shader.set1f(shader.uFogEnd, 245f)
             shader.set1f(shader.uTime, sim.worldTime)
             shader.set1f(shader.uNightFactor, nightFactor)
+            shader.set1f(shader.uUltraMode, if (sim.ultraGraphicsEnabled) 1f else 0f)
 
             when (tod) {
                 TimeOfDay.SUNSET -> {
@@ -1183,13 +1185,32 @@ class DymerkaRenderer(
         loc(-0.36f, 1.08f, 0f, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = -swing)
         val punchProg = (n.punchTimer / 0.28f).coerceIn(0f, 1f)
         val punchExtend = sin(punchProg * Math.PI.toFloat())
-        val rightArmPitch = if (n.punchTimer > 0f && !knocked) -92f * punchExtend else swing
+        val rightArmPitch = if (n.punchTimer > 0f && !knocked) -92f * punchExtend else if (n.hasGolfClub && !knocked) -24f else swing
         val rightArmZ = if (n.punchTimer > 0f && !knocked) 0.34f * punchExtend else 0f
         loc(0.36f, 1.08f, rightArmZ, 0.18f, 0.62f, 0.2f, n.shirtColor, pitch = rightArmPitch)
+        // 3D Golf club for Bandit Taxi driver!
+        if (n.hasGolfClub && !knocked) {
+            val clubSwing = if (n.punchTimer > 0f) (-118f * punchExtend + 18f) else -36f
+            val clubZ = 0.26f + if (n.punchTimer > 0f) 0.48f * punchExtend else 0f
+            val clubY = 1.06f + if (n.punchTimer > 0f) 0.12f * punchExtend else 0f
+            // Metallic chrome shaft
+            loc(0.42f, clubY, clubZ, 0.055f, 1.15f, 0.055f, Color.rgb(218, 224, 232), pitch = clubSwing)
+            // Rubber grip near hand
+            loc(0.40f, clubY - 0.18f, clubZ - 0.06f, 0.07f, 0.26f, 0.07f, Color.rgb(28, 30, 36), pitch = clubSwing)
+            // Angled golf club head (driver iron)
+            val swingRad = clubSwing * DEG_TO_RAD
+            val headOffY = cos(swingRad) * 0.56f
+            val headOffZ = -sin(swingRad) * 0.56f
+            loc(0.48f, clubY + headOffY, clubZ + headOffZ, 0.22f, 0.11f, 0.12f, Color.rgb(186, 194, 206), pitch = clubSwing)
+        }
         loc(0f, 1.72f, 0f, 0.44f, 0.46f, 0.42f, n.skinColor)
         loc(0f, 1.94f, 0f, 0.48f, 0.16f, 0.46f, n.hairColor)
         if (!knocked) {
-            val faceTex = if (n.isFemale) textures.npcFaceFemale else textures.npcFaceMale
+            val faceTex = when {
+                n.isBanditTaxiDriver -> textures.banditTaxiFace
+                n.isFemale -> textures.npcFaceFemale
+                else -> textures.npcFaceMale
+            }
             drawMesh(
                 MeshPrimitives.frontFaceQuad,
                 n.x + 0.215f * sinY,
@@ -1203,6 +1224,13 @@ class DymerkaRenderer(
                 textureId = faceTex,
                 unlit = true,
             )
+            if (n.isBanditTaxiDriver) {
+                // Pulsing bandit beacon marker above head so player can easily spot & chase him
+                val bob = sin(sim.worldTime * 6f) * 0.14f
+                val markerCol = if (n.isFleeingBoss) Color.rgb(255, 208, 32) else Color.rgb(255, 48, 62)
+                drawMesh(MeshPrimitives.cube, n.x, 2.55f + n.hopY + bob, n.z, 0.34f, 0.34f, 0.34f, markerCol, yaw = sim.worldTime * 90f, pitch = 45f, unlit = true)
+                drawMesh(MeshPrimitives.openCylinder, n.x, 0.22f, n.z, 1.35f, 0.42f, 1.35f, markerCol, alpha = 0.45f, unlit = true)
+            }
         }
     }
 
@@ -1714,10 +1742,14 @@ class DymerkaRenderer(
 
         val rad = v.yaw * DEG_TO_RAD
         val sinY = sin(rad); val cosY = cos(rad)
+        val shakeRoll = if (v.hitShakeTimer > 0f) sin(v.hitShakeTimer * 52f) * (v.hitShakeTimer / 0.42f) * 7.5f else 0f
+        val shakePitch = if (v.hitShakeTimer > 0f) cos(v.hitShakeTimer * 44f) * (v.hitShakeTimer / 0.42f) * 3.8f else 0f
+        val hitFlash = v.hitFlashTimer > 0f
         fun drawLocal(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: Int, mesh: MeshBuffer = MeshPrimitives.cube, unlit: Boolean = false, roll: Float = 0f, extraPitch: Float = 0f, extraYaw: Float = 0f, mode: Float = 2f, spec: Float = 0.72f, alpha: Float = 1f) {
             val wx = v.x + lx * cosY + lz * sinY
             val wz = v.z - lx * sinY + lz * cosY
-            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, col, yaw = v.yaw + extraYaw, pitch = v.pitch + extraPitch, roll = roll, unlit = unlit, shaderMode = mode, specular = spec, alpha = alpha)
+            val useCol = if (hitFlash && !unlit && alpha > 0.9f) Color.rgb(255, 240, 200) else col
+            drawMesh(mesh, wx, v.y + ly, wz, sx, sy, sz, useCol, yaw = v.yaw + extraYaw, pitch = v.pitch + extraPitch + shakePitch, roll = roll + shakeRoll, unlit = unlit || hitFlash, shaderMode = mode, specular = spec, alpha = alpha)
         }
 
         // Dedicated BMX Stunt Bicycle with turning front fork, visible 3rd-person rider & 1st-person arms/handlebars
@@ -1899,6 +1931,26 @@ class DymerkaRenderer(
 
         if (v.type == VehicleType.SPORT) {
             drawLocal(0f, 0.42f + bh + 0.28f, -v.type.halfLength + 0.25f, w * 0.95f, 0.14f, 0.48f, Color.rgb(28, 32, 40), mode = 0f)
+        }
+
+        // Yellow Taxi checkerboard trim & glowing roof sign (extra crimson stripe for Bandit Taxi!)
+        if (v.isTaxi) {
+            val sideY = 0.42f + bh * 0.68f
+            val stripeCol = if (v.isBanditTaxi) Color.rgb(228, 38, 48) else Color.rgb(24, 24, 28)
+            for (ci in -2..2) {
+                val cz = ci * 0.48f
+                val cellCol = if (ci % 2 == 0) Color.rgb(20, 22, 26) else stripeCol
+                drawLocal(-w * 0.505f, sideY, cz, 0.04f, 0.16f, 0.26f, cellCol, mode = 0f)
+                drawLocal(w * 0.505f, sideY, cz, 0.04f, 0.16f, 0.26f, cellCol, mode = 0f)
+            }
+            val signY = 0.42f + bh + ch + 0.13f
+            val signCol = if (v.isBanditTaxi) Color.rgb(255, 76, 36) else Color.rgb(255, 222, 58)
+            drawLocal(0f, signY, -0.15f, 0.78f, 0.22f, 0.28f, signCol, unlit = true, mode = 0f)
+            drawLocal(0f, signY - 0.10f, -0.15f, 0.84f, 0.05f, 0.34f, Color.rgb(24, 26, 30), mode = 0f)
+            if (v.isBanditTaxi && !v.driverExited) {
+                val pulse = 0.9f + sin(sim.worldTime * 5f) * 0.1f
+                drawLocal(0f, 0.14f, 0f, w * 1.45f * pulse, 0.32f, l * 1.15f * pulse, Color.rgb(255, 48, 62), mesh = MeshPrimitives.openCylinder, unlit = true, mode = 0f, alpha = 0.32f)
+            }
         }
 
         // Headlights + taillights

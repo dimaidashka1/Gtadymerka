@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsRun
@@ -144,6 +145,7 @@ fun GameControlsOverlay(
     onExitTrain: () -> Unit,
     onSwitchTrainCompartment: () -> Unit,
     onOpenTrainDestinations: () -> Unit,
+    onToggleUltraGraphics: () -> Unit = {},
 ) {
     // Track steering buttons independently so releasing one never sticks the other
     var leftSteerHeld by remember { mutableStateOf(false) }
@@ -485,11 +487,101 @@ fun GameControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(Icons.Filled.Flag, contentDescription = null, tint = DeepNight, modifier = Modifier.size(15.dp))
+                            val progressTag = if (hud.totalMissionsCount > 0) {
+                                " (${hud.completedMissionsCount}/${hud.totalMissionsCount})"
+                            } else ""
                             Text(
-                                text = hud.canStartMissionLabel?.let { "МІСІЯ: $it (+${hud.canStartMissionReward} ₴)" } ?: "ПОЧАТИ МІСІЮ",
+                                text = when {
+                                    hud.canStartMissionLabel != null -> "МІСІЯ: ${hud.canStartMissionLabel} (+${hud.canStartMissionReward} ₴)"
+                                    hud.campaignCompleted -> "КАМПАНІЯ ПРОЙДЕНА • БОГДАНІВКА$progressTag"
+                                    else -> "ПОЧАТИ МІСІЮ$progressTag"
+                                },
                                 color = DeepNight,
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                maxLines = 1,
                             )
+                        }
+                    }
+                }
+
+                // Bandit Taxi Driver Boss HP Bar with real photo portrait
+                val bossHp = hud.banditBossHpPercent
+                AnimatedVisibility(visible = bossHp != null, enter = fadeIn(), exit = fadeOut()) {
+                    if (bossHp != null) {
+                        val hpPct = (bossHp * 100f).toInt().coerceIn(0, 100)
+                        Surface(
+                            color = Color(0xEE1A0E14),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.8.dp,
+                                if (hud.banditBossFleeing) {
+                                    SunsetGold.copy(alpha = 0.72f + sirenPulse * 0.28f)
+                                } else {
+                                    ActionCrimson
+                                },
+                            ),
+                            modifier = Modifier.testTag("bandit_boss_hp_bar"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.bandit_taxi_portrait),
+                                    contentDescription = "Бандит-таксист",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .border(1.8.dp, ActionCrimson, CircleShape),
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = "БАНДИТ-ТАКСИСТ",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 11.sp,
+                                            ),
+                                        )
+                                        if (hud.banditBossFleeing) {
+                                            Surface(
+                                                color = SunsetGold,
+                                                shape = RoundedCornerShape(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = "ТІКАЄ!",
+                                                    color = DeepNight,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 9.sp,
+                                                    ),
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "$hpPct%",
+                                            color = if (hud.banditBossFleeing) SunsetGold else ActionCrimson,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { bossHp.coerceIn(0f, 1f) },
+                                        color = if (hud.banditBossFleeing) SunsetGold else ActionCrimson,
+                                        trackColor = Color.White.copy(alpha = 0.2f),
+                                        modifier = Modifier
+                                            .width(168.dp)
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -699,6 +791,37 @@ fun GameControlsOverlay(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val ultraOn = hud.ultraGraphicsEnabled
+                    Surface(
+                        color = if (ultraOn) Color(0xE6221C0C) else AsphaltCard,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (ultraOn) SunsetGold else Color.White.copy(alpha = 0.28f),
+                        ),
+                        modifier = Modifier
+                            .testTag("toggle_ultra_graphics_button")
+                            .height(48.dp)
+                            .clickable(onClick = onToggleUltraGraphics),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = if (ultraOn) "Вимкнути ультра-графіку" else "Увімкнути ультра-графіку",
+                                tint = if (ultraOn) SunsetGold else Color.White.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (ultraOn) "УЛЬТРА" else "СТАНД",
+                                color = if (ultraOn) SunsetGold else Color.White.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                            )
+                        }
+                    }
                     Surface(
                         color = AsphaltCard,
                         shape = RoundedCornerShape(14.dp),

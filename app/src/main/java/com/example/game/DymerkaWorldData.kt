@@ -751,6 +751,10 @@ object DymerkaWorldData {
         MissionStartMarker(MissionType.TRAIN_JOB, -24f, 74.5f, "Рейс електрички", 850),
         MissionStartMarker(MissionType.RACE, -15.5f, -12.5f, "Гран-прі 20×20 км", 950),
         MissionStartMarker(MissionType.LAKE_RESCUE, 44f, -48f, "Патруль у парку", 750),
+        MissionStartMarker(MissionType.SHAWARMA_RUN, 26f, 70f, "Експрес-шаурма", 800),
+        MissionStartMarker(MissionType.TECH_HEIST, -54f, -33.5f, "Кур'єр Техномаркету", 1050),
+        MissionStartMarker(MissionType.TAXI_PURSUIT, -120f, 12f, "Слід таксі-бандита", 1300),
+        MissionStartMarker(MissionType.FINAL_BANDIT_TAXI, 18f, 3.5f, "ФІНАЛ: Бандит-таксист", 2500),
     )
 
     val patrolWaypoints: List<Pair<Float, Float>> = listOf(
@@ -924,6 +928,52 @@ object DymerkaWorldData {
             timeLeft = 120f,
             reward = 750,
         )
+        MissionType.SHAWARMA_RUN -> ActiveMission(
+            type = type,
+            title = "Експрес-шаурма",
+            checkpoints = listOf(
+                MissionCheckpoint(26f, 70f, "Шаурмічна Аслбека", "Марко", "Аслбек підготував гаряче замовлення — веземо швидко!"),
+                MissionCheckpoint(-24f, 74f, "Станція", "Діма", "Перша доставка біля станції — тримай темп!"),
+                MissionCheckpoint(-54f, -33.5f, "ТехноМаркет", "Артем", "Занеси одну шаурму продавцю в ТехноМаркет."),
+                MissionCheckpoint(36f, -12f, "Ліцей", "Каріна", "Фініш біля Ліцею — все ще гаряче!"),
+            ),
+            timeLeft = 115f,
+            reward = 800,
+        )
+        MissionType.TECH_HEIST -> ActiveMission(
+            type = type,
+            title = "Кур'єр Техномаркету",
+            checkpoints = listOf(
+                MissionCheckpoint(-54f, -33.5f, "ТехноМаркет", "Діма", "Треба перевезти партію павербанків і зарядок 65W."),
+                MissionCheckpoint(284f, -108f, "ТехноМаркет №2 • Схід", "Марко", "Добре їдемо! Перевір ящик на східній точці."),
+                MissionCheckpoint(-54f, -12f, "Нова Пошта", "Каріна", "Здай посилку на Новій Пошті."),
+                MissionCheckpoint(HOME_SPAWN_X, HOME_SPAWN_Z, "Дім героїв", "Артем", "Повертайся додому, заряди телефон і берися за бандита!"),
+            ),
+            timeLeft = 135f,
+            reward = 1050,
+        )
+        MissionType.TAXI_PURSUIT -> ActiveMission(
+            type = type,
+            title = "Слід таксі-бандита",
+            checkpoints = listOf(
+                MissionCheckpoint(-120f, 12f, "Промзона / Склад", "Артем", "Хтось бачив жовте таксі бандита біля промзони!"),
+                MissionCheckpoint(-46f, 18f, "АЗС Димерка", "Марко", "Він щойно тут заправлявся! Свіжий слід на Броварській."),
+                MissionCheckpoint(192f, -140f, "Східний бульвар", "Каріна", "На камері помітили його жовту машину з ключкою в салоні!"),
+                MissionCheckpoint(284f, 122f, "Пожежна ДСНС", "Діма", "Готуємось до фінальної зустрічі з бандитом-таксистом!"),
+            ),
+            timeLeft = 140f,
+            reward = 1300,
+        )
+        MissionType.FINAL_BANDIT_TAXI -> ActiveMission(
+            type = type,
+            title = "ФІНАЛ: Бандит-таксист",
+            checkpoints = listOf(
+                MissionCheckpoint(18f, 3.5f, "Перехопити таксі", "Діма", "Ось він — бандит-таксист! Вдар його таксі або зупини його!"),
+                MissionCheckpoint(18f, 3.5f, "Здолати бандита", "Марко", "Обережно, у нього ключка для гольфа! Не дай йому втекти!"),
+            ),
+            timeLeft = 240f,
+            reward = 2500,
+        )
     }
 
     fun createInitialVehicles(): MutableList<VehicleState> = mutableListOf(
@@ -968,6 +1018,11 @@ object DymerkaWorldData {
         VehicleState(50, VehicleType.SUV, -238f, 0f, 40f, 0f, color = Color.rgb(46, 138, 86), isTrafficAi = true, aiTargetIndex = 0, aiRouteId = 5),
         VehicleState(51, VehicleType.CLASSIC, 80f, 0f, -340f, 90f, color = Color.rgb(214, 72, 62), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 6),
         VehicleState(52, VehicleType.MINIBUS, -80f, 0f, 340f, -90f, color = Color.rgb(245, 204, 48), isTrafficAi = true, aiTargetIndex = 3, aiRouteId = 6),
+
+        // Roaming yellow Taxis — Bandit Taxi drivers exit with a golf club if you hit their taxi!
+        VehicleState(53, VehicleType.CLASSIC, 38f, 0f, 3.5f, 90f, color = Color.rgb(255, 204, 18), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 1, isTaxi = true, isBanditTaxi = true),
+        VehicleState(54, VehicleType.CLASSIC, -38f, 0f, -56f, 90f, color = Color.rgb(255, 204, 18), isTrafficAi = true, aiTargetIndex = 1, aiRouteId = 2, isTaxi = true, isBanditTaxi = true),
+        VehicleState(55, VehicleType.CLASSIC, 68f, 0f, -8f, 180f, color = Color.rgb(255, 214, 42), isTrafficAi = true, aiTargetIndex = 2, aiRouteId = 2, isTaxi = true, isBanditTaxi = false),
 
         // Police patrols in Velyka Dymerka
         VehicleState(7, VehicleType.POLICE, -52f, 0f, -56f, 90f, color = Color.rgb(245, 248, 255), aiTargetIndex = 0),

@@ -27,6 +27,7 @@ class TextureFactory(private val context: Context) {
     var npcFaceOfficer = 0
     var npcFaceTeacher = 0
     var npcFaceAslbek = 0
+    var banditTaxiFace = 0
     var roadH = 0
     var roadV = 0
     var grass = 0
@@ -73,6 +74,7 @@ class TextureFactory(private val context: Context) {
         npcFaceOfficer = uploadAndRecycle(makeFaceTexture(kind = 4), repeat = false)
         npcFaceTeacher = uploadAndRecycle(makeFaceTexture(kind = 5), repeat = false)
         npcFaceAslbek = uploadAndRecycle(makeFaceTexture(kind = 6), repeat = false)
+        banditTaxiFace = loadDrawable(R.drawable.bandit_taxi_face, Color.rgb(228, 188, 166))
 
         roadH = uploadAndRecycle(makeRoad(horizontal = true), repeat = true)
         roadV = uploadAndRecycle(makeRoad(horizontal = false), repeat = true)

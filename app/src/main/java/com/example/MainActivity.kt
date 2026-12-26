@@ -42,6 +42,7 @@ import com.example.game.NewYearMusicEngine
 import com.example.game.SoundEngine
 import com.example.game.TechPhoto
 import com.example.gl.DymerkaRenderer
+import com.example.ui.BohdanivkaFinaleOverlay
 import com.example.ui.CompanyIntroOverlay
 import com.example.ui.FullMapOverlay
 import com.example.ui.GameControlsOverlay
@@ -573,6 +574,10 @@ private fun DymerkaGameRoot(
                             sim.openTrainDestinations()
                             hud = sim.buildHudSnapshot()
                         },
+                        onToggleUltraGraphics = {
+                            sim.toggleUltraGraphics()
+                            hud = sim.buildHudSnapshot()
+                        },
                     )
                 }
             }
@@ -616,6 +621,20 @@ private fun DymerkaGameRoot(
                     )
                 }
             }
+        }
+
+        if (hud.showBohdanivkaFinale && !hud.showMap && !hud.showGarage && !hud.showPhone) {
+            BohdanivkaFinaleOverlay(
+                hud = hud,
+                onContinuePlaying = {
+                    sim.dismissBohdanivkaFinale()
+                    hud = sim.buildHudSnapshot()
+                },
+                onReplayCampaign = {
+                    sim.replayCampaign()
+                    hud = sim.buildHudSnapshot()
+                },
+            )
         }
 
         if (hud.showMap) {

@@ -159,10 +159,14 @@ data class PoliceBribeStar(
 
 enum class MissionType(val titleUk: String) {
     DELIVERY("Торт для Каріни"),
-    RACE("Гран-прі 20×20 км"),
     TOUR("Справа в банку"),
     TRAIN_JOB("Рейс електрички"),
+    RACE("Гран-прі 20×20 км"),
     LAKE_RESCUE("Патруль у парку"),
+    SHAWARMA_RUN("Експрес-шаурма"),
+    TECH_HEIST("Кур'єр Техномаркету"),
+    TAXI_PURSUIT("Слід таксі-бандита"),
+    FINAL_BANDIT_TAXI("ФІНАЛ: Бандит-таксист"),
 }
 
 enum class PropKind {
@@ -219,6 +223,12 @@ data class NpcPedestrian(
     var isAngryOwner: Boolean = false,
     val isFemale: Boolean = (id % 2 == 0),
     val zebraOnly: Boolean = false,
+    val isBanditTaxiDriver: Boolean = false,
+    val hasGolfClub: Boolean = false,
+    val maxHp: Int = 3,
+    var isFleeingBoss: Boolean = false,
+    var fleePhaseTriggered: Boolean = false,
+    var bossFromMission: Boolean = false,
 )
 
 data class DroppedLoot(
@@ -454,6 +464,12 @@ data class VehicleState(
     var reverseSteerDir: Float = 1f,
     var prevCheckX: Float = x,
     var prevCheckZ: Float = z,
+    val isTaxi: Boolean = false,
+    val isBanditTaxi: Boolean = false,
+    var hitShakeTimer: Float = 0f,
+    var hitFlashTimer: Float = 0f,
+    var hitCount: Int = 0,
+    var driverExited: Boolean = false,
 )
 
 data class Building(
@@ -622,6 +638,7 @@ enum class BlipKind {
     BRIBE_STAR,
     GIFT,
     AIRDROP,
+    BANDIT,
 }
 
 data class GoldenAirdrop(
@@ -834,5 +851,12 @@ data class GameHudState(
     val driftComboCash: Int = 0,
     val airdropActive: Boolean = false,
     val airdropDistanceM: Int = 0,
+    val ultraGraphicsEnabled: Boolean = true,
+    val banditBossHpPercent: Float? = null,
+    val banditBossFleeing: Boolean = false,
+    val completedMissionsCount: Int = 0,
+    val totalMissionsCount: Int = 0,
+    val campaignCompleted: Boolean = false,
+    val showBohdanivkaFinale: Boolean = false,
     val radarBlips: List<RadarBlip> = emptyList(),
 )

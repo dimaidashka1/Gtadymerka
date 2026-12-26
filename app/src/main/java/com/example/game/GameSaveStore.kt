@@ -30,6 +30,9 @@ class GameSaveStore(context: Context) {
         val batterySaverOwned: Boolean = false,
         val hdCameraLensOwned: Boolean = false,
         val wirelessEarbudsOwned: Boolean = false,
+        val completedMissions: Set<MissionType> = emptySet(),
+        val campaignCompleted: Boolean = false,
+        val ultraGraphicsEnabled: Boolean = true,
         val timestamp: Long = System.currentTimeMillis(),
     )
 
@@ -65,6 +68,7 @@ class GameSaveStore(context: Context) {
         val s = slot.coerceIn(0, 9)
         val vehNames = data.unlockedVehicles.joinToString(",") { it.name }
         val weapNames = data.ownedWeapons.joinToString(",") { it.name }
+        val missionNames = data.completedMissions.joinToString(",") { it.name }
         prefs.edit()
             .putBoolean("has_save_$s", true)
             .putInt("cash_$s", data.cash)
@@ -82,6 +86,9 @@ class GameSaveStore(context: Context) {
             .putInt("nitro_lvl_$s", data.nitroUpgradeLevel.coerceIn(1, 5))
             .putString("vehicles_$s", vehNames)
             .putString("weapons_$s", weapNames)
+            .putString("missions_done_$s", missionNames)
+            .putBoolean("campaign_done_$s", data.campaignCompleted)
+            .putBoolean("ultra_gfx_$s", data.ultraGraphicsEnabled)
             .putInt("weapon_skill_$s", data.weaponSkill.coerceIn(0, 100))
             .putFloat("phone_bat_$s", data.phoneBattery.coerceIn(0f, 100f))
             .putInt("power_bank_$s", data.powerBankCount.coerceIn(0, 99))
@@ -120,6 +127,14 @@ class GameSaveStore(context: Context) {
         weapSet.add(WeaponType.FIST)
         weapSet.add(WeaponType.SNOWBALL)
 
+        val doneMissions = prefs.getString("missions_done_$s", "")
+            ?.split(",")
+            ?.mapNotNull { name ->
+                MissionType.entries.find { it.name == name }
+            }
+            ?.toSet()
+            ?: emptySet()
+
         SavedData(
             slotId = s,
             cash = prefs.getInt("cash_$s", 500).coerceAtLeast(0),
@@ -148,6 +163,9 @@ class GameSaveStore(context: Context) {
             batterySaverOwned = prefs.getBoolean("bat_saver_$s", false),
             hdCameraLensOwned = prefs.getBoolean("hd_lens_$s", false),
             wirelessEarbudsOwned = prefs.getBoolean("earbuds_$s", false),
+            completedMissions = doneMissions,
+            campaignCompleted = prefs.getBoolean("campaign_done_$s", false),
+            ultraGraphicsEnabled = prefs.getBoolean("ultra_gfx_$s", true),
             timestamp = prefs.getLong("time_$s", System.currentTimeMillis()),
         )
     } catch (t: Throwable) {

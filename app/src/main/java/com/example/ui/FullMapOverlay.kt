@@ -411,6 +411,11 @@ fun FullMapOverlay(
                                         drawCircle(SunsetGold, radius = if (isOverview) 6.5f else 8.2f, center = pt)
                                         drawCircle(Color(0xFF2ED573), radius = if (isOverview) 3.0f else 3.8f, center = pt)
                                     }
+                                    BlipKind.BANDIT -> {
+                                        drawCircle(ActionCrimson.copy(alpha = 0.42f), radius = if (isOverview) 12f else 16f, center = pt)
+                                        drawCircle(ActionCrimson, radius = if (isOverview) 6.8f else 8.6f, center = pt)
+                                        drawCircle(SunsetGold, radius = if (isOverview) 3.0f else 4.0f, center = pt)
+                                    }
                                     BlipKind.NPC -> {}
                                 }
                             }
@@ -507,6 +512,7 @@ fun FullMapOverlay(
                         LegendRow(Icons.Filled.Pets, Color(0xFFFFB448), "Коти", "Мажор, Фелікс та дворові")
                         LegendRow(Icons.Filled.Star, SunsetGold, "Зірки хабара (6)", "Мінус 1 ★ розшуку")
                         LegendRow(Icons.Filled.Star, Color(0xFF2ED573), "Золотий айрдроп", "Парашут зі скарбом • для 4 гравців")
+                        LegendRow(Icons.Filled.Star, ActionCrimson, "Бандит-таксист", "Бос із ключкою для гольфа")
                         LegendRow(Icons.Filled.Star, Color(0xFF34E8A2), "Подарунки", "Бонусні коробки по місту")
 
                         Spacer(modifier = Modifier.height(2.dp))

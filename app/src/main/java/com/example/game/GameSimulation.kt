@@ -490,6 +490,13 @@ class GameSimulation(
     private var houseTrespassReported: Boolean = false
 
     @Volatile var activeMission: ActiveMission? = null
+    @Volatile var ultraGraphicsEnabled: Boolean = true
+    val completedMissions: MutableSet<MissionType> = mutableSetOf()
+    var campaignCompleted: Boolean = false
+    var showBohdanivkaFinale: Boolean = false
+        private set
+    private var activeBanditBossId: Int? = null
+    private var banditBossVehicleId: Int? = null
     var showGarage: Boolean = false
         private set
     var showMap: Boolean = false
@@ -640,6 +647,9 @@ class GameSimulation(
                 batterySaverOwned = batterySaverOwned,
                 hdCameraLensOwned = hdCameraLensOwned,
                 wirelessEarbudsOwned = wirelessEarbudsOwned,
+                completedMissions = completedMissions.toSet(),
+                campaignCompleted = campaignCompleted,
+                ultraGraphicsEnabled = ultraGraphicsEnabled,
             ),
         )
         if (ok) {
@@ -681,6 +691,13 @@ class GameSimulation(
         batterySaverOwned = saved.batterySaverOwned
         hdCameraLensOwned = saved.hdCameraLensOwned
         wirelessEarbudsOwned = saved.wirelessEarbudsOwned
+        completedMissions.clear()
+        completedMissions.addAll(saved.completedMissions)
+        campaignCompleted = saved.campaignCompleted
+        ultraGraphicsEnabled = saved.ultraGraphicsEnabled
+        showBohdanivkaFinale = false
+        activeBanditBossId = null
+        banditBossVehicleId = null
         lowBatteryWarned = phoneBattery <= 15f
         deadBatteryWarned = phoneBattery <= 0.1f
 
@@ -1251,9 +1268,37 @@ class GameSimulation(
         showBanner("Сіли в: ${nearest.type.displayName}", 0xFF22E58BL, 1.8f)
     }
 
+    fun toggleUltraGraphics() = synchronized(lock) {
+        ultraGraphicsEnabled = !ultraGraphicsEnabled
+        sound.playUpgrade()
+        showBanner(
+            if (ultraGraphicsEnabled) "УЛЬТРА-ГРАФІКА І ШЕЙДЕРИ: УВІМКНЕНО!" else "Графіка: Стандартна",
+            if (ultraGraphicsEnabled) 0xFF22E58BL else 0xFFFFB800L,
+            2.2f,
+        )
+    }
+
+    fun dismissBohdanivkaFinale() = synchronized(lock) {
+        showBohdanivkaFinale = false
+    }
+
+    fun replayCampaign() = synchronized(lock) {
+        completedMissions.clear()
+        campaignCompleted = false
+        showBohdanivkaFinale = false
+        activeMission = null
+        activeBanditBossId = null
+        banditBossVehicleId = null
+        nextMissionIndex = 0
+        sound.playUpgrade()
+        showBanner("Кампанію Великої Димерки розпочато заново!", 0xFFFFB800L, 2.4f)
+    }
+
     fun startNearbyMissionOrNext() = synchronized(lock) {
         if (activeMission != null) {
             activeMission = null
+            activeBanditBossId = null
+            banditBossVehicleId = null
             showBanner("Місію скасовано", 0xFFFF4757L, 1.6f)
             return@synchronized
         }
@@ -1264,12 +1309,20 @@ class GameSimulation(
         val chosen = if (nearby != null && hypot(nearby.x - pos.first, nearby.z - pos.second) < 12f) {
             nearby
         } else {
-            val idx = nextMissionIndex % DymerkaWorldData.missionStarts.size
-            nextMissionIndex++
-            DymerkaWorldData.missionStarts[idx]
+            val firstUncompleted = DymerkaWorldData.missionStarts.firstOrNull { it.type !in completedMissions }
+            firstUncompleted ?: run {
+                val idx = nextMissionIndex % DymerkaWorldData.missionStarts.size
+                nextMissionIndex++
+                DymerkaWorldData.missionStarts[idx]
+            }
         }
         val created = DymerkaWorldData.createMission(chosen.type)
         activeMission = created
+        activeBanditBossId = null
+        banditBossVehicleId = null
+        if (chosen.type == MissionType.FINAL_BANDIT_TAXI) {
+            prepareFinalBanditTaxiBoss()
+        }
         sound.playUpgrade()
         showBanner("Місія: ${chosen.label}!", 0xFFFFB800L, 2.4f)
         val first = created.currentTarget
@@ -1281,6 +1334,171 @@ class GameSimulation(
                 accentHex = speakerAccentHex(first.speaker),
                 duration = 5.2f,
             )
+        }
+    }
+
+    private fun prepareFinalBanditTaxiBoss() {
+        // Ensure a fresh Bandit Taxi is cruising nearby on Brovarska avenue for the finale
+        val existing = vehicles.firstOrNull { it.isBanditTaxi && !it.driverExited && it.id != activeHero.inVehicleId }
+        val taxi = if (existing != null) {
+            existing.driverExited = false
+            existing.isTrafficAi = true
+            existing.hitCount = 0
+            existing.health = 100f
+            existing
+        } else {
+            val spawnX = 24f
+            val spawnZ = 3.5f
+            val fresh = VehicleState(
+                id = nextVehicleId++,
+                type = VehicleType.CLASSIC,
+                x = spawnX,
+                y = 0f,
+                z = spawnZ,
+                yaw = 90f,
+                color = Color.rgb(255, 198, 18),
+                isTrafficAi = true,
+                aiTargetIndex = 1,
+                aiRouteId = 1,
+                isTaxi = true,
+                isBanditTaxi = true,
+            )
+            vehicles.add(fresh)
+            fresh
+        }
+        banditBossVehicleId = taxi.id
+        // Remove any lingering free-roam bandit boss NPC so final fight is clean
+        npcs.removeAll { it.isBanditTaxiDriver && it.bossFromMission }
+        sound.playRedAlertSiren()
+    }
+
+    private fun ejectBanditTaxiDriver(veh: VehicleState, fromFinalMission: Boolean) {
+        if (veh.driverExited) return
+        veh.driverExited = true
+        veh.isTrafficAi = false
+        veh.speed = 0f
+        veh.driverDoorAngle = 72f
+        val rad = Math.toRadians(veh.yaw.toDouble()).toFloat()
+        val sinY = sin(rad)
+        val cosY = cos(rad)
+        val ejectLx = veh.type.halfWidth + 1.55f
+        val ex = veh.x + ejectLx * cosY - 0.1f * sinY
+        val ez = veh.z - ejectLx * sinY - 0.1f * cosY
+        val safeX = if (!collidesWorld(ex, ez, 0.5f)) ex else veh.x - ejectLx * cosY
+        val safeZ = if (!collidesWorld(ex, ez, 0.5f)) ez else veh.z + ejectLx * sinY
+        val bossHp = if (fromFinalMission) 18 else 8
+        val bandit = NpcPedestrian(
+            id = nextDynamicNpcId++,
+            x = safeX,
+            z = safeZ,
+            yaw = veh.yaw - 90f,
+            speed = 4.2f,
+            walkPhase = 0f,
+            shirtColor = Color.rgb(34, 36, 44),
+            pantsColor = Color.rgb(24, 28, 38),
+            hairColor = Color.rgb(178, 138, 86),
+            skinColor = Color.rgb(232, 194, 170),
+            homeX = safeX,
+            homeZ = safeZ,
+            axisX = true,
+            patrolDist = 30f,
+            hp = bossHp,
+            maxHp = bossHp,
+            hostileTimer = 999f,
+            punchCooldown = 0.65f,
+            isAngryOwner = true,
+            isFemale = false,
+            isBanditTaxiDriver = true,
+            hasGolfClub = true,
+            bossFromMission = fromFinalMission,
+        )
+        npcs.add(bandit)
+        if (fromFinalMission || activeBanditBossId == null) {
+            activeBanditBossId = bandit.id
+        }
+        val m = activeMission
+        if (fromFinalMission && m != null && m.type == MissionType.FINAL_BANDIT_TAXI && m.currentIndex == 0) {
+            m.currentIndex = 1
+        }
+        sound.playGolfSwing()
+        spawnBurst(safeX, 1.35f, safeZ, Color.rgb(255, 72, 56), 14)
+        showBanner(
+            if (fromFinalMission) "БАНДИТ-ТАКСИСТ ВИЙШОВ! Здолай його!" else "БАНДИТ-ТАКСИСТ вийшов з ключкою для гольфа!",
+            0xFFFF4757L,
+            3.2f,
+        )
+        showSubtitle(
+            speaker = "Бандит-таксист",
+            to = activeHero.name,
+            text = if (fromFinalMission) "Ах ти! Подивимось, як ти витримаєш мою ключку для гольфа!" else "Хто вдарив моє таксі?! Зараз провчу ключкою для гольфа!",
+            accentHex = 0xFFFF4757L,
+            duration = 4.6f,
+        )
+    }
+
+    private fun handleBanditDefeated(npc: NpcPedestrian) {
+        if (activeBanditBossId == npc.id) {
+            activeBanditBossId = null
+        }
+        val m = activeMission
+        if (npc.bossFromMission && m != null && m.type == MissionType.FINAL_BANDIT_TAXI) {
+            completeActiveMission(m)
+        } else if (!npc.droppedCash) {
+            npc.droppedCash = true
+            cash += 450
+            score += 650
+            sound.playMissionComplete()
+            spawnBurst(npc.x, 1.5f, npc.z, Color.rgb(255, 214, 48), 22)
+            showBanner("БАНДИТА-ТАКСИСТА ПЕРЕМОЖЕНО! +450 ₴", 0xFF22E58BL, 3.0f)
+        }
+    }
+
+    private fun completeActiveMission(m: ActiveMission) {
+        cash += m.reward
+        score += m.reward
+        completedMissions.add(m.type)
+        activeMission = null
+        sound.playMissionComplete()
+        spawnBurst(playerPosition().first, 2.2f, playerPosition().second, Color.rgb(255, 214, 48), 26)
+        if (m.type == MissionType.FINAL_BANDIT_TAXI || completedMissions.size >= MissionType.entries.size) {
+            campaignCompleted = true
+            showBohdanivkaFinale = true
+            showBanner("УСІ МІСІЇ ПРОЙДЕНО! Наступна частина — БОГДАНІВКА!", 0xFFFFD84BL, 5.0f)
+            showSubtitle(
+                speaker = activeHero.name,
+                to = null,
+                text = "Бандита-таксиста переможено! Велика Димерка вільна — далі їдемо в Богданівку!",
+                accentHex = 0xFF22E58BL,
+                duration = 6.0f,
+            )
+        } else {
+            showBanner("МІСІЯ ВИКОНАНА! +${m.reward} ₴ (${completedMissions.size}/${MissionType.entries.size})", 0xFF22E58BL, 3.0f)
+        }
+        saveGame(0)
+    }
+
+    private fun hitVehicleWithPunch(veh: VehicleState, fromWeapon: Boolean = false) {
+        veh.hitShakeTimer = 0.42f
+        veh.hitFlashTimer = 0.14f
+        veh.hitCount += 1
+        veh.health = (veh.health - if (fromWeapon) 16f else 12f).coerceAtLeast(10f)
+        sound.playCarHit()
+        val hitY = veh.y + 0.9f
+        spawnBurst(veh.x, hitY, veh.z, Color.rgb(255, 198, 52), 12)
+        spawnBurst(veh.x, hitY + 0.35f, veh.z, Color.rgb(255, 112, 32), 6)
+
+        if (veh.isBanditTaxi && !veh.driverExited) {
+            val isFinal = activeMission?.type == MissionType.FINAL_BANDIT_TAXI || veh.id == banditBossVehicleId
+            ejectBanditTaxiDriver(veh, fromFinalMission = isFinal)
+        } else if (!fromWeapon) {
+            if (veh.hitCount % 2 == 1) {
+                sound.playHorn()
+            }
+            showBanner("БАМ! Удар по ${veh.type.displayName}!", 0xFFFFB800L, 1.4f)
+            if (canPoliceSeePlayer() && wantedStars == 0 && bumpCooldown <= 0f) {
+                raiseWantedStar("Хуліганство: удар по машині!")
+                bumpCooldown = 4.0f
+            }
         }
     }
 
@@ -2613,11 +2831,14 @@ class GameSimulation(
             spawnBurst(target.x, 1.35f, target.z, Color.rgb(255, 214, 72), 8)
 
             if (target.hp <= 0) {
-                target.knockdownTimer = 6.0f
+                target.knockdownTimer = if (target.isBanditTaxiDriver) 18.0f else 6.0f
                 target.knockedYaw = h.yaw
                 target.panicTimer = 0f
                 target.hostileTimer = 0f
-                if (!target.droppedCash) {
+                target.isFleeingBoss = false
+                if (target.isBanditTaxiDriver) {
+                    handleBanditDefeated(target)
+                } else if (!target.droppedCash) {
                     target.droppedCash = true
                     spawnNpcDrop(target)
                     sound.playCoin()
@@ -2691,8 +2912,31 @@ class GameSimulation(
                 bumpCooldown = 2.8f
             }
         } else {
-            // Subtle air whiff spark
-            spawnBurst(h.x + fx * 1.1f, h.y + 1.4f, h.z + fz * 1.1f, Color.rgb(220, 228, 240), 2)
+            // Check nearby vehicles so the player can punch ANY car (and provoke the Bandit Taxi driver!)
+            var vehTarget: VehicleState? = null
+            var bestVehDist = Float.MAX_VALUE
+            for (veh in vehicles) {
+                if (veh.id == h.inVehicleId || veh.y > 2.2f) continue
+                val reach = maxOf(veh.type.halfWidth, veh.type.halfLength) + 2.15f
+                val dx = veh.x - h.x
+                val dz = veh.z - h.z
+                if (abs(dx) > reach || abs(dz) > reach) continue
+                val dist = hypot(dx, dz)
+                if (dist <= reach && dist < bestVehDist) {
+                    val frontDot = if (dist < 2.2f) 1f else ((dx / dist) * fx + (dz / dist) * fz)
+                    if (frontDot > 0.12f) {
+                        bestVehDist = dist
+                        vehTarget = veh
+                    }
+                }
+            }
+            if (vehTarget != null) {
+                lastPunchHitTimer = 0.5f
+                hitVehicleWithPunch(vehTarget, fromWeapon = false)
+            } else {
+                // Subtle air whiff spark
+                spawnBurst(h.x + fx * 1.1f, h.y + 1.4f, h.z + fz * 1.1f, Color.rgb(220, 228, 240), 2)
+            }
         }
     }
 
@@ -3139,32 +3383,50 @@ class GameSimulation(
                 val ejectLx = veh.type.halfWidth + 1.65f
                 val ex = veh.x + ejectLx * cosY - 0.1f * sinY
                 val ez = veh.z - ejectLx * sinY - 0.1f * cosY
-                val driverShirt = if (veh.type == VehicleType.MINIBUS) Color.rgb(52, 112, 178) else Color.rgb(186, 86, 62)
-                npcs.add(
-                    NpcPedestrian(
-                        id = nextDynamicNpcId++,
-                        x = ex, z = ez,
-                        yaw = veh.yaw - 90f,
-                        speed = 3.2f,
-                        walkPhase = 0f,
-                        shirtColor = driverShirt,
-                        pantsColor = Color.rgb(42, 48, 62),
-                        hairColor = Color.rgb(56, 38, 28),
-                        skinColor = Color.rgb(232, 194, 166),
-                        homeX = ex, homeZ = ez,
-                        patrolDist = 18f,
-                        axisX = true,
-                        knockdownTimer = 1.05f,
-                        knockedYaw = veh.yaw - 90f,
-                        hopY = 0.35f,
-                        panicTimer = if (seq.angryDriver) 0f else 6f,
-                        hostileTimer = if (seq.angryDriver) 26f else 0f,
-                        isAngryOwner = seq.angryDriver,
-                        punchCooldown = 1.25f,
-                    ),
+                val isBanditCar = veh.isBanditTaxi
+                val isFinalBandit = isBanditCar && (activeMission?.type == MissionType.FINAL_BANDIT_TAXI || veh.id == banditBossVehicleId)
+                if (isBanditCar) veh.driverExited = true
+                val driverShirt = if (isBanditCar) Color.rgb(34, 36, 44) else if (veh.type == VehicleType.MINIBUS) Color.rgb(52, 112, 178) else Color.rgb(186, 86, 62)
+                val bossHp = if (isFinalBandit) 18 else if (isBanditCar) 8 else 3
+                val spawnedDriver = NpcPedestrian(
+                    id = nextDynamicNpcId++,
+                    x = ex, z = ez,
+                    yaw = veh.yaw - 90f,
+                    speed = if (isBanditCar) 4.2f else 3.2f,
+                    walkPhase = 0f,
+                    shirtColor = driverShirt,
+                    pantsColor = Color.rgb(42, 48, 62),
+                    hairColor = if (isBanditCar) Color.rgb(178, 138, 86) else Color.rgb(56, 38, 28),
+                    skinColor = Color.rgb(232, 194, 166),
+                    homeX = ex, homeZ = ez,
+                    patrolDist = 18f,
+                    axisX = true,
+                    hp = bossHp,
+                    maxHp = bossHp,
+                    knockdownTimer = 1.05f,
+                    knockedYaw = veh.yaw - 90f,
+                    hopY = 0.35f,
+                    panicTimer = if (seq.angryDriver || isBanditCar) 0f else 6f,
+                    hostileTimer = if (isBanditCar) 999f else if (seq.angryDriver) 26f else 0f,
+                    isAngryOwner = seq.angryDriver || isBanditCar,
+                    isFemale = false,
+                    isBanditTaxiDriver = isBanditCar,
+                    hasGolfClub = isBanditCar,
+                    bossFromMission = isFinalBandit,
+                    punchCooldown = 1.05f,
                 )
+                npcs.add(spawnedDriver)
+                if (isBanditCar) {
+                    activeBanditBossId = spawnedDriver.id
+                    if (isFinalBandit && activeMission?.currentIndex == 0) {
+                        activeMission?.currentIndex = 1
+                    }
+                    sound.playGolfSwing()
+                }
                 spawnBurst(ex, 1.3f, ez, Color.rgb(255, 214, 72), 7)
-                if (seq.angryDriver) {
+                if (isBanditCar) {
+                    showBanner("БАНДИТ-ТАКСИСТ дістав ключку для гольфа!", 0xFFFF4757L, 2.5f)
+                } else if (seq.angryDriver) {
                     showBanner("Водій захищає своє авто!", 0xFFFF4757L, 2.2f)
                 } else {
                     showBanner("Викинув водія з машини!", 0xFFFFB800L, 1.6f)
@@ -4869,53 +5131,114 @@ class GameSimulation(
     }
 
     private fun updateNpcs(dt: Float) {
-        if (isCurfewWindow()) return
+        val curfewNow = isCurfewWindow()
         val pos = playerPosition()
         val driving = activeVehicle()
         val speedAbs = abs(driving?.speed ?: 0f)
 
         for (npc in npcs) {
+            if (curfewNow && !npc.isBanditTaxiDriver) continue
             if (npc.hitFlash > 0f) npc.hitFlash = (npc.hitFlash - dt).coerceAtLeast(0f)
             if (npc.punchTimer > 0f) npc.punchTimer = (npc.punchTimer - dt).coerceAtLeast(0f)
             if (npc.punchCooldown > 0f) npc.punchCooldown = (npc.punchCooldown - dt).coerceAtLeast(0f)
 
-            // Only full physics for NPCs within 260m for ultra-high FPS
+            // Only full physics for NPCs within 260m (always update active bandit boss!)
             val dxP = npc.x - pos.first
             val dzP = npc.z - pos.second
-            if (abs(dxP) > 260f || abs(dzP) > 260f) continue
+            if (!npc.isBanditTaxiDriver && (abs(dxP) > 260f || abs(dzP) > 260f)) continue
 
             if (npc.knockdownTimer > 0f) {
                 npc.knockdownTimer -= dt
                 npc.hopY = (npc.hopY - dt * 2.5f).coerceAtLeast(0f)
                 if (npc.knockdownTimer <= 0f) {
-                    npc.hp = 3
+                    npc.hp = npc.maxHp
                     npc.panicTimer = if (npc.isAngryOwner) 0f else 5.5f
                     npc.droppedCash = false
+                    if (npc.isBanditTaxiDriver) npc.isFleeingBoss = false
                 }
                 continue
             }
 
             val distP = hypot(dxP, dzP)
-            if (npc.hostileTimer > 0f && phase == GamePhase.PLAYING && endState == EndState.NONE && currentInterior == null && trainCarMode == TrainCarMode.NONE) {
+            // Bandit Taxi Driver fleeing phase when hurt badly during the final mission!
+            if (npc.isBanditTaxiDriver && npc.bossFromMission && !npc.fleePhaseTriggered &&
+                npc.hp <= (npc.maxHp * 0.45f).toInt().coerceAtLeast(3)
+            ) {
+                npc.fleePhaseTriggered = true
+                npc.isFleeingBoss = true
+                sound.playAlarm()
+                showBanner("БАНДИТ-ТАКСИСТ ТІКАЄ! Наздожени і добий!", 0xFFFFB800L, 3.2f)
+                showSubtitle(
+                    speaker = "Бандит-таксист",
+                    to = activeHero.name,
+                    text = "Все, я тікаю! Ти мене ще пошкодуєш!",
+                    accentHex = 0xFFFFB800L,
+                    duration = 4.2f,
+                )
+            }
+
+            if (npc.isBanditTaxiDriver && npc.isFleeingBoss && phase == GamePhase.PLAYING && endState == EndState.NONE) {
+                val len = distP.coerceAtLeast(0.1f)
+                var fx = dxP / len
+                var fz = dzP / len
+                val fleeSpd = 6.9f
+                // Steer around buildings so boss doesn't get stuck on a wall while escaping
+                if (collidesWorld(npc.x + fx * fleeSpd * dt, npc.z + fz * fleeSpd * dt, 0.48f)) {
+                    val altX = -fz
+                    val altZ = fx
+                    if (!collidesWorld(npc.x + altX * fleeSpd * dt, npc.z + altZ * fleeSpd * dt, 0.48f)) {
+                        fx = altX; fz = altZ
+                    } else {
+                        fx = -altX; fz = -altZ
+                    }
+                }
+                val nx = (npc.x + fx * fleeSpd * dt).coerceIn(-450f, 450f)
+                val nz = (npc.z + fz * fleeSpd * dt).coerceIn(-450f, 450f)
+                if (!collidesWorld(nx, npc.z, 0.45f)) npc.x = nx
+                if (!collidesWorld(npc.x, nz, 0.45f)) npc.z = nz
+                npc.yaw = Math.toDegrees(atan2(fx.toDouble(), fz.toDouble())).toFloat()
+                npc.walkPhase += dt * 16f
+                npc.hopY = abs(sin(npc.walkPhase)) * 0.16f
+                // Still defends himself with golf club if player gets right beside him
+                if (distP <= 2.6f && (driving == null || speedAbs < 5.5f) && npc.punchCooldown <= 0f) {
+                    npc.punchTimer = 0.34f
+                    npc.punchCooldown = 1.05f
+                    npc.yaw = Math.toDegrees(atan2((-dxP).toDouble(), (-dzP).toDouble())).toFloat()
+                    sound.playGolfSwing()
+                    spawnBurst(pos.first, 1.35f, pos.second, Color.rgb(255, 198, 48), 9)
+                    applyPlayerDamage(11f)
+                    showBanner("УДАР КЛЮЧКОЮ ДЛЯ ГОЛЬФА!", 0xFFFF4757L, 1.4f)
+                }
+            } else if (npc.hostileTimer > 0f && phase == GamePhase.PLAYING && endState == EndState.NONE && currentInterior == null && trainCarMode == TrainCarMode.NONE) {
                 npc.hostileTimer = (npc.hostileTimer - dt).coerceAtLeast(0f)
-                if (distP > 1.75f && distP < 70f) {
+                val maxChaseDist = if (npc.isBanditTaxiDriver) 180f else 70f
+                val stopDist = if (npc.hasGolfClub) 2.2f else 1.75f
+                if (distP > stopDist && distP < maxChaseDist) {
                     val toX = -dxP / distP.coerceAtLeast(0.1f)
                     val toZ = -dzP / distP.coerceAtLeast(0.1f)
-                    val chaseSpd = 5.4f
+                    val chaseSpd = if (npc.isBanditTaxiDriver) 5.85f else 5.4f
                     if (!collidesWorld(npc.x + toX * chaseSpd * dt, npc.z, 0.42f)) npc.x += toX * chaseSpd * dt
                     if (!collidesWorld(npc.x, npc.z + toZ * chaseSpd * dt, 0.42f)) npc.z += toZ * chaseSpd * dt
                     npc.yaw = Math.toDegrees(atan2(toX.toDouble(), toZ.toDouble())).toFloat()
-                    npc.walkPhase += dt * 13f
+                    npc.walkPhase += dt * (if (npc.isBanditTaxiDriver) 14.5f else 13f)
                     npc.hopY = abs(sin(npc.walkPhase)) * 0.12f
                 }
-                if (distP <= 2.45f && (driving == null || speedAbs < 5.5f) && npc.punchCooldown <= 0f) {
-                    npc.punchTimer = 0.28f
-                    npc.punchCooldown = 1.15f
+                val strikeDist = if (npc.hasGolfClub) 2.85f else 2.45f
+                if (distP <= strikeDist && (driving == null || speedAbs < 5.5f) && npc.punchCooldown <= 0f) {
+                    npc.punchTimer = if (npc.hasGolfClub) 0.34f else 0.28f
+                    npc.punchCooldown = if (npc.hasGolfClub) 0.95f else 1.15f
                     npc.yaw = Math.toDegrees(atan2((-dxP).toDouble(), (-dzP).toDouble())).toFloat()
-                    sound.playPunch()
-                    spawnBurst(pos.first, 1.35f, pos.second, Color.rgb(255, 112, 62), 6)
-                    applyPlayerDamage(6f)
-                    showBanner("Злий водій захищає авто!", 0xFFFF4757L, 1.5f)
+                    if (npc.hasGolfClub) {
+                        sound.playGolfSwing()
+                        spawnBurst(pos.first, 1.35f, pos.second, Color.rgb(255, 198, 48), 9)
+                        applyPlayerDamage(12f)
+                        showBanner("БАНДИТ-ТАКСИСТ вдарив ключкою для гольфа!", 0xFFFF4757L, 1.6f)
+                    } else {
+                        sound.playPunch()
+                        spawnBurst(pos.first, 1.35f, pos.second, Color.rgb(255, 112, 62), 6)
+                        applyPlayerDamage(6f)
+                        showBanner("Злий водій захищає авто!", 0xFFFF4757L, 1.5f)
+                    }
                 }
             } else if (npc.panicTimer > 0f) {
                 npc.panicTimer -= dt
@@ -4964,17 +5287,32 @@ class GameSimulation(
             }
 
             if (driving != null && driving.y < 2.2f && distP < 2.3f && speedAbs > 6f && npc.knockdownTimer <= 0f) {
-                npc.hp = 0
-                npc.knockdownTimer = 5.5f
-                npc.knockedYaw = driving.yaw
-                npc.hostileTimer = 0f
-                npc.hopY = 0.8f
-                if (!npc.droppedCash) {
-                    npc.droppedCash = true
-                    spawnNpcDrop(npc)
+                if (npc.isBanditTaxiDriver) {
+                    npc.hp -= if (speedAbs > 18f) 6 else 3
+                    npc.hitFlash = 0.2f
+                    npc.hopY = 0.65f
+                    if (npc.hp <= 0) {
+                        npc.knockdownTimer = 18.0f
+                        npc.knockedYaw = driving.yaw
+                        npc.hostileTimer = 0f
+                        npc.isFleeingBoss = false
+                        handleBanditDefeated(npc)
+                    } else {
+                        showBanner("ЗБИВ БАНДИТА! (${npc.hp}/${npc.maxHp} HP)", 0xFFFFB800L, 1.4f)
+                    }
+                } else {
+                    npc.hp = 0
+                    npc.knockdownTimer = 5.5f
+                    npc.knockedYaw = driving.yaw
+                    npc.hostileTimer = 0f
+                    npc.hopY = 0.8f
+                    if (!npc.droppedCash) {
+                        npc.droppedCash = true
+                        spawnNpcDrop(npc)
+                    }
                 }
                 spawnBurst(npc.x, 1.2f, npc.z, Color.rgb(255, 224, 92), 8)
-                sound.playPunch()
+                sound.playCarHit()
                 if (canPoliceSeePlayer() && bumpCooldown <= 0f) {
                     raiseWantedStar("Поліція бачила наїзд!")
                     bumpCooldown = 2.8f
@@ -4989,11 +5327,13 @@ class GameSimulation(
         val activeCarjackVid = carjackState?.vehicleId
         val curfewNow = isCurfewWindow()
         for (v in vehicles) {
+            if (v.hitShakeTimer > 0f) v.hitShakeTimer = (v.hitShakeTimer - dt).coerceAtLeast(0f)
+            if (v.hitFlashTimer > 0f) v.hitFlashTimer = (v.hitFlashTimer - dt).coerceAtLeast(0f)
             if (v.id != activeCarjackVid && v.driverDoorAngle > 0f && !(v.type == VehicleType.MINIBUS && v.busStopWaitTimer > 0f)) {
                 v.driverDoorAngle = (v.driverDoorAngle - dt * 115f).coerceAtLeast(0f)
             }
             if (!v.isTrafficAi || v.id == activeHero.inVehicleId) continue
-            if (curfewNow) {
+            if (curfewNow && v.id != banditBossVehicleId) {
                 v.speed = 0f
                 continue
             }
@@ -5199,6 +5539,22 @@ class GameSimulation(
                     if (!bIsPlayer && !collidesWorld(b.x + nx * push, b.z + nz * push, 1.4f)) {
                         b.x += nx * push
                         b.z += nz * push
+                    }
+                    // Ramming a Bandit Taxi hard also shakes it and forces the bandit out with his golf club!
+                    if (aIsPlayer || bIsPlayer) {
+                        val playerVeh = if (aIsPlayer) a else b
+                        val otherVeh = if (aIsPlayer) b else a
+                        if (abs(playerVeh.speed) > 7.5f && bumpCooldown <= 0f) {
+                            otherVeh.hitShakeTimer = 0.42f
+                            otherVeh.hitFlashTimer = 0.14f
+                            sound.playCarHit()
+                            spawnBurst((a.x + b.x) * 0.5f, 1.0f, (a.z + b.z) * 0.5f, Color.rgb(255, 198, 52), 10)
+                            bumpCooldown = 0.45f
+                            if (otherVeh.isBanditTaxi && !otherVeh.driverExited) {
+                                val isFinal = activeMission?.type == MissionType.FINAL_BANDIT_TAXI || otherVeh.id == banditBossVehicleId
+                                ejectBanditTaxiDriver(otherVeh, fromFinalMission = isFinal)
+                            }
+                        }
                     }
                 }
             }
@@ -5576,15 +5932,18 @@ class GameSimulation(
                             npc.hitFlash = 0.18f
                             spawnBurst(npc.x, 1.3f, npc.z, Color.rgb(255, 198, 62), 6)
                             if (npc.hp <= 0) {
-                                npc.knockdownTimer = 6f
+                                npc.knockdownTimer = if (npc.isBanditTaxiDriver) 18.0f else 6f
                                 npc.knockedYaw = activeHero.yaw
                                 npc.hostileTimer = 0f
-                                if (!npc.droppedCash) {
+                                npc.isFleeingBoss = false
+                                if (npc.isBanditTaxiDriver) {
+                                    handleBanditDefeated(npc)
+                                } else if (!npc.droppedCash) {
                                     npc.droppedCash = true
                                     spawnNpcDrop(npc)
                                 }
                             } else {
-                                npc.panicTimer = 4f
+                                npc.panicTimer = if (npc.isAngryOwner) 0f else 4f
                             }
                             if (canPoliceSeePlayer() && wantedStars == 0) {
                                 raiseWantedStar("Стрілянина по людях!")
@@ -5625,21 +5984,27 @@ class GameSimulation(
                         }
                     }
                 }
-                if (!hitSomething && (b.isCannon || b.isSnowball)) {
+                if (!hitSomething) {
                     for (veh in vehicles) {
                         if (veh.id == activeHero.inVehicleId) continue
-                        if (hypot(b.x - veh.x, b.z - veh.z) < veh.type.halfLength + (if (b.isSnowball) 0.8f else 1.4f)) {
+                        if (hypot(b.x - veh.x, b.z - veh.z) < veh.type.halfLength + (if (b.isSnowball) 0.8f else 1.15f) && b.y < 2.6f) {
                             if (b.isSnowball) {
                                 sound.playSnowballSplash()
                                 spawnBurst(b.x, b.y.coerceAtLeast(0.9f), b.z, Color.rgb(245, 250, 255), 10)
-                            } else {
+                            } else if (b.isCannon) {
+                                veh.hitShakeTimer = 0.55f
+                                veh.hitFlashTimer = 0.2f
                                 spawnBurst(veh.x, 1.4f, veh.z, Color.rgb(255, 118, 32), 20)
                                 sound.playBump()
-                                if (veh.isChaseSpawn) {
+                                if (veh.isBanditTaxi && !veh.driverExited) {
+                                    ejectBanditTaxiDriver(veh, fromFinalMission = (activeMission?.type == MissionType.FINAL_BANDIT_TAXI || veh.id == banditBossVehicleId))
+                                } else if (veh.isChaseSpawn) {
                                     cash += 200
                                     score += 200
                                     showBanner("ТАНК: ЦІЛЬ ЗНИЩЕНО! +200 ₴", 0xFFFFB800L, 1.8f)
                                 }
+                            } else {
+                                hitVehicleWithPunch(veh, fromWeapon = true)
                             }
                             hitSomething = true
                             break
@@ -5853,9 +6218,36 @@ class GameSimulation(
         m.timeLeft -= dt
         if (m.timeLeft <= 0f) {
             activeMission = null
+            activeBanditBossId = null
+            banditBossVehicleId = null
             showBanner("Час вийшов! Спробуй ще раз", 0xFFFF4757L, 2.5f)
             return
         }
+
+        // Special live-tracking final boss mission against the Bandit Taxi Driver!
+        if (m.type == MissionType.FINAL_BANDIT_TAXI) {
+            val bossNpc = activeBanditBossId?.let { id -> npcs.find { it.id == id } }
+            val bossTaxi = banditBossVehicleId?.let { id -> vehicles.find { it.id == id } }
+                ?: vehicles.firstOrNull { it.isBanditTaxi && !it.driverExited }
+            if (bossNpc != null && bossNpc.knockdownTimer <= 0f) {
+                m.currentIndex = 1
+                // Keep beacon locked onto the running/fighting boss
+                val updated = m.checkpoints.toMutableList()
+                updated[1] = updated[1].copy(x = bossNpc.x, z = bossNpc.z)
+                activeMission = m.copy(checkpoints = updated)
+            } else if (bossTaxi != null && !bossTaxi.driverExited) {
+                val updated = m.checkpoints.toMutableList()
+                updated[0] = updated[0].copy(x = bossTaxi.x, z = bossTaxi.z)
+                activeMission = m.copy(checkpoints = updated)
+                val pos = playerPosition()
+                if (hypot(bossTaxi.x - pos.first, bossTaxi.z - pos.second) < 6.5f) {
+                    // Getting right next to his taxi in the finale forces him out with the golf club!
+                    ejectBanditTaxiDriver(bossTaxi, fromFinalMission = true)
+                }
+            }
+            return
+        }
+
         val target = m.currentTarget ?: return
         val pos = playerPosition()
         if (hypot(target.x - pos.first, target.z - pos.second) < 8.5f) {
@@ -5863,11 +6255,7 @@ class GameSimulation(
             spawnBurst(target.x, 2f, target.z, Color.rgb(34, 229, 139), 14)
             m.currentIndex++
             if (m.currentIndex >= m.checkpoints.size) {
-                cash += m.reward
-                score += m.reward
-                activeMission = null
-                sound.playMissionComplete()
-                showBanner("МІСІЯ ВИКОНАНА! +${m.reward} ₴", 0xFF22E58BL, 3.0f)
+                completeActiveMission(m)
             } else {
                 val next = m.currentTarget
                 showBanner("Точка пройдена! Далі: ${next?.label ?: ""}", 0xFFFFB800L, 1.8f)
@@ -6559,11 +6947,11 @@ class GameSimulation(
                 }
                 add(RadarBlip(buddy.x, buddy.z, BlipKind.BUDDY, col))
             }
-            if (!curfewNow) {
-                for (npc in npcs) {
-                    if (abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
-                        add(RadarBlip(npc.x, npc.z, BlipKind.NPC, Color.rgb(188, 200, 220)))
-                    }
+            for (npc in npcs) {
+                if (npc.isBanditTaxiDriver && npc.knockdownTimer <= 0f) {
+                    add(RadarBlip(npc.x, npc.z, BlipKind.BANDIT, Color.rgb(255, 48, 62)))
+                } else if (!curfewNow && abs(npc.x - pos.first) < 95f && abs(npc.z - pos.second) < 95f) {
+                    add(RadarBlip(npc.x, npc.z, BlipKind.NPC, Color.rgb(188, 200, 220)))
                 }
             }
             for (off in officers) {
@@ -6574,7 +6962,9 @@ class GameSimulation(
             for (veh in vehicles) {
                 if (veh.id == v?.id) continue
                 val isEnforcer = veh.type == VehicleType.POLICE || veh.type == VehicleType.SWAT || veh.type == VehicleType.APC
-                if (isEnforcer) {
+                if (veh.isBanditTaxi && !veh.driverExited) {
+                    add(RadarBlip(veh.x, veh.z, BlipKind.BANDIT, Color.rgb(255, 76, 36)))
+                } else if (isEnforcer) {
                     add(RadarBlip(veh.x, veh.z, BlipKind.POLICE, Color.rgb(255, 71, 87)))
                 } else if (!curfewNow || !veh.isTrafficAi) {
                     add(RadarBlip(veh.x, veh.z, BlipKind.VEHICLE, Color.rgb(220, 228, 240)))
@@ -6625,6 +7015,17 @@ class GameSimulation(
                     ) {
                         npcInPunchRange = true
                         break
+                    }
+                }
+            }
+            if (!npcInPunchRange) {
+                for (veh in vehicles) {
+                    if (abs(veh.x - activeHero.x) <= 4.6f && abs(veh.z - activeHero.z) <= 4.6f) {
+                        val reach = veh.type.halfLength + 1.85f
+                        if (hypot(veh.x - activeHero.x, veh.z - activeHero.z) <= reach) {
+                            npcInPunchRange = true
+                            break
+                        }
                     }
                 }
             }
@@ -6776,6 +7177,17 @@ class GameSimulation(
             driftComboCash = driftComboCash,
             airdropActive = goldenAirdrop != null,
             airdropDistanceM = goldenAirdrop?.let { hypot(it.x - pos.first, it.z - pos.second).toInt() } ?: 0,
+            ultraGraphicsEnabled = ultraGraphicsEnabled,
+            banditBossHpPercent = activeBanditBossId
+                ?.let { id -> npcs.find { it.id == id && it.knockdownTimer <= 0f } }
+                ?.let { (it.hp.toFloat() / it.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
+            banditBossFleeing = activeBanditBossId
+                ?.let { id -> npcs.find { it.id == id && it.knockdownTimer <= 0f } }
+                ?.isFleeingBoss == true,
+            completedMissionsCount = completedMissions.size,
+            totalMissionsCount = MissionType.entries.size,
+            campaignCompleted = campaignCompleted,
+            showBohdanivkaFinale = showBohdanivkaFinale,
             allHeroesHome = everyHeroHome,
             radarBlips = blips,
         )

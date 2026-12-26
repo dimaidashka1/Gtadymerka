@@ -165,6 +165,11 @@ fun DymerkaRadar(
                         drawCircle(SunsetGold, radius = 5.4f, center = Offset(bx, by))
                         drawCircle(Color(0xFF2ED573), radius = 2.5f, center = Offset(bx, by))
                     }
+                    BlipKind.BANDIT -> {
+                        drawCircle(ActionCrimson.copy(alpha = 0.42f), radius = 9.4f, center = Offset(bx, by))
+                        drawCircle(ActionCrimson, radius = 5.6f, center = Offset(bx, by))
+                        drawCircle(SunsetGold, radius = 2.4f, center = Offset(bx, by))
+                    }
                     BlipKind.MISSION_START -> drawCircle(SunsetGold, radius = 5.0f, center = Offset(bx, by))
                     BlipKind.MISSION -> {
                         drawCircle(SunsetGold.copy(alpha = 0.45f), radius = 8.0f, center = Offset(bx, by))
